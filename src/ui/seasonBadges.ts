@@ -114,8 +114,11 @@ export function buildSeasonBadges(files: SeasonFile[], studio: Badge | null): Se
       if (value === usual) return;
       // An HDR season with one SDR episode: the SDR one has no HDR badge to
       // show, so it says what it is instead. Anything else missing is not
-      // worth a chip.
-      const chip = value || (label === 'HDR' ? 'SDR' : '');
+      // worth a chip. Dolby Vision with no HDR badge (profile 5, which has
+      // no HDR10 picture inside) is HDR all the same: its profile chip says
+      // what it is, and "SDR" would be untrue.
+      const sdr = label === 'HDR' && !p.one(p.picture, 'Dolby Vision');
+      const chip = value || (sdr ? 'SDR' : '');
       if (!chip) return;
       const list = exceptions.get(p.file.fileId) ?? [];
       list.push(chip);

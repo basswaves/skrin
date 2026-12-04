@@ -5,6 +5,12 @@ Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semantic
 versioning](https://semver.org/), with the usual caveat that a `0.x` release
 makes no stability promises.
 
+## [Unreleased]
+
+### Fixed
+
+- **A Dolby Vision profile 5 episode was marked "SDR".** Profile 5 has no HDR10 picture inside, and in a season of other Dolby Vision episodes its row said "SDR", which it is not. It now says "Profile 5". It always played correctly.
+
 ## [0.23.0] — 2026-11-30
 
 ### New

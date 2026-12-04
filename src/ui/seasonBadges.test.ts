@@ -128,6 +128,35 @@ describe('buildSeasonBadges', () => {
     expect(season.exceptions.get(3)).toEqual(['SDR']);
   });
 
+  /**
+   * Dolby Vision profile 5 has no HDR10 picture inside, and ffprobe calls its
+   * transfer "sdr". In a season of profile 8.1 + HDR10+ episodes it is the
+   * odd one out by its profile — never "SDR", which it is not.
+   */
+  it('never calls a Dolby Vision profile 5 episode SDR', () => {
+    const dv = (profile: number, compatibility: number) => ({
+      profile,
+      level: 6,
+      compatibility,
+      enhancement_layer: null,
+      metadata: null,
+    });
+    const p81 = {
+      transfer: 'pq' as const,
+      hdr10_plus: true,
+      bit_depth: 10,
+      codec: 'hevc',
+      dolby_vision: dv(8, 1),
+    };
+    const p5 = { transfer: 'sdr' as const, bit_depth: 10, codec: 'hevc', dolby_vision: dv(5, 0) };
+    const season = buildSeasonBadges(
+      [episode(1, p5), episode(2, p81), episode(3, p81), episode(4, p81)],
+      null
+    );
+    expect(season.exceptions.get(1)).toEqual(['Profile 5']);
+    expect(flat(season.rows).Picture).toContain('Dolby Vision · varies: Profile 8.1 / Profile 5');
+  });
+
   it('counts a sound format only some episodes have, and names the odd one', () => {
     const stereo: AudioTrack = { ...DDP, codec: 'aac', profile: 'LC', layout: 'stereo', channels: 2 };
     const season = buildSeasonBadges(
