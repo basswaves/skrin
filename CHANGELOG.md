@@ -10,6 +10,7 @@ makes no stability promises.
 ### Fixed
 
 - **A Dolby Vision profile 5 episode was marked "SDR".** Profile 5 has no HDR10 picture inside, and in a season of other Dolby Vision episodes its row said "SDR", which it is not. It now says "Profile 5". It always played correctly.
+- **Web links on Android TV** (a guide, a free key, a sign-in page) now show the address and a QR code to open on your phone, instead of trying a browser the TV has no use for. Android phones still open the browser.
 
 ## [0.23.0] — 2026-11-30
 

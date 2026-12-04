@@ -43,8 +43,8 @@ export default function LinkCard({ link }: { link: ShownLink }) {
         >
           <h2>Open this on your phone</h2>
           <p className="muted">
-            Nothing on this device can open web pages. Scan the code with your phone&rsquo;s
-            camera, or type the address on a phone or computer.
+            Scan the code with your phone&rsquo;s camera, or type the address on a phone or
+            computer.
           </p>
           <div className="link-card-body">
             {link.qr && <img className="simkl-qr" src={link.qr} alt="QR code for the address" />}

@@ -371,6 +371,20 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().apply { put("inFront", !behind) })
   }
 
+  /**
+   * Whether this is a TV device, as the system says it: the television UI
+   * mode, or the leanback feature every Android TV / Google TV device has.
+   * A web link on a TV shows its address and QR code instead of a browser
+   * (links.ts); a phone opens the browser.
+   */
+  @Command
+  fun television(invoke: Invoke) {
+    val ui = activity.getSystemService(android.content.Context.UI_MODE_SERVICE) as? android.app.UiModeManager
+    val tv = ui?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+      activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
+    invoke.resolve(JSObject().apply { put("television", tv) })
+  }
+
   override fun onStop() {
     sayWhereKinemaIs(true)
     main.post {

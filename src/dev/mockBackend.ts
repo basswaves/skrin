@@ -2953,6 +2953,8 @@ const handlers: Record<string, Handler> = {
   },
   'plugin:media3|state': () => fakeMedia3.playerState(),
   'plugin:media3|screen': () => fakeMedia3.screen(),
+  // The Android mock is a TV box (links.ts shows addresses as a QR code there).
+  'plugin:media3|television': () => ({ television: true }),
   'plugin:media3|set_mode': (a) => fakeMedia3.setMode(a),
   'plugin:media3|restore_mode': () => fakeMedia3.restoreMode(),
   // A film on a share Skrin opens itself, read through the core (stream.rs).
