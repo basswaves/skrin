@@ -1256,7 +1256,10 @@ function TopNav({
     <FocusProvider value={focusKey}>
       {/* `data-sticky-top`: what the one scroll rule keeps clear (focusScroll.ts). */}
       <nav className="top-nav" ref={ref} data-sticky-top="">
-        <span className="brand">
+        {/* Clicked, the logo goes Home, as on most sites and apps (owner,
+            2026-12-04). Mouse and touch only, on purpose: no ring, as the
+            Home tab beside it already is the keyboard's and remote's way. */}
+        <span className="brand" title="Home" onClick={() => onNavigate('home')}>
           <img className="brand-icon" src="/icon.png" alt="" />
           Skrin
         </span>

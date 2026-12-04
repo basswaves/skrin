@@ -14,6 +14,11 @@ makes no stability promises.
 - **"1 file could not be read" after a scan** now names the file, says what it means (it stays in your library and plays if it can; only its picture and sound details are missing; if it won't play either, it is probably damaged or not fully copied), and Home offers **Show the file**.
 - **TV mode stays full screen after a trailer.** Leaving a YouTube trailer's own full screen could leave Skrin in a window in TV mode, and films then played in that window without switching the screen. TV mode now puts full screen back when a trailer's full screen ends, when the trailer closes, and when a film starts.
 
+### Changed
+
+- **The Skrin logo in the top bar goes Home** when clicked.
+- **Settings shows Skrin's version at the bottom** of the section list, as other apps do, instead of right under the last section.
+
 ## [0.23.0] — 2026-11-30
 
 ### New

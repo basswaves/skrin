@@ -217,6 +217,9 @@ button {
   letter-spacing: -0.02em;
   color: #fff;
   margin-right: 0.625rem;
+  /* Goes Home when clicked (Browse.tsx). */
+  cursor: pointer;
+  user-select: none;
 }
 
 /* The app's icon beside its name, as on skrin.org. */
@@ -2350,6 +2353,10 @@ button.cast-member {
    * 8.2rem down), so it fits whether stuck or not: sized for its stuck place,
    * its foot hung below a low window until the page scrolled (CI, WebKit). */
   max-height: calc(100vh - 9rem - var(--safe-top));
+  /* As tall as it may be, so the version sits at its foot, as other apps
+   * have it, not under the last section like a section of its own (owner,
+   * 2026-12-04). */
+  min-height: calc(100vh - 9rem - var(--safe-top));
   overflow-y: auto;
   padding: 3px;
   margin: -3px;
@@ -2370,7 +2377,8 @@ button.cast-member {
 }
 
 .settings-version {
-  margin: 0.75rem 0 0;
+  margin: auto 0 0;
+  padding-top: 0.75rem;
   padding: 0 0.875rem;
   color: rgba(245, 245, 247, 0.45);
   font-size: max(var(--fs-floor), 0.75rem);
@@ -2450,6 +2458,7 @@ button.cast-member {
     position: static;
     flex-direction: row;
     flex-wrap: wrap;
+    min-height: 0;
   }
 }
 
