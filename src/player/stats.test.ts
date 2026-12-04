@@ -398,3 +398,23 @@ describe('the Cable row', () => {
     expect(c.note).toMatch(/whether it is HDR is not reported/);
   });
 });
+
+describe('speakersRow', () => {
+  it('says the sound server folds 7.1 to a stereo output', async () => {
+    const { speakersRow } = await import('./stats');
+    const row = speakersRow({ name: 'HDMI stereo', channels: 2 }, 8);
+    expect(row.value).toBe('2 ch · HDMI stereo');
+    expect(row.warn).toBe(true);
+    expect(row.note).toContain('folds the 8 channels');
+  });
+  it('says nothing is folded when the output takes them all', async () => {
+    const { speakersRow } = await import('./stats');
+    expect(speakersRow({ name: '7.1', channels: 8 }, 8).warn).toBe(false);
+  });
+  it('says so when the server did not answer', async () => {
+    const { speakersRow } = await import('./stats');
+    const row = speakersRow(null, 8);
+    expect(row.value).toBe('—');
+    expect(row.note).toContain('did not say');
+  });
+});

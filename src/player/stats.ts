@@ -59,6 +59,7 @@ import { appliedSubDelay, describeSubDelay } from './subDelay';
 import { appliedLevel, describeLevel } from './soundLevel';
 import { startRow } from './startTime';
 import { goesDirect, readAudioSettings, targetDevice } from './audioOutput';
+import { soundServerOutput, type ServerOutput } from './soundServer';
 import { getEquipment, type DisplayMode } from './equipment';
 import { capabilitiesNow, screenOwner } from '../capabilities';
 import {
@@ -758,6 +759,29 @@ export const TONE_MAP_WHY =
 export const PASSTHROUGH_WHY =
   'Sent as mastered: the screen knows its own light best and does its own tone mapping; Skrin changes nothing on the way.';
 
+/**
+ * What the sound server plays to (Linux, soundServer.ts): the speakers get
+ * its output's layout, whatever Skrin handed it. Not known is said so.
+ */
+export function speakersRow(server: ServerOutput | null, handed: number | null): StatRow {
+  if (!server) {
+    return {
+      label: 'Speakers get',
+      value: DASH,
+      note: 'the sound server did not say what its output takes (Skrin asks it with pactl)',
+    };
+  }
+  const folded = handed !== null && server.channels < handed;
+  return {
+    label: 'Speakers get',
+    value: `${server.channels} ch · ${server.name}`,
+    note: folded
+      ? `the sound server folds the ${handed} channels to its output's ${server.channels}`
+      : "the sound server's own output",
+    warn: folded,
+  };
+}
+
 /** `system` names the ordinary path: "the Windows mixer", "the Linux sound server". */
 export function describeAudioPath(
   format: string | null,
@@ -1222,6 +1246,9 @@ async function readOutputCheck(from: {
   const switches = switchSettingsFor(policies, screen && screenIdOf(equipment, screen.gdi_name));
   const device = targetDevice(equipment, audioSettings.deviceId);
   const direct = goesDirect(audioSettings, device);
+  // Through a sound server (Linux): where the sound really ends up.
+  const server =
+    direct || from.outFormat?.startsWith('spdif-') ? undefined : await soundServerOutput();
   const corrections = audioSettings.corrections ?? NO_CORRECTIONS;
   const display =
     (screen && equipment?.displays.find((d) => d.connected && d.gdi_name === screen.gdi_name)) ||
@@ -1258,6 +1285,7 @@ async function readOutputCheck(from: {
       device,
       corrections: soundCorrections(corrections, device, from.codec, direct),
       pcmCorrected: direct ? pcmFact(corrections, device).corrected : null,
+      server,
     },
     system: capabilitiesNow()?.system,
   });
@@ -1598,6 +1626,13 @@ async function readAll(
   };
 
   const downmixed = Boolean(inChannels && outChannels && inChannels !== outChannels);
+  // Not sent straight and not passed through: the sound server's (Linux).
+  const viaServer = !exclusive && !outFormat?.startsWith('spdif-') ? soundServerOutput() : undefined;
+  const serverOut = viaServer === undefined ? undefined : await viaServer;
+  const outCount =
+    serverOut === undefined
+      ? null
+      : await readProperty<number>('audio-out-params/channel-count', 'int64');
 
   const outExtra: OutputExtra = {};
   const check = await readOutputCheck({
@@ -1868,11 +1903,15 @@ async function readAll(
         {
           label: 'To device',
           value: `${text(outChannels)} · ${num(outRate, 0, ' Hz')} · ${text(outFormat)}`,
-          note: downmixed
-            ? 'channels differ from the source: the layout is being remapped or downmixed'
-            : 'matches the source layout',
+          note:
+            serverOut !== undefined
+              ? 'what Skrin hands the sound server; it plays it to its own output (below)'
+              : downmixed
+                ? 'channels differ from the source: the layout is being remapped or downmixed'
+                : 'matches the source layout',
           warn: downmixed,
         },
+        ...(serverOut === undefined ? [] : [speakersRow(serverOut, outCount)]),
         describeAudioPath(outFormat, exclusive, capabilitiesNow()?.system),
         { label: 'Output', value: text(ao) },
         {

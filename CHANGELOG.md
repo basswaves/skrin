@@ -13,6 +13,7 @@ makes no stability promises.
 - **Web links on Android TV** (a guide, a free key, a sign-in page) now show the address and a QR code to open on your phone, instead of trying a browser the TV has no use for. Android phones still open the browser.
 - **"1 file could not be read" after a scan** now names the file, says what it means (it stays in your library and plays if it can; only its picture and sound details are missing; if it won't play either, it is probably damaged or not fully copied), and Home offers **Show the file**.
 - **TV mode stays full screen after a trailer.** Leaving a YouTube trailer's own full screen could leave Skrin in a window in TV mode, and films then played in that window without switching the screen. In TV mode a trailer now has Skrin's own **Full screen** button (Back makes it smaller again) in place of YouTube's, so the window never leaves full screen; and a film's start puts full screen back if anything else took it.
+- **Linux: the stats panel said surround reached the speakers when it did not.** Sound that goes through the sound server (PipeWire or PulseAudio) is folded to what the server's output takes, and a 7.1 film on a stereo screen was shown as "all 8 channels kept". The panel now asks the sound server and says what the speakers get, for example "2 ch · HDMI stereo", or that the server did not say.
 
 ### Changed
 

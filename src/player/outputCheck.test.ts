@@ -335,6 +335,35 @@ describe('output check: what is not known', () => {
     expect(c).toMatchObject({ verdict: 'info', value: 'not known yet' });
   });
 
+  /**
+   * The Linux test PC (owner, 2026-12-04): a 7.1 film, mpv handing PipeWire
+   * 8 channels, the only output a stereo HDMI screen. "All 8 channels kept"
+   * was untrue: the sound server folds them to its output's 2.
+   */
+  it('says what the sound server folds to, not what mpv handed it (Linux)', () => {
+    const a = { ...base.audio!, codec: 'dts', outFormat: 's32p', direct: false, device: null };
+    const stereo = { name: 'Built-in Audio Digital Stereo (HDMI)', channels: 2 };
+    const c = checkSound({ ...base, system: 'Linux', audio: { ...a, server: stereo } });
+    expect(c).toMatchObject({ verdict: 'limited', value: 'folded from 8 to 2 channels' });
+    expect(c?.why).toBe(
+      'Linux’s sound server plays to Built-in Audio Digital Stereo (HDMI), which takes 2 channels, and folds the sound to that.'
+    );
+    // The panel's band says the same in → out.
+    const band = outputCheck({ ...base, system: 'Linux', audio: { ...a, server: stereo } });
+    expect(band.find((x) => x.label === 'Sound')?.value).toBe('folded from 8 to 2 channels');
+
+    // An output that takes them all: kept, as before.
+    const wide = checkSound({ ...base, system: 'Linux', audio: { ...a, server: { name: 'HDMI 7.1', channels: 8 } } });
+    expect(wide).toMatchObject({ verdict: 'native', value: 'decoded, all 8 channels kept' });
+  });
+
+  it('does not claim every channel is kept when the sound server did not say (Linux)', () => {
+    const a = { ...base.audio!, codec: 'dts', outFormat: 's32p', direct: false, device: null, server: null };
+    const c = checkSound({ ...base, system: 'Linux', audio: a });
+    expect(c).toMatchObject({ verdict: 'info', value: 'decoded, 8 channels to the sound server' });
+    expect(c?.why).toMatch(/up to the sound server/);
+  });
+
   it('says mono plainly', () => {
     const a = { ...base.audio!, inChannels: 1, outChannels: 2, codec: 'aac', outFormat: 'float', direct: false, device: null };
     expect(checkSound({ ...base, audio: a })?.value).toBe('decoded, mono on both speakers');

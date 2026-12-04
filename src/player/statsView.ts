@@ -118,7 +118,7 @@ export function overviewColumns(groups: StatGroup[]): Column[] {
     },
     {
       heading: 'Sound',
-      rows: pick(groups, ['Sound track', 'Codec', 'Source', 'To device', 'Path', 'Bitrate']),
+      rows: pick(groups, ['Sound track', 'Codec', 'Source', 'To device', 'Speakers get', 'Path', 'Bitrate']),
     },
     {
       heading: 'Screen & timing',

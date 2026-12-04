@@ -92,6 +92,7 @@ mod share_logins;
 mod simkl;
 mod skip;
 mod skiptro;
+mod sound_server;
 mod srvsvc;
 mod stream;
 mod subtitle_files;
@@ -683,6 +684,7 @@ pub fn run() {
             collections::title_traits,
             aspect::measure_pictures,
             equipment::get_equipment,
+            sound_server::sound_server_output,
             equipment::check_equipment,
             equipment::window_display,
             audio_reserve::reserve_audio_device,

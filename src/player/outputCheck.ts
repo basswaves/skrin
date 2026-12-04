@@ -88,6 +88,12 @@ export interface OutputFacts {
     corrections?: string[];
     /** The PCM channel count the user said the device takes, when corrected and sent straight to it. */
     pcmCorrected?: number | null;
+    /**
+     * Through a sound server Skrin asks (Linux, not sent straight): its
+     * output, where the sound really ends up (soundServer.ts); null when it
+     * did not say. Absent where mpv's own figures are the mixer's (Windows).
+     */
+    server?: { name: string; channels: number } | null;
   } | null;
   /** For the wording only (capabilities `system`). Windows unless said. */
   system?: string;
@@ -476,6 +482,15 @@ export function foldedWhy(name: string, out: number, corrected: number | null): 
   return `Sent as ${out} channels: what you said ${name} takes.`;
 }
 
+/**
+ * The channels that reach the speakers: through a sound server, no more than
+ * its output takes, whatever mpv handed it.
+ */
+function reaching(a: NonNullable<OutputFacts['audio']>): number | null {
+  if (a.server && a.outChannels !== null) return Math.min(a.outChannels, a.server.channels);
+  return a.outChannels;
+}
+
 function soundVerdict(f: OutputFacts): Check | null {
   const a = f.audio;
   if (!a || (!a.codec && !a.outFormat)) return null;
@@ -493,7 +508,8 @@ function soundVerdict(f: OutputFacts): Check | null {
   const couldPass =
     stream !== null &&
     (a.device?.bitstream.some((b) => b.codec === stream && b.result === 'yes') ?? false);
-  const folded = a.inChannels !== null && a.outChannels !== null && a.outChannels < a.inChannels;
+  const out = reaching(a);
+  const folded = a.inChannels !== null && out !== null && out < a.inChannels;
   // The device takes it, but Windows will not let a program have the device
   // to itself, which passthrough needs: said, not passed off as the device's
   // own limit.
@@ -504,7 +520,7 @@ function soundVerdict(f: OutputFacts): Check | null {
     return {
       label,
       verdict: 'limited',
-      value: `decoded by Skrin${folded ? `, folded from ${a.inChannels} to ${a.outChannels} channels` : ''}`,
+      value: `decoded by Skrin${folded ? `, folded from ${a.inChannels} to ${out} channels` : ''}`,
       why: `Windows does not let programs take exclusive control of ${a.device?.name ?? 'the device'}, which sending ${CODEC_NAME[stream!] ?? stream} untouched needs, so any Atmos or DTS:X height sound is lost.`,
       fix: 'Windows Settings → System → Sound → More sound settings → Playback → this device → Properties → Advanced → tick “Allow applications to take exclusive control of this device”, then start the film again.',
     };
@@ -513,7 +529,7 @@ function soundVerdict(f: OutputFacts): Check | null {
     return {
       label,
       verdict: 'limited',
-      value: `decoded by Skrin${folded ? `, folded from ${a.inChannels} to ${a.outChannels} channels` : ''}`,
+      value: `decoded by Skrin${folded ? `, folded from ${a.inChannels} to ${out} channels` : ''}`,
       why: `${a.device?.name ?? 'The device'} takes ${CODEC_NAME[stream!] ?? stream} untouched, but the sound goes through ${system}, so any Atmos or DTS:X height sound is lost.`,
       fix: 'Settings → Picture & sound → Sound → Send sound straight to the receiver.',
     };
@@ -522,13 +538,25 @@ function soundVerdict(f: OutputFacts): Check | null {
     return {
       label,
       verdict: 'limited',
-      value: `folded from ${a.inChannels} to ${a.outChannels} channels`,
+      value: `folded from ${a.inChannels} to ${out} channels`,
       why: a.direct
-        ? foldedWhy(a.device?.name ?? 'the device', a.outChannels!, a.pcmCorrected ?? null)
-        : `${system}’s speaker setup for this device has fewer channels than the soundtrack.`,
+        ? foldedWhy(a.device?.name ?? 'the device', out!, a.pcmCorrected ?? null)
+        : a.server
+          ? `${system}’s sound server plays to ${a.server.name}, which takes ${a.server.channels} channels, and folds the sound to that.`
+          : `${system}’s speaker setup for this device has fewer channels than the soundtrack.`,
       fix: a.direct
         ? undefined
         : `Settings → Picture & sound → Sound → Send sound straight to the receiver, or set the speaker setup in ${system}.`,
+    };
+  }
+  // Handed to a sound server that did not say what it plays to: what reaches
+  // the speakers is not known, so not "all kept".
+  if (a.server === null && !a.direct && out !== null && out > 2) {
+    return {
+      label,
+      verdict: 'info',
+      value: `decoded, ${out} channels to the sound server`,
+      why: `How many reach the speakers is up to the sound server, which did not say what its output takes (Skrin asks it with pactl).`,
     };
   }
   return {
@@ -631,7 +659,8 @@ export function brief(c: Check, f: OutputFacts): Check {
     }
     case 'Sound': {
       const a = f.audio;
-      const ch = a?.inChannels && a.outChannels ? `${a.inChannels} → ${a.outChannels} channels` : undefined;
+      const reached = a ? reaching(a) : null;
+      const ch = a?.inChannels && reached ? `${a.inChannels} → ${reached} channels` : undefined;
       const word = wordFor(c.value, [
         ['untouched', 'Untouched'],
         ['folded', 'Folded'],
