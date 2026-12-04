@@ -1959,6 +1959,35 @@ before it asks the screen (`useScreen.ts`, `displaySwitch.system.test.ts`).
 Proved on the Linux test PC by sampling mpv's `pause` every 50 ms through two
 full-screen toggles (`scripts/proof/linux-click-proof.sh`).
 
+### Tauri takes the window out of full screen when a page's full screen ends
+
+On Windows, `tauri-runtime-wry` (2.11) listens to WebView2's
+`ContainsFullScreenElementChanged` and sets the **window's** full screen to
+match: a YouTube trailer entering its own full screen makes the window full
+screen, and leaving it takes the window out, whatever the window was before.
+In TV mode, which is always full screen, the trailer's way out left Skrin in a
+window; films then played in that window, with no display switching, and
+nothing said why. Skrin's own trailer code could not see it: it never touched
+the window, and the change arrives through Tauri's event queue a moment
+*after* the page's `fullscreenchange`, so a check at that event still reads
+"full screen". Found with a recorder in the real app (fullscreenchange,
+resize, key and a 250 ms poll of `is_fullscreen`), the owner pressing
+YouTube's button by hand: the test setup's WebView2 refused a frame's full
+screen to CDP clicks and user-gesture evaluates alike ("not granted").
+
+Putting full screen back after the event (at once and 500 ms later) worked,
+but the owner still saw Skrin drop out and snap back for a moment.
+
+**Do:** in TV mode no page content may take full screen. The trailer hides
+YouTube's button (`fs=0`, no `fullscreen` in the frame's `allow`) and has
+Skrin's own **Full screen**, which only grows the trailer inside the window
+(`TrailerOverlay.tsx`, `.trailer.filled`). `tv.ts keepTvFullscreen` stays as
+a safety net: on a page full-screen exit, on closing the trailer and at a
+film's start (`usePlaybackEngine.ts`). Outside TV mode YouTube's own full
+screen is kept: the window was not full screen, and returns to that. Any new
+full-screen content in a page meets the same rule. e2e: `trailer.e2e.ts`, a
+50 ms poll that the window never leaves full screen.
+
 ## Testing and tools
 
 ### Playwright's WebKit on Windows is not Linux's WebKit

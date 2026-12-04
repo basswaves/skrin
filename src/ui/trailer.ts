@@ -44,8 +44,12 @@ function emit(): void {
 
 export const watchUrl = (key: string) => `https://www.youtube.com/watch?v=${encodeURIComponent(key)}`;
 
-/** The embed's address: the API switched on, told which page it plays for. */
-export function embedUrl(key: string, origin: string): string {
+/**
+ * The embed's address: the API switched on, told which page it plays for.
+ * `ownFullscreen`: YouTube's full-screen button hidden (`fs=0`), for TV mode,
+ * where Skrin's own fills the window instead (TrailerOverlay.tsx).
+ */
+export function embedUrl(key: string, origin: string, ownFullscreen = false): string {
   const query = new URLSearchParams({
     enablejsapi: '1',
     autoplay: '1',
@@ -54,14 +58,20 @@ export function embedUrl(key: string, origin: string): string {
     origin,
     widget_referrer: origin,
   });
+  if (ownFullscreen) query.set('fs', '0');
   return `${EMBED_ORIGIN}/embed/${encodeURIComponent(key)}?${query.toString()}`;
 }
 
 /** The overlay frame's address, and the origin its messages come from and go to. */
-export function frameSource(trailer: ShownTrailer, pageOrigin: string): { src: string; origin: string } {
-  if (!trailer.relay) return { src: embedUrl(trailer.key, pageOrigin), origin: EMBED_ORIGIN };
+export function frameSource(
+  trailer: ShownTrailer,
+  pageOrigin: string,
+  ownFullscreen = false
+): { src: string; origin: string } {
+  if (!trailer.relay) return { src: embedUrl(trailer.key, pageOrigin, ownFullscreen), origin: EMBED_ORIGIN };
   const url = new URL(trailer.relay);
   url.searchParams.set('k', trailer.key);
+  if (ownFullscreen) url.searchParams.set('fs', '0');
   return { src: url.toString(), origin: url.origin };
 }
 

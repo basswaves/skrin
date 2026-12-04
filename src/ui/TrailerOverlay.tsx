@@ -9,9 +9,15 @@
  * and never come back. So it is kept out of the tab order, and when a click
  * hands it the keyboard anyway, Skrin takes it straight back — the click
  * itself still reaches YouTube's own controls.
+ *
+ * In TV mode the trailer has Skrin's own full screen (a button and F), and
+ * YouTube's is hidden: a page's full screen makes Tauri change the window's,
+ * and on the way out it took a TV-mode window out of full screen for a
+ * moment (owner, 2026-12-04; docs/GOTCHAS.md). Skrin's just makes the picture
+ * as large as the window, which TV mode already holds full screen.
  */
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { keepTvFullscreen } from './tv';
+import { keepTvFullscreen, useTvMode } from './tv';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import FocusButton from './FocusButton';
 import FocusGroup, { FocusProvider } from './FocusGroup';
@@ -32,6 +38,8 @@ const CLOSE_KEY = 'trailer-close';
 /** How long YouTube's player has to say it is ready before the browser gets it. */
 const READY_MS = 8000;
 const SEEK_S = 10;
+/** How long Tauri's own change to the window's full screen may take to land. */
+const TAURI_SETTLE_MS = 500;
 /** YouTube's player states: 1 playing, 2 paused. */
 const PLAYING = 1;
 
@@ -40,7 +48,10 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
   // the way out (focusStore.ts).
   const { ref, focusKey } = useNavGroup({ kind: 'column', current: SCREEN_KEY, hold: ALL_ARROWS, modal: true });
   const frame = useRef<HTMLIFrameElement>(null);
-  const { src, origin: frameOrigin } = frameSource(trailer, window.location.origin);
+  const tv = useTvMode();
+  const { src, origin: frameOrigin } = frameSource(trailer, window.location.origin, tv);
+  // Skrin's own full screen (TV mode): the picture as large as the window.
+  const [filled, setFilled] = useState(false);
   const player = useRef({ state: -1, time: 0, ready: false });
   const [paused, setPaused] = useState(false);
 
@@ -124,16 +135,22 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
         e.stopPropagation();
         // Full screen is a layer, as in the player: Back leaves it first.
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+        else if (filled) setFilled(false);
         else close();
       } else if (e.key === ' ' || e.key === 'MediaPlayPause') {
         e.preventDefault();
         e.stopPropagation();
         toggle();
+      } else if (tv && (e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        // F, as in the player.
+        e.preventDefault();
+        e.stopPropagation();
+        setFilled((f) => !f);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [close, toggle]);
+  }, [close, filled, toggle, tv]);
 
   // A click in the frame gives it the keyboard; take it back at once.
   useEffect(() => {
@@ -153,8 +170,22 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
   // never allowed full screen). Allowed, it fills only Skrin's window, so the
   // window goes full screen with it, and back when it leaves, unless it was
   // already (TV mode, or a person who made it so).
+  //
+  // Tauri does the same by itself on Windows (tauri-runtime-wry: WebView2's
+  // ContainsFullScreenElementChanged → the window's SetFullscreen), and on
+  // the way out it takes the window out of full screen whatever it was
+  // before — in TV mode too, which left films playing in a window with no
+  // display switching (owner, 2026-12-04, caught by a recorder in the test
+  // app; docs/GOTCHAS.md). So TV mode puts full screen back after the
+  // trailer's ends: at once, and again once Tauri's own change has surely
+  // landed, as it comes through Tauri's event queue in its own time.
   useEffect(() => {
     let ours = false;
+    // Harmless after the overlay has gone: it only ever puts full screen back.
+    const keepTv = () => {
+      void keepTvFullscreen();
+      window.setTimeout(() => void keepTvFullscreen(), TAURI_SETTLE_MS);
+    };
     const onChange = () => {
       const win = getCurrentWindow();
       if (document.fullscreenElement === frame.current) {
@@ -170,8 +201,7 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
         ours = false;
         void win.setFullscreen(false).catch(() => undefined);
       } else {
-        // In TV mode the window stays full screen when the trailer's ends.
-        void keepTvFullscreen();
+        keepTv();
       }
     };
     document.addEventListener('fullscreenchange', onChange);
@@ -180,16 +210,19 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
       // Closed while full screen (an error from YouTube, say): give it all back.
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
       if (ours) void getCurrentWindow().setFullscreen(false).catch(() => undefined);
-      else void keepTvFullscreen();
+      else keepTv();
     };
   }, []);
 
 
   return (
     <FocusProvider value={focusKey}>
-      <div className="shortcuts-backdrop trailer-backdrop" onClick={() => close()}>
+      <div
+        className={`shortcuts-backdrop trailer-backdrop${filled ? ' filled' : ''}`}
+        onClick={() => close()}
+      >
         <div
-          className="trailer"
+          className={`trailer${filled ? ' filled' : ''}`}
           ref={ref}
           onClick={(e) => e.stopPropagation()}
           role="dialog"
@@ -201,16 +234,22 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
               src={src}
               title={`${trailer.title} · Trailer`}
               tabIndex={-1}
-              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-              allowFullScreen
+              allow={`autoplay; encrypted-media; picture-in-picture${tv ? '' : '; fullscreen'}`}
+              allowFullScreen={!tv}
               referrerPolicy="strict-origin-when-cross-origin"
               onLoad={onLoad}
             />
           </Screen>
           <FocusGroup kind="row" current={CLOSE_KEY} className="trailer-bar">
             <p className="muted trailer-keys">
-              {paused ? 'Paused · ' : ''}OK pauses · ← → {SEEK_S} seconds · Back closes
+              {paused ? 'Paused · ' : ''}OK pauses · ← → {SEEK_S} seconds ·{' '}
+              {filled ? 'Back: smaller' : 'Back closes'}
             </p>
+            {tv && (
+              <FocusButton className="btn-secondary" onSelect={() => setFilled((f) => !f)}>
+                {filled ? 'Smaller' : 'Full screen'}
+              </FocusButton>
+            )}
             <FocusButton className="btn-secondary" onSelect={() => void openLink(watchUrl(trailer.key))}>
               Open on YouTube ↗
             </FocusButton>

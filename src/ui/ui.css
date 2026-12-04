@@ -4971,6 +4971,27 @@ kbd {
   margin: 0;
 }
 
+/* Skrin's own full screen for a trailer (TV mode, TrailerOverlay.tsx): the
+   picture as large as the window allows, the bar kept under it so the
+   remote and the mouse still reach Close. The window itself never changes. */
+.trailer-backdrop.filled {
+  padding: 0.5rem 0;
+  background: #000;
+}
+
+.trailer.filled {
+  gap: 0.5rem;
+  width: min(100%, calc((100vh - 4.5rem) * 16 / 9));
+}
+
+.trailer.filled .trailer-screen {
+  border-radius: 0;
+}
+
+.trailer.filled .trailer-bar {
+  padding: 0 1rem;
+}
+
 /* A web address shown instead of opened (LinkCard.tsx). */
 .link-card-body {
   display: flex;

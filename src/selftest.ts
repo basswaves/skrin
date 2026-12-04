@@ -381,9 +381,14 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
     const screen =
       index === -1 ? screens.find((m) => m.name !== primary?.name) : screens[index];
     if (!screen) throw new Error(`no screen ${index}; there are ${screens.length}`);
-    await getCurrentWindow().setPosition(
-      new PhysicalPosition(screen.position.x + 50, screen.position.y + 50)
-    );
+    // A full-screen window (a library in TV mode) moved as it is keeps
+    // Tauri's "full screen" but not its size: 1296×759 said to be full
+    // screen, so TV mode never put it right (2026-12-04). Out, moved, back.
+    const win = getCurrentWindow();
+    const full = await win.isFullscreen().catch(() => false);
+    if (full) await win.setFullscreen(false);
+    await win.setPosition(new PhysicalPosition(screen.position.x + 50, screen.position.y + 50));
+    if (full) await win.setFullscreen(true);
     return screen.name;
   },
 };

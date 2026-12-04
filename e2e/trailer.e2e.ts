@@ -155,17 +155,17 @@ test('YouTube’s full-screen button fills the screen, and Back leaves it before
 });
 
 /**
- * TV mode stays full screen (owner, 2026-12-04): after a trailer's own full
- * screen the window was left in a window, and films then played in it with
- * no display switching. The cause was not reproduced (WebView2 refused the
- * frame's full screen in the test setup); here the window is knocked out of
- * full screen while the trailer is, and leaving the trailer's full screen,
- * and then starting a film, puts it back.
+ * TV mode (owner, 2026-12-04): a page's full screen makes Tauri change the
+ * window's, and on the way out it took a TV-mode window out of full screen
+ * for a moment (docs/GOTCHAS.md). So in TV mode YouTube's own button is
+ * hidden (fs=0, the frame not allowed full screen) and Skrin's own makes the
+ * picture as large as the window: Full screen by remote, F, Back smaller
+ * first, then closed — and the window full screen throughout. A film started
+ * from a window knocked out of full screen fills the screen again.
  */
-test('in TV mode the window is full screen again after a trailer’s full screen, and when a film starts', async ({
+test('in TV mode a trailer has Skrin’s own full screen, and the window never leaves full screen', async ({
   page,
 }) => {
-  await open(page, null);
   const invoke = (cmd: string, args?: Record<string, unknown>) =>
     page.evaluate(
       ([c, a]) =>
@@ -176,25 +176,67 @@ test('in TV mode the window is full screen again after a trailer’s full screen
         ).__TAURI_INTERNALS__.invoke(c as string, a),
       [cmd, args] as const
     );
-  await tvMode(page);
-  await expect.poll(() => invoke('plugin:window|is_fullscreen')).toBe(true);
-  await expect.poll(() => player(page).then(() => true).catch(() => false)).toBe(true);
-  await (await player(page)).locator('#fs').click();
-  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.tagName)).toBe('IFRAME');
-  // Whatever did it on the TV PC: the window out of full screen.
-  await invoke('plugin:window|set_fullscreen', { value: false });
-  await press(page, 'Escape');
-  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
-  await expect.poll(() => invoke('plugin:window|is_fullscreen')).toBe(true);
-
-  // And a film started from a window knocked out of it fills the screen too.
+  // The trailer opened again once TV mode is on, as it would be on a TV.
+  await open(page, null);
   await press(page, 'Escape');
   await expect(page.locator('.trailer')).toHaveCount(0);
+  await tvMode(page);
+  await expect.poll(() => invoke('plugin:window|is_fullscreen')).toBe(true);
+  await expect.poll(() => focused(page)).toBe('▶ Trailer');
+  await press(page, 'Enter');
+  // Every change of the window's full screen, from here on.
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __left?: number;
+      __TAURI_INTERNALS__: { invoke: (c: string) => Promise<unknown> };
+    };
+    w.__left = 0;
+    setInterval(() => {
+      void w.__TAURI_INTERNALS__.invoke('plugin:window|is_fullscreen').then((f) => {
+        if (f !== true) w.__left = (w.__left ?? 0) + 1;
+      });
+    }, 50);
+  });
+  const frame = page.locator('.trailer iframe');
+  await expect(frame).toHaveAttribute('src', /[?&]fs=0/);
+  expect(await frame.getAttribute('allow')).not.toContain('fullscreen');
+
+  await press(page, 'ArrowDown');
+  for (let i = 0; i < 4 && (await focused(page)) !== 'Full screen'; i++) await press(page, 'ArrowLeft');
+  expect(await focused(page)).toBe('Full screen');
+  await press(page, 'Enter');
+  await expect(page.locator('.trailer.filled')).toHaveCount(1);
+  const box = await page.locator('.trailer-screen').boundingBox();
+  const view = page.viewportSize();
+  expect(box && view && box.height / view.height).toBeGreaterThan(0.85);
+  expect(await focused(page)).toBe('Smaller');
+
+  // F, as in the player; Back makes it smaller before it closes.
+  await press(page, 'f');
+  await expect(page.locator('.trailer.filled')).toHaveCount(0);
+  await press(page, 'f');
+  await expect(page.locator('.trailer.filled')).toHaveCount(1);
+  await press(page, 'Escape');
+  await expect(page.locator('.trailer.filled')).toHaveCount(0);
+  await expect(page.locator('.trailer')).toHaveCount(1);
+  await press(page, 'Escape');
+  await expect(page.locator('.trailer')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __left?: number }).__left)).toBe(0);
+
+  // A film started from a window knocked out of full screen fills it again.
   await invoke('plugin:window|set_fullscreen', { value: false });
   for (let i = 0; i < 8 && !/Play/.test((await focused(page)) ?? ''); i++) await press(page, 'ArrowLeft');
   await press(page, 'Enter');
   await expect(page.locator('.player')).toHaveCount(1);
   await expect.poll(() => invoke('plugin:window|is_fullscreen')).toBe(true);
+});
+
+test('outside TV mode the trailer keeps YouTube’s own full screen and no button of Skrin’s', async ({ page }) => {
+  await open(page, null);
+  const frame = page.locator('.trailer iframe');
+  await expect(frame).not.toHaveAttribute('src', /[?&]fs=0/);
+  expect(await frame.getAttribute('allow')).toContain('fullscreen');
+  await expect(page.locator('.trailer button', { hasText: 'Full screen' })).toHaveCount(0);
 });
 
 test('the mouse has the same: Close, and Open on YouTube', async ({ page }) => {

@@ -25,10 +25,12 @@ const PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Trailer</title
 <script>
 const Y = 'https://www.youtube-nocookie.com';
 const y = document.getElementById('y');
-const key = new URLSearchParams(location.search).get('k') || '';
+const q = new URLSearchParams(location.search);
+const key = q.get('k') || '';
 if (/^[A-Za-z0-9_-]{6,20}$/.test(key)) {
   const o = encodeURIComponent(location.origin);
-  y.src = Y + '/embed/' + key + '?enablejsapi=1&autoplay=1&playsinline=1&rel=0&origin=' + o + '&widget_referrer=' + o;
+  const fs = q.get('fs') === '0' ? '&fs=0' : '';
+  y.src = Y + '/embed/' + key + '?enablejsapi=1&autoplay=1&playsinline=1&rel=0&origin=' + o + '&widget_referrer=' + o + fs;
 }
 addEventListener('message', (e) => {
   if (e.source === parent && typeof e.data === 'string') y.contentWindow.postMessage(e.data, Y);
