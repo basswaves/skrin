@@ -11,6 +11,7 @@
  * itself still reaches YouTube's own controls.
  */
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { keepTvFullscreen } from './tv';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import FocusButton from './FocusButton';
 import FocusGroup, { FocusProvider } from './FocusGroup';
@@ -168,6 +169,9 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
       } else if (ours) {
         ours = false;
         void win.setFullscreen(false).catch(() => undefined);
+      } else {
+        // In TV mode the window stays full screen when the trailer's ends.
+        void keepTvFullscreen();
       }
     };
     document.addEventListener('fullscreenchange', onChange);
@@ -176,6 +180,7 @@ export default function TrailerOverlay({ trailer }: { trailer: ShownTrailer }) {
       // Closed while full screen (an error from YouTube, say): give it all back.
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
       if (ours) void getCurrentWindow().setFullscreen(false).catch(() => undefined);
+      else void keepTvFullscreen();
     };
   }, []);
 

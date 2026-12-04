@@ -122,6 +122,18 @@ export function setTvMode(on: boolean): void {
   );
 }
 
+/**
+ * TV mode's promise, kept: the window full screen again if anything took it
+ * out. A trailer's own full screen left Skrin's window in a window in TV
+ * mode (owner, 2026-12-04, on the TV PC; not reproduced here — the test
+ * setup's WebView2 refuses a frame's full screen), and then every film
+ * played in a window with no display switching. So the trailer's way out
+ * and every film's start ask for it, whatever the cause was.
+ */
+export async function keepTvFullscreen(): Promise<void> {
+  if (enabled && !alwaysTv()) await fillScreen(true);
+}
+
 /** For code outside React that needs to know, such as the player's exit path. */
 export function isTvMode(): boolean {
   return enabled;

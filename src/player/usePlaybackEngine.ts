@@ -10,6 +10,7 @@ import { applySubDelay } from './subDelay';
 import { applyStereo } from './stereoView';
 import { useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject } from 'react';
 import { capabilitiesNow } from '../capabilities';
+import { keepTvFullscreen } from '../ui/tv';
 import { getSetting } from '../metadata/api';
 import { getLooseProgress, getProgress, type PlaybackTarget } from './api';
 import {
@@ -238,6 +239,11 @@ export function usePlaybackEngine({
           // A 3D film's left eye, or the last film's crop taken off (stereoView.ts).
           await applyStereo(target.fileId);
         }
+        if (cancelled) return;
+
+        // TV mode means full screen, and display switching acts only there:
+        // put it back if anything took it away (tv.ts keepTvFullscreen).
+        await keepTvFullscreen().catch(() => undefined);
         if (cancelled) return;
 
         // On a tiling desktop Skrin's window would be squeezed beside the
