@@ -935,14 +935,30 @@ pub struct ProbeProgress {
     pub total: usize,
 }
 
+/// How many unreadable files a scan names; more are counted.
+const FAILED_NAMED: usize = 20;
+
 #[derive(Serialize, Default)]
 pub struct ProbeReport {
     /// Files read successfully on this pass.
     pub read: usize,
     /// Files ffprobe could not read. Kept, and tried again when they change.
     pub failed: usize,
+    /// The first of them by path, so the scan can name them (at most
+    /// `FAILED_NAMED`); the rest only counted.
+    pub failed_paths: Vec<String>,
     /// ffprobe was not found, so nothing was read.
     pub unavailable: bool,
+}
+
+impl ProbeReport {
+    /// One more file that could not be read, named if there is room.
+    pub(crate) fn add_failed(&mut self, path: &str) {
+        self.failed += 1;
+        if self.failed_paths.len() < FAILED_NAMED {
+            self.failed_paths.push(path.to_owned());
+        }
+    }
 }
 
 /// Tauri command: read every file that needs it. The scan's last step before
@@ -1018,7 +1034,7 @@ pub async fn probe_library(app: tauri::AppHandle) -> Result<ProbeReport, String>
             match &result {
                 Ok(_) => report.read += 1,
                 Err(e) => {
-                    report.failed += 1;
+                    report.add_failed(&file.path);
                     crate::log!("probe: could not read file {}: {e}", file.id);
                 }
             }
@@ -1457,6 +1473,19 @@ mod tests {
         assert_eq!(ticked(&conn), 1, "as long as the old copy: nothing shown");
         save(&conn, &file, &read(5400.0)).unwrap();
         assert_eq!(ticked(&conn), 0);
+    }
+
+    /// The scan names the files it could not read, so a person can find
+    /// them; past `FAILED_NAMED` they are only counted.
+    #[test]
+    fn a_report_names_the_first_unreadable_files() {
+        let mut report = ProbeReport::default();
+        for i in 0..FAILED_NAMED + 5 {
+            report.add_failed(&format!("D:/Media/{i}.mkv"));
+        }
+        assert_eq!(report.failed, FAILED_NAMED + 5);
+        assert_eq!(report.failed_paths.len(), FAILED_NAMED);
+        assert_eq!(report.failed_paths[0], "D:/Media/0.mkv");
     }
 
     fn pending_ids(conn: &Connection) -> Vec<i64> {

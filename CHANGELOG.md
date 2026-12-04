@@ -11,6 +11,7 @@ makes no stability promises.
 
 - **A Dolby Vision profile 5 episode was marked "SDR".** Profile 5 has no HDR10 picture inside, and in a season of other Dolby Vision episodes its row said "SDR", which it is not. It now says "Profile 5". It always played correctly.
 - **Web links on Android TV** (a guide, a free key, a sign-in page) now show the address and a QR code to open on your phone, instead of trying a browser the TV has no use for. Android phones still open the browser.
+- **"1 file could not be read" after a scan** now names the file, says what it means (it stays in your library and plays if it can; only its picture and sound details are missing; if it won't play either, it is probably damaged or not fully copied), and Home offers **Show the file**.
 
 ## [0.23.0] — 2026-11-30
 

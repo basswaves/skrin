@@ -264,7 +264,8 @@ async function runProbe(errors: string[]): Promise<void> {
   try {
     const report = await probeLibrary();
     if (report.failed > 0) {
-      errors.push(`${count(report.failed, 'file')} could not be read`);
+      // Named, so Home and Settings can say which (scanTrouble.ts).
+      errors.push(`files unread: ${report.failed} :: ${(report.failed_paths ?? []).join('\n')}`);
     }
   } catch (e) {
     errors.push(`reading files: ${String(e)}`);

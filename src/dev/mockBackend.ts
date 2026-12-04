@@ -2993,6 +2993,12 @@ const handlers: Record<string, Handler> = {
     return null;
   },
   link_qr: () => MOCK_QR,
+  // "Show the file": what would be shown in its folder, for the e2e flows.
+  'plugin:opener|reveal_item_in_dir': (a) => {
+    const w = window as unknown as { __revealed?: unknown[] };
+    (w.__revealed ??= []).push(a.paths ?? a.path);
+    return null;
+  },
   'plugin:storage|share': () => null,
   // The folder picker answers at once, with the fixture's folder, or the one
   // a test names (`kinemaMockPick`; empty is the window closed).

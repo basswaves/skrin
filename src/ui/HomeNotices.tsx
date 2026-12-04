@@ -18,6 +18,7 @@
  * press of Down from the hero — never a dialog in front of what you came for.
  */
 import { useEffect, useState } from 'react';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { useCapabilities } from '../capabilities';
 import { listWorthALook } from '../library/worthALook';
 import FocusGroup, { FocusProvider } from './FocusGroup';
@@ -33,6 +34,7 @@ import type { ScanTrouble } from './scanTrouble';
 export const SCAN_OK_KEY = 'notice-scan-ok';
 export const SCAN_IGNORE_KEY = 'notice-scan-ignore';
 export const SCAN_REMOVE_KEY = 'notice-scan-remove';
+export const SCAN_SHOW_FILE_KEY = 'notice-scan-show-file';
 
 interface Props {
   /** The startup scan's problems, in words (scanTrouble.ts); null when none. */
@@ -114,7 +116,9 @@ export default function HomeNotices({
     !scanTrouble && reviewCount === 0 && upgrades.length === 0 && !keyRejected && !ffmpegMissing;
   // Not a place to move to while empty — see ContinueRail.tsx.
   // Windows installs ffmpeg from the notice itself (FfmpegInstall.tsx).
-  const installs = Boolean(useCapabilities()?.installs_ffmpeg);
+  const can = useCapabilities();
+  const installs = Boolean(can?.installs_ffmpeg);
+  const opensFolders = Boolean(can?.opens_folders);
   // On Skrin's engine a column of rows, one per notice: Left and Right
   // inside a notice, Up and Down between them (NAV-MAP), Down from the hero
   // the top one and Up from the rails the bottom one, as they stand.
@@ -170,6 +174,20 @@ export default function HomeNotices({
                   Don’t show again
                 </FocusButton>
               </>
+            )}
+            {/* A file whose details could not be read (owner, 2026-12-04): the
+                first one, in its folder, where a folder can be opened. */}
+            {scanTrouble.unreadable?.[0] && opensFolders && (
+              <FocusButton
+                focusKey={SCAN_SHOW_FILE_KEY}
+                className="btn-secondary"
+                onSelect={() => {
+                  const path = scanTrouble.unreadable?.[0];
+                  if (path) void revealItemInDir(path).catch((e: unknown) => console.warn('show the file:', e));
+                }}
+              >
+                Show the file
+              </FocusButton>
             )}
             <FocusButton
               focusKey={SCAN_OK_KEY}

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { lookupsUnreachable, parseIgnored, scanTrouble, unreachableFolders, withoutIgnored } from './scanTrouble';
+import {
+  lookupsUnreachable,
+  parseIgnored,
+  scanTrouble,
+  UNREADABLE_NOTE,
+  unreachableFolders,
+  withoutIgnored,
+} from './scanTrouble';
 
 const away = (path: string) => `root unavailable, skipped: ${path}`;
 const tmdb = 'A film: TMDB /search/movie failed: HTTP 401, the key was not accepted';
@@ -102,6 +109,25 @@ describe('scanTrouble', () => {
       text: 'Skrin could not measure the pictures’ shape this time · and 1 more',
       note: 'Your library is fine; it tries again on the next scan.',
       homeOnly: true,
+    });
+  });
+
+  /**
+   * "1 file could not be read" said neither which file nor what to do (owner,
+   * 2026-12-04). It names the file, says what it costs, and offers the file.
+   */
+  it('names a file whose details could not be read, and what that means', () => {
+    const one = 'files unread: 1 :: D:\\Media\\Films\\A Film (2020)\\A Film.mkv';
+    expect(scanTrouble([one])).toEqual({
+      text: 'Skrin could not read the details of A Film.mkv',
+      note: UNREADABLE_NOTE,
+      unreadable: ['D:\\Media\\Films\\A Film (2020)\\A Film.mkv'],
+    });
+    const many = 'files unread: 3 :: /media/a.mkv\n/media/b.mkv';
+    expect(scanTrouble([many])).toEqual({
+      text: 'Skrin could not read the details of 3 files: a.mkv, b.mkv and 1 more',
+      note: UNREADABLE_NOTE,
+      unreadable: ['/media/a.mkv', '/media/b.mkv'],
     });
   });
 

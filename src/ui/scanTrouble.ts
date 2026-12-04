@@ -53,6 +53,24 @@ const BACKGROUND: [RegExp, string][] = [
 ];
 const BACKGROUND_NOTE = 'Your library is fine; it tries again on the next scan.';
 
+/**
+ * Files ffprobe could not read (pipeline.ts runProbe): `files unread: <n> ::`
+ * and the first of their paths, one a line. It used to say only "1 file
+ * could not be read" — which file, and what to do, nowhere (owner,
+ * 2026-12-04). Such a file is usually damaged or not fully copied.
+ */
+const UNREADABLE = /^files unread: (\d+) :: (.*)$/s;
+export const UNREADABLE_NOTE =
+  'It stays in your library and plays if it can; only its picture and sound details are missing. ' +
+  'If it will not play either, the file is probably damaged or not fully copied: copy it again. ' +
+  'Skrin reads it again when it changes';
+
+/** A path's last part, whichever way its slashes lean. */
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** The paths in an `UNREADABLE` line, one a line. */
+const pathsOf = (list: string) => list.split('\n').filter(Boolean);
+
 export interface ScanTrouble {
   /** The first problem, plus how many more there were. */
   text: string;
@@ -68,6 +86,8 @@ export interface ScanTrouble {
    * library" (GitHub #33). Absent when the line is about something else first.
    */
   emptied?: string[];
+  /** Files whose details could not be read, for "Show the file". */
+  unreadable?: string[];
 }
 
 /** Where a person's "Don't show again" for an emptied folder is kept. */
@@ -133,12 +153,25 @@ export function scanTrouble(errors: string[], waiting = true): ScanTrouble | nul
   const unread = lineFor(UNREAD, (path, why) => `Could not read ${path} (${why})`);
   const emptied = lineFor(EMPTIED, (n, path) => `${path} is empty where it held ${n} videos`);
   const gone = lineFor(GONE, (n, path) => `${n} videos can no longer be found in ${path}`);
+  const unreadablePaths = errors.flatMap((e) => {
+    const found = UNREADABLE.exec(e);
+    return found ? pathsOf(found[2]) : [];
+  });
+  const unreadable = lineFor(UNREADABLE, (n, paths) => {
+    const names = pathsOf(paths).map(fileName);
+    const total = Number(n);
+    if (total === 1 && names.length === 1) return `Skrin could not read the details of ${names[0]}`;
+    const shown = names.slice(0, 2);
+    const rest = total - shown.length;
+    const list = shown.length ? `: ${shown.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}` : '';
+    return `Skrin could not read the details of ${total} files${list}`;
+  });
   const busy = waiting && errors.some((e) => BUSY.test(e)) ? [BUSY_LINE] : [];
   const backgroundOf = (e: string) => BACKGROUND.find(([raw]) => raw.test(e))?.[1];
   const background = [...new Set(errors.flatMap((e) => backgroundOf(e) ?? []))];
   const others = errors.filter(
     (e) =>
-      ![UNREACHABLE, UNREAD, EMPTIED, GONE, BUSY].some((pattern) => pattern.test(e)) &&
+      ![UNREACHABLE, UNREAD, EMPTIED, GONE, UNREADABLE, BUSY].some((pattern) => pattern.test(e)) &&
       !backgroundOf(e)
   );
   const lines = [
@@ -146,6 +179,7 @@ export function scanTrouble(errors: string[], waiting = true): ScanTrouble | nul
     ...unread,
     ...emptied,
     ...gone,
+    ...unreadable,
     ...busy,
     ...others,
     ...background,
@@ -155,7 +189,15 @@ export function scanTrouble(errors: string[], waiting = true): ScanTrouble | nul
   // The scanner leaves a missing folder's files as they were, so they stay on
   // the shelves; what does not work is playing them (scanner.rs,
   // an_unreachable_folder_hides_nothing, an_empty_folder_that_had_files_hides_nothing).
-  const partNote = unread.length ? UNREAD_NOTE : emptied.length ? EMPTIED_NOTE : gone.length ? GONE_NOTE : null;
+  const partNote = unread.length
+    ? UNREAD_NOTE
+    : emptied.length
+      ? EMPTIED_NOTE
+      : gone.length
+        ? GONE_NOTE
+        : unreadable.length
+          ? UNREADABLE_NOTE
+          : null;
   const note =
     folders.length === 0
       ? (partNote ?? (background.length === lines.length ? BACKGROUND_NOTE : null))
@@ -164,7 +206,7 @@ export function scanTrouble(errors: string[], waiting = true): ScanTrouble | nul
         : 'Anything in those folders can’t be played until they are back.';
   if (background.length === lines.length) return { text, note, homeOnly: true };
   const leadsEmptied = folders.length === 0 && unread.length === 0 && emptied.length > 0;
-  return leadsEmptied
-    ? { text, note, emptied: errors.flatMap((e) => emptiedFolder(e) ?? []) }
-    : { text, note };
+  if (leadsEmptied) return { text, note, emptied: errors.flatMap((e) => emptiedFolder(e) ?? []) };
+  const leadsUnreadable = lines[0] === unreadable[0];
+  return leadsUnreadable ? { text, note, unreadable: unreadablePaths } : { text, note };
 }

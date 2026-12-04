@@ -839,7 +839,7 @@ pub(crate) async fn probe_library(app: tauri::AppHandle) -> Result<crate::probe:
                     if share {
                         continue;
                     }
-                    report.failed += 1;
+                    report.add_failed(&file.path);
                 }
             }
             let db = app.state::<Db>();

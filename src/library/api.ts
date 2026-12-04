@@ -300,6 +300,8 @@ export interface ProbeReport {
   read: number;
   /** Files ffprobe could not read; tried again when they change. */
   failed: number;
+  /** The first of them by path (probe.rs `FAILED_NAMED`); absent from an older core. */
+  failed_paths?: string[];
   /** ffprobe was not found, so nothing was read. Not a problem to report. */
   unavailable: boolean;
 }
