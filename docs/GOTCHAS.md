@@ -3307,6 +3307,18 @@ metadata from surface`.
 
 ## Android
 
+### A new Kotlin `@Command` is refused until build.rs lists it (round 14)
+
+The app's own plugins (media3, storage, network) are `InlinedPlugin`s in
+`src-tauri/build.rs`, and their permission is "allow every command *listed
+there*". A `@Command` added to the Kotlin class and called from the page
+builds and installs fine, then the call is refused by Tauri's permission
+check — and a caller that treats a failure as "no" (links.ts asked
+`television`, and took a refusal for "not a TV") does the wrong thing with no
+error on screen. **Do:** every new Kotlin command goes into the plugin's
+`.commands(&[…])` list in the same change, and is proven once on the
+emulator, not only by a test of the page's side.
+
 ### A plugin with no Android side breaks the build twice
 
 `tauri-plugin-libmpv` and `tauri-plugin-single-instance` have no mobile

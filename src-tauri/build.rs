@@ -33,6 +33,8 @@ fn main() {
             "output",
             "decoder_limits",
             "in_front",
+            // links.ts asks it whether a web link should show a QR code (B1).
+            "television",
             "hold_screen",
             "register_listener",
             "remove_listener",
