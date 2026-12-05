@@ -831,6 +831,7 @@ export default function TitleDetailView({
                 <FocusButton
                   focusKey={DETAIL_LIST_KEY}
                   className={`btn-secondary ${listed ? 'on-list' : ''}`}
+                  title="My list: to watch later, on Home"
                   onSelect={() => void toggleMyList(title.id)}
                 >
                   {listed ? '✓ On My list' : '+ My list'}

@@ -150,8 +150,10 @@ export function PlaylistsPage({
         </TileGrid>
         {lists !== null && lists.length === 0 && (
           <p className="muted library-empty">
-            No playlists yet. Make one here, or press + Playlist on a film, a show or a group of
-            videos; in the player, Audio &amp; subtitles has Add to a playlist.
+            No playlists yet. A playlist plays films, episodes and videos one after another, in
+            your order (to keep something for later, use My list). Make one here, or press +
+            Playlist on a film, a show or a group of videos; in the player, Audio &amp; subtitles
+            has Add to a playlist.
           </p>
         )}
         <FocusGroup kind="row" className="settings-row">

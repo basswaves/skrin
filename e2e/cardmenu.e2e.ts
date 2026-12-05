@@ -68,7 +68,7 @@ test('OK held opens the menu, its release chooses nothing, and an item acts', as
   await press(page, 'ArrowDown');
   expect(await focused(page)).toMatch(/^Mark (show )?(un)?watched$/);
   await press(page, 'ArrowDown');
-  expect(await focused(page)).toBe('Add to My list');
+  expect(await focused(page)).toBe('Add to My list (to watch later)');
   await press(page, 'Enter');
   await expect(menu(page)).toHaveCount(0);
   // Back on the card it was opened from, now on My list.

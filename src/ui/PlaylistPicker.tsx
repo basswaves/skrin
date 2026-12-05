@@ -182,6 +182,11 @@ export function PlaylistDialog({
           aria-label="Add to a playlist"
         >
           <h2>Add {what} to a playlist</h2>
+          {/* What a playlist is for, against My list (round 14, D2). */}
+          <p className="muted playlist-what">
+            A playlist plays in order, one after another. To keep a film or show for later, use My
+            list.
+          </p>
           <div className="leave-choices">
             <PlaylistChoices items={items} typing onDone={close} buttonClass="leave-choice" />
             <FocusButton className="leave-choice leave-cancel" onSelect={() => close(null)}>

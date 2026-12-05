@@ -189,11 +189,12 @@ function CardMenu({
       run: act(markWatched),
     },
     {
-      label: listed ? 'Take off My list' : 'Add to My list',
+      // Said what each is for (round 14, D2): they are different tools.
+      label: listed ? 'Take off My list' : 'Add to My list (to watch later)',
       run: act(() => toggleMyList(title.id, !listed)),
     },
     {
-      label: 'Add to playlist',
+      label: 'Add to a playlist (plays in order)',
       run: act(async () => {
         const { items } = await files();
         if (items.length === 0) return onNote(`No file of “${title.title}” is here to add.`);
