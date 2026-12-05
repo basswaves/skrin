@@ -46,6 +46,10 @@ import { skipPromptFor } from './skip';
 import StatsPanel from './StatsPanel';
 import TrackPanel from './TrackPanel';
 import ChapterPanel from './ChapterPanel';
+import EpisodePanel from './EpisodePanel';
+import { useEpisodeList } from './useEpisodeList';
+import type { EpisodeRow } from './seasonList';
+import { inChosenVersion } from './episodeVersion';
 import UpNextCard from './UpNextCard';
 import { useFolderNeighbours, useNeighbours, type Step, type Steps } from './useNeighbours';
 import { useOnlineSubtitles } from './useOnlineSubtitles';
@@ -154,6 +158,9 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     showChapters,
     openChapters,
     closeChapters,
+    showEpisodes,
+    openEpisodes,
+    closeEpisodes,
   } = usePanels(target.fileId);
   const { delayMs, changeDelay } = useAudioDelay(setNotice);
   const { subDelayMs, changeTiming, autoTiming, quietCheck } = useSubDelay(setNotice, {
@@ -265,6 +272,36 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
       next: episode(neighbours.next) ?? file(folder.next),
     };
   }, [neighbours, folder, playNeighbour, onPlayTarget]);
+  // The season's episodes (EpisodePanel.tsx): the button only while one of
+  // a show's episodes plays; choosing one goes the way Next goes.
+  const { episodes, rereadEpisodes } = useEpisodeList(target);
+  const onEpisodes = useCallback(() => {
+    if (showEpisodes) {
+      closeEpisodes();
+      return;
+    }
+    rereadEpisodes();
+    openEpisodes();
+  }, [showEpisodes, closeEpisodes, openEpisodes, rereadEpisodes]);
+  const playEpisode = useCallback(
+    (row: EpisodeRow) => {
+      closeEpisodes();
+      const playing = episodes?.playing;
+      if (playing && playing.season === row.season && playing.episode === row.episode) return;
+      // In the show's chosen version, as Next is (useNeighbours.ts); then the
+      // same path as Next, so the show's sound and subtitles carry over.
+      const ref = {
+        file_id: row.fileId,
+        path: row.path,
+        season: row.season,
+        episode: row.episode,
+        name: row.name,
+        title: episodes?.show ?? target.label,
+      };
+      void inChosenVersion(ref, target.titleId).then((chosen) => playNeighbour(chosen ?? ref));
+    },
+    [closeEpisodes, episodes, target.label, target.titleId, playNeighbour]
+  );
   const skipPrompt = skipPromptFor(active, {
     autoSkip,
     upNextShown: upNext !== null,
@@ -407,12 +444,13 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
   // as it becomes the mini-player, and the ring goes to Play/Pause there.
   useEffect(() => {
     closeAllPanels.current = () => {
+      closeEpisodes();
       closeChapters();
       closeTracks();
       closeStats();
       leaveOsdFocus();
     };
-  }, [closeChapters, closeTracks, closeStats, leaveOsdFocus]);
+  }, [closeEpisodes, closeChapters, closeTracks, closeStats, leaveOsdFocus]);
   useEffect(() => {
     if (mini) navFocus(MINI_PLAY_KEY);
   }, [mini]);
@@ -489,6 +527,8 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     showStats,
     showChapters,
     closeChapters,
+    showEpisodes,
+    closeEpisodes,
     closeTracks,
     closeStats,
     cycleStats,
@@ -513,7 +553,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
   // The controls step back out of the way on their own (useOsd.ts).
   useOsdIdleLeave({
     osdFocus,
-    idle: !paused && !showTracks && !showStats && !showChapters && upNext === null,
+    idle: !paused && !showTracks && !showStats && !showChapters && !showEpisodes && upNext === null,
     leaveOsdFocus,
   });
 
@@ -625,7 +665,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
       {/* Out of the way while a panel is open: both sit in the same corner,
           and the button covered the panel's last rows and the ring on them
           (found on a box, round 7 F6). It is back when the panel closes. */}
-      {skipPrompt && !showTracks && !showChapters && (
+      {skipPrompt && !showTracks && !showChapters && !showEpisodes && (
         <SkipButton
           key={skipPrompt.key}
           prompt={skipPrompt}
@@ -651,6 +691,15 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
           tab={statsTab}
           onTab={setStatsTab}
           lastDropAgo={lastDropAgo}
+        />
+      )}
+
+      {showEpisodes && episodes && (
+        <EpisodePanel
+          seasons={episodes.seasons}
+          playing={episodes.playing}
+          onPlay={playEpisode}
+          onClose={closeEpisodes}
         />
       )}
 
@@ -734,6 +783,9 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
         chapters={chapters}
         showChapters={showChapters}
         onChapters={onChapters}
+        hasEpisodes={episodes !== null}
+        showEpisodes={showEpisodes}
+        onEpisodes={onEpisodes}
         onVolumeChange={changeVolume}
         onVolumeSet={setVolumeLevel}
         onToggleMute={toggleMute}

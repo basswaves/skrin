@@ -11,10 +11,11 @@ import { setShortcutsOpen } from '../ui/shortcutsState';
 import type { Steps } from './useNeighbours';
 import type { Chapter } from './engine';
 import { chapterAt, chapterName } from './chapters';
-import { PLAYER_CHAPTERS_KEY, PLAYER_PLAY_KEY, PLAYER_TRACKS_KEY } from './focusKeys';
+import { PLAYER_CHAPTERS_KEY, PLAYER_EPISODES_KEY, PLAYER_PLAY_KEY, PLAYER_TRACKS_KEY } from './focusKeys';
 import {
   BackTenIcon,
   ChaptersIcon,
+  EpisodesIcon,
   ForwardTenIcon,
   FullscreenIcon,
   NextIcon,
@@ -58,6 +59,9 @@ interface Props {
    */
   chapters: Chapter[];
   showChapters: boolean;
+  /** An episode of a show plays: the Episodes button shows (EpisodePanel.tsx). */
+  hasEpisodes: boolean;
+  showEpisodes: boolean;
   volume: number;
   /** The top of the volume: 200 where the sound can be boosted, else 100. */
   volumeMax: number;
@@ -81,6 +85,8 @@ interface Props {
   onTracks: () => void;
   /** Chapters: opens the chapter list, or closes it. */
   onChapters: () => void;
+  /** Episodes: opens the season's list, or closes it. */
+  onEpisodes: () => void;
   onVolumeChange: (delta: number) => void;
   onVolumeSet: (level: number, save: boolean) => void;
   onToggleMute: () => void;
@@ -99,6 +105,8 @@ function PlayerControls({
   speed,
   chapters,
   showChapters,
+  hasEpisodes,
+  showEpisodes,
   volume,
   volumeMax,
   muted,
@@ -114,6 +122,7 @@ function PlayerControls({
   onTogglePause,
   onTracks,
   onChapters,
+  onEpisodes,
   onVolumeChange,
   onVolumeSet,
   onToggleMute,
@@ -278,6 +287,16 @@ function PlayerControls({
           )}
         </div>
         <div className="player-group player-group-right">
+          {hasEpisodes && (
+            <FocusButton
+              focusKey={PLAYER_EPISODES_KEY}
+              className={`labelled-button ${showEpisodes ? 'active' : ''}`}
+              onSelect={onEpisodes}
+            >
+              <EpisodesIcon />
+              <span>Episodes</span>
+            </FocusButton>
+          )}
           {hasChapters && (
             <FocusButton
               focusKey={PLAYER_CHAPTERS_KEY}

@@ -3863,6 +3863,111 @@ button.cast-member {
   color: rgba(255, 255, 255, 0.45);
 }
 
+/* The episodes list in the player (EpisodePanel.tsx): the seasons along the
+   top, wrapping where a show has many; each row its still, number, name and
+   length, the one playing marked as the chosen track is. */
+.episode-seasons {
+  flex-wrap: wrap;
+}
+
+.episode-seasons-label {
+  padding: 0 0.4rem;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.episode-option {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  margin-bottom: 0.3125rem;
+  padding: 0.375rem;
+  border: 1px solid transparent;
+  border-radius: 0.4375rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: max(var(--fs-floor), 0.75rem);
+  text-align: left;
+  cursor: pointer;
+}
+
+.episode-option:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.episode-option.active {
+  background: rgba(var(--accent-rgb), 0.28);
+  border-color: var(--accent);
+}
+
+.episode-option.focused {
+  background: rgba(255, 255, 255, 0.2);
+  outline: var(--focus-ring) solid #fff;
+  outline-offset: -1px;
+}
+
+.episode-option-still {
+  position: relative;
+  flex: 0 0 5.5rem;
+  width: 5.5rem;
+  height: 3.1rem;
+  border-radius: 0.3rem;
+  overflow: hidden;
+  background: #17171b;
+}
+
+.episode-option-still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.episode-option.watched .episode-option-still img {
+  opacity: 0.6;
+}
+
+.episode-option-watched {
+  position: absolute;
+  right: 0.25rem;
+  bottom: 0.2rem;
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
+.episode-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.episode-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode-option.active .episode-option-name {
+  font-weight: 600;
+}
+
+.episode-option-number {
+  margin-right: 0.4rem;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.episode-option-meta {
+  opacity: 0.7;
+  font-size: 0.9em;
+}
+
+.episode-option-playing {
+  margin-right: 0.5rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .track-panel-head {
   display: flex;
   align-items: center;

@@ -43,6 +43,8 @@ export function usePlayerKeys({
   showStats,
   showChapters,
   closeChapters,
+  showEpisodes,
+  closeEpisodes,
   closeTracks,
   closeStats,
   cycleStats,
@@ -90,6 +92,8 @@ export function usePlayerKeys({
   showStats: boolean;
   showChapters: boolean;
   closeChapters: () => void;
+  showEpisodes: boolean;
+  closeEpisodes: () => void;
   closeTracks: () => void;
   closeStats: () => void;
   /** `i`: open, the compact step where mpv plays, closed (usePanels.ts). */
@@ -200,7 +204,9 @@ export function usePlayerKeys({
         case 'Backspace':
         case 'BrowserBack':
           e.preventDefault();
-          if (showChapters) {
+          if (showEpisodes) {
+            closeEpisodes();
+          } else if (showChapters) {
             closeChapters();
           } else if (showTracks) {
             closeTracks();
@@ -387,6 +393,8 @@ export function usePlayerKeys({
     showStats,
     showChapters,
     closeChapters,
+    showEpisodes,
+    closeEpisodes,
     closeTracks,
     closeStats,
     cycleStats,

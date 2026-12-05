@@ -89,6 +89,13 @@ export const ChaptersIcon = () => (
   </Icon>
 );
 
+/** A stack of frames: the season's episodes. */
+export const EpisodesIcon = () => (
+  <Icon>
+    <path d="M4 7.5h12v10H4zM7 4.5h13v10" />
+  </Icon>
+);
+
 export const VolumeIcon = ({ muted }: { muted: boolean }) => (
   <Icon>
     <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" />

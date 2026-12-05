@@ -1,7 +1,7 @@
 /**
  * The player's panels: Audio & subtitles (the track panel), the stats panel
- * (on `i`, a remote's Info key, or from Audio & subtitles) and the chapter
- * list. Each is a dialog on the focus engine (focusStore.ts): the ring goes
+ * (on `i`, a remote's Info key, or from Audio & subtitles), the chapter
+ * list and the episodes list. Each is a dialog on the focus engine (focusStore.ts): the ring goes
  * in as it opens and back to the button that opened it as it closes, in the
  * same press — no setFocus to wait on, no restore 300 ms later to race. The
  * stats panel on `i` is the exception: it is for watching numbers move beside
@@ -27,6 +27,7 @@ export function usePanels(fileId: number | null = null) {
   const [showTracks, setShowTracks] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showChapters, setShowChapters] = useState(false);
+  const [showEpisodes, setShowEpisodes] = useState(false);
   const [stats, setStats] = useState<StatGroup[]>([]);
   /** The graphs' samples, taken by the panel's own read while it is open (statsGraph.ts). */
   const [graph, setGraph] = useState<GraphSample[]>([]);
@@ -44,15 +45,24 @@ export function usePanels(fileId: number | null = null) {
 
   const openTracks = useCallback(() => {
     setShowChapters(false);
+    setShowEpisodes(false);
     setShowTracks(true);
   }, []);
   const closeTracks = useCallback(() => setShowTracks(false), []);
   /** The chapter list (ChapterPanel), one panel at a time with the tracks. */
   const openChapters = useCallback(() => {
     setShowTracks(false);
+    setShowEpisodes(false);
     setShowChapters(true);
   }, []);
   const closeChapters = useCallback(() => setShowChapters(false), []);
+  /** The episodes list (EpisodePanel), one panel at a time with the other two. */
+  const openEpisodes = useCallback(() => {
+    setShowTracks(false);
+    setShowChapters(false);
+    setShowEpisodes(true);
+  }, []);
+  const closeEpisodes = useCallback(() => setShowEpisodes(false), []);
   const openStats = useCallback(() => {
     setGraph([]);
     setLastDropAgo(null);
@@ -92,6 +102,7 @@ export function usePanels(fileId: number | null = null) {
   // back to Audio & subtitles after (the closed panel's own button).
   const openStatsFromTracks = useCallback(() => {
     setShowTracks(false);
+    setShowEpisodes(false);
     setGraph([]);
     setLastDropAgo(null);
     setStatsFromTracks(true);
@@ -177,5 +188,8 @@ export function usePanels(fileId: number | null = null) {
     showChapters,
     openChapters,
     closeChapters,
+    showEpisodes,
+    openEpisodes,
+    closeEpisodes,
   };
 }
