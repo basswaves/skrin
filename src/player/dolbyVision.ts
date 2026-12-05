@@ -109,8 +109,11 @@ export function describeDolbyVision(
     case 5:
       return {
         label,
-        value: 'profile 5 → converted to HDR10',
-        note: `no HDR10 layer in the file, so its own Dolby Vision metadata maps it; ${NO_DV}`,
+        // Not "converted to HDR10": on an SDR screen the reshaped picture is
+        // tone mapped to SDR (the HDR row says which). Measured 2026-12-05:
+        // without the reshaping the same frame is purple.
+        value: 'profile 5 → reshaped by its own metadata',
+        note: `no HDR10 layer in the file: its picture is in Dolby Vision’s own colours, and its metadata turns them back into the film’s; then shown as the HDR row says; ${NO_DV}`,
       };
     case 7:
       return describeProfile7(layer);

@@ -56,7 +56,7 @@ describe('dolbyVisionProfile', () => {
 describe('describeDolbyVision', () => {
   const layer = { merged: false, supported: true, steppedDown: false };
   it('names what each profile becomes', () => {
-    expect(describeDolbyVision(5)?.value).toBe('profile 5 → converted to HDR10');
+    expect(describeDolbyVision(5)?.value).toBe('profile 5 → reshaped by its own metadata');
     expect(describeDolbyVision(8)?.value).toBe('profile 8 → HDR10 base layer');
   });
   it('says a profile 7 film’s enhancement layer was merged only when it was', () => {
