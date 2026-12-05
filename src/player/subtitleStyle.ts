@@ -1,5 +1,6 @@
 /**
- * How big subtitles are drawn, and whether a dark box sits behind them.
+ * How big subtitles are drawn, whether a dark box sits behind them, and (round
+ * 14 D5, GitHub #38) their colour, outline and shadow.
  *
  * Readability, not taste (owner, round 5): the right size depends on how far
  * the person sits from the screen and how well they see, and a box behind the
@@ -14,6 +15,12 @@
  *  - picture subtitles (Blu-ray PGS, DVD) are drawn pictures: scaled only.
  * The film's own tracks, forced subtitles and OpenSubtitles files are all
  * drawn by the same mpv, so all of them follow.
+ *
+ * Colour (white or yellow), a stronger outline and a shadow are readability
+ * too, a written exception to "no taste in Settings" (CONTRIBUTING, owner
+ * 2026-12-04): yellow and a thick edge are what low vision and a bright
+ * picture ask for. No font: a font without a language's letters draws empty
+ * boxes, and nothing says so.
  *
  * On Android Media3 draws the captions (Media3Plugin.kt) and only the box
  * reaches them, as the caption background behind the words; the size is still
@@ -32,13 +39,32 @@ export const SUB_SIZES: { id: SubSize; label: string; scale: number }[] = [
   { id: 'larger', label: 'Larger', scale: 1.6 },
 ];
 
+export type SubColour = 'white' | 'yellow';
+export type SubOutline = 'normal' | 'strong';
+
 export interface SubStyle {
   size: SubSize;
   /** A dark box behind the lines. */
   box: boolean;
+  colour: SubColour;
+  outline: SubOutline;
+  shadow: boolean;
 }
 
-export const DEFAULT_STYLE: SubStyle = { size: 'normal', box: false };
+export const DEFAULT_STYLE: SubStyle = {
+  size: 'normal',
+  box: false,
+  colour: 'white',
+  outline: 'normal',
+  shadow: false,
+};
+
+/** Yellow as mpv takes it (#RRGGBB). */
+const YELLOW = '#FFFF00';
+/** A strong outline, in mpv's `sub-border-size` (its own default is 3). */
+const STRONG_OUTLINE = '5';
+/** The shadow: a little down and right, half dark. */
+const SHADOW_OFFSET = '2';
 
 /** Where the styles live: one JSON object, keyed by the screen's stable id. */
 export const SUB_STYLE_KEY = 'subtitle_style';
@@ -63,8 +89,14 @@ export function parseStyles(value: string | null): Styles {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       for (const [key, v] of Object.entries(parsed as Record<string, unknown>)) {
         if (!v || typeof v !== 'object') continue;
-        const { size, box } = v as { size?: unknown; box?: unknown };
-        out[key] = { size: isSize(size) ? size : 'normal', box: box === true };
+        const { size, box, colour, outline, shadow } = v as Record<string, unknown>;
+        out[key] = {
+          size: isSize(size) ? size : 'normal',
+          box: box === true,
+          colour: colour === 'yellow' ? 'yellow' : 'white',
+          outline: outline === 'strong' ? 'strong' : 'normal',
+          shadow: shadow === true,
+        };
       }
     }
   } catch {
@@ -100,6 +132,19 @@ export interface PlainSubs {
   borderStyle: string;
   backColor: string;
   borderColor: string;
+  /** The text's colour, outline width and shadow as mpv had them. */
+  color: string;
+  borderSize: string;
+  shadowOffset: string;
+}
+
+/** Colour, outline and shadow: white, normal and off put back what mpv had. */
+function lookOptions(style: SubStyle, plain: PlainSubs): [string, string][] {
+  return [
+    ['sub-color', style.colour === 'yellow' ? YELLOW : plain.color],
+    ['sub-border-size', style.outline === 'strong' ? STRONG_OUTLINE : plain.borderSize],
+    ['sub-shadow-offset', style.shadow ? SHADOW_OFFSET : plain.shadowOffset],
+  ];
 }
 
 /**
@@ -115,12 +160,14 @@ export function mpvStyleOptions(
   fallback = false
 ): [string, string][] {
   const scale = SUB_SIZES.find((s) => s.id === style.size)?.scale ?? 1;
+  const look = lookOptions(style, plain);
   if (!style.box) {
     return [
       ['sub-scale', String(scale)],
       ['sub-border-style', plain.borderStyle],
       ['sub-back-color', plain.backColor],
       ['sub-border-color', plain.borderColor],
+      ...look,
     ];
   }
   return fallback
@@ -128,11 +175,13 @@ export function mpvStyleOptions(
         ['sub-scale', String(scale)],
         ['sub-border-style', 'opaque-box'],
         ['sub-border-color', BOX_COLOR],
+        ...look,
       ]
     : [
         ['sub-scale', String(scale)],
         ['sub-border-style', 'background-box'],
         ['sub-back-color', BOX_COLOR],
+        ...look,
       ];
 }
 
@@ -157,15 +206,21 @@ async function set(name: string, value: string): Promise<boolean> {
 export async function applySubStyle(style: SubStyle): Promise<void> {
   if (!hasMpv()) return setCaptionBox(style.box);
   if (!plain) {
-    const [borderStyle, backColor, borderColor] = await Promise.all([
+    const [borderStyle, backColor, borderColor, color, borderSize, shadowOffset] = await Promise.all([
       readProperty<string>('sub-border-style', 'string'),
       readProperty<string>('sub-back-color', 'string'),
       readProperty<string>('sub-border-color', 'string'),
+      readProperty<string>('sub-color', 'string'),
+      readProperty<string>('sub-border-size', 'string'),
+      readProperty<string>('sub-shadow-offset', 'string'),
     ]);
     plain = {
       borderStyle: borderStyle || 'outline-and-shadow',
       backColor: backColor || '#00000000',
       borderColor: borderColor || '#FF000000',
+      color: color || '#FFFFFFFF',
+      borderSize: borderSize || '3',
+      shadowOffset: shadowOffset || '0',
     };
   }
   let refused = false;

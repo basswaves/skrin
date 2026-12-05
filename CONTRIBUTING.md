@@ -552,6 +552,12 @@ reasoning is in [docs/DESIGN.md](docs/DESIGN.md) and [docs/HISTORY.md](docs/HIST
   the setting is there because a device that is weak in a way it cannot
   report should not be stuck with the choice. Nothing else becomes a preset
   because of it.
+  **A second written exception: subtitle readability** (round 14, GitHub
+  #38). Size and a dark box behind the lines were already there, per screen;
+  text colour (white or yellow), a strong outline and a shadow join them,
+  because low vision, distance and a bright picture ask for them, not taste.
+  There is no font picker: a font without a language's letters draws empty
+  boxes and nothing says so. No other subtitle styling follows from it.
   **The expert drawer (built in 0.22) follows the same line:** the details
   panel gives every decision made for a film and a screen its reason (a Why
   line under the row), and Settings → Your equipment lets someone correct a

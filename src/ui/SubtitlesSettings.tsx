@@ -88,7 +88,7 @@ export function SubtitleStyleRows({ onError }: { onError: (message: string) => v
     return (
       <>
         {box}
-        <p className="settings-hint">Subtitle size is on computers only for now.</p>
+        <p className="settings-hint">Subtitle size, colour, outline and shadow are on computers only for now.</p>
       </>
     );
   }
@@ -103,6 +103,40 @@ export function SubtitleStyleRows({ onError }: { onError: (message: string) => v
         hint="Picture subtitles (Blu-ray, DVD) are drawn pictures: they only change size. Subtitles with their own styling keep their look."
       />
       {box}
+      {/* Readability, a written exception (CONTRIBUTING; round 14 D5, #38):
+          for eyes and distance, never a look. No font, on purpose. */}
+      <ChoiceRow
+        label="Subtitle colour"
+        choices={[
+          { value: 'white', label: 'White' },
+          { value: 'yellow', label: 'Yellow' },
+        ]}
+        value={style.colour}
+        onChange={(v) => change({ ...style, colour: v })}
+        note="Yellow stands out on a bright or white picture, and is easier for some eyes."
+        hint="Text subtitles only. Subtitles with their own styling keep their colours; picture subtitles are drawn pictures."
+      />
+      <ChoiceRow
+        label="Outline round the letters"
+        choices={[
+          { value: 'normal', label: 'Normal' },
+          { value: 'strong', label: 'Strong' },
+        ]}
+        value={style.outline}
+        onChange={(v) => change({ ...style, outline: v })}
+        note="A thicker dark edge round each letter, so it reads on any picture without a box."
+      />
+      <ChoiceRow
+        label="Shadow behind the letters"
+        choices={[
+          { value: 'off', label: 'Off' },
+          { value: 'on', label: 'On' },
+        ]}
+        value={style.shadow ? 'on' : 'off'}
+        onChange={(v) => change({ ...style, shadow: v === 'on' })}
+        note="A soft shadow under the letters, for a little more depth on a busy picture."
+        hint="There is no choice of font on purpose: a font without your language's letters would draw empty boxes, with nothing to say why."
+      />
     </>
   );
 }

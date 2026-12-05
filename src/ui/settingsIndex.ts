@@ -221,6 +221,27 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   {
     section: 'subtitles',
+    label: 'Subtitle colour',
+    when: (can) => can.engine !== 'media3',
+    about: 'yellow white text color readable low vision',
+    values: ['White', 'Yellow'],
+  },
+  {
+    section: 'subtitles',
+    label: 'Outline round the letters',
+    when: (can) => can.engine !== 'media3',
+    about: 'border edge thick stroke readable',
+    values: ['Normal', 'Strong'],
+  },
+  {
+    section: 'subtitles',
+    label: 'Shadow behind the letters',
+    when: (can) => can.engine !== 'media3',
+    about: 'drop shadow depth readable font',
+    values: ['Off', 'On'],
+  },
+  {
+    section: 'subtitles',
     label: 'Find forced subtitles online',
     find: 'When a file has no forced subtitles, find them online',
     about: 'OpenSubtitles download automatically',
