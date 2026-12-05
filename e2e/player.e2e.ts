@@ -365,6 +365,11 @@ test('watching keys: seeking, pausing, volume, stats and the transport row', asy
   await expect(page.locator('.volume-control')).toBeAttached();
   await press(page, 'm');
   await expect.poll(async () => (await mpv(page)).mute).toBe(false);
+  // Each said in one line with its key, replaced by the next, never focused
+  // (keyLine.ts): the last press is the one on screen.
+  await expect(page.locator('.player-keyline')).toHaveText('Sound on · M');
+  await expect(page.locator('.player-keyline')).toHaveCount(1);
+  await expect(page.locator('.player-keyline')).toHaveCount(0, { timeout: 5000 });
   // Remembered for the next film.
   await expect.poll(() => call(page, '/src/metadata/api.ts', 'getSetting', 'volume')).toBe('100');
 
@@ -479,6 +484,8 @@ test('the volume boost: to 200% by key and bar, kept across episodes, none for a
   expect(rebuilt).toBe(1);
   await press(page, '-', 10);
   await expect.poll(async () => (await mpv(page)).volume).toBe(150);
+  // The key line says the level mpv was given, with the key.
+  await expect(page.locator('.player-keyline')).toHaveText('Volume 150 · −');
   await expect.poll(() => call(page, '/src/metadata/api.ts', 'getSetting', 'volume')).toBe('150');
 
   // The next episode plays at the same level.
@@ -494,8 +501,12 @@ test('the volume boost: to 200% by key and bar, kept across episodes, none for a
   if (!box) throw new Error('no volume bar');
   // Skip intro is up at this point of the episode: the pop-up is over it.
   await expect(page.locator('.skip-button')).toBeVisible();
+  await expect(page.locator('.player-keyline')).toHaveCount(0, { timeout: 5000 });
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect.poll(async () => (await mpv(page)).volume).toBe(100);
+  // A click is not a key: the bar shows the level, and no key line is put up.
+  await pause(page, 300, 'the line would be up by now if a click put one up');
+  await expect(page.locator('.player-keyline')).toHaveCount(0);
   await expect(page.locator('.volume-control.boosted')).toHaveCount(0);
   // At 100% there is no filter at all.
   expect((await mpv(page)).af).not.toContain('alimiter');
@@ -512,6 +523,10 @@ test('the volume boost: to 200% by key and bar, kept across episodes, none for a
   });
   await press(page, '-');
   await expect(page.locator('.volume-control.receiver')).toBeAttached();
+  // Nothing happened, and the line says so rather than naming a level.
+  await expect(page.locator('.player-keyline')).toHaveText(
+    'Nothing changed: the receiver has the volume · −'
+  );
   await expect(page.locator('.volume-control.boosted')).toHaveCount(0);
   expect((await mpv(page)).volume).toBe(200);
 });
@@ -982,7 +997,8 @@ test('a sound delay for this device, by remote and keys, said and kept', async (
   // mpv's own keys on a keyboard: Ctrl − earlier, Ctrl 0 back to none.
   await press(page, 'Control+-', 3);
   await expect.poll(() => sets(page)).toContain('audio-delay=-0.010');
-  await expect(page.locator('.player-notice')).toHaveText('Sound 10 ms earlier for this device');
+  // A key says it in the key line, with the key (keyLine.ts).
+  await expect(page.locator('.player-keyline')).toHaveText('Sound 10 ms earlier · Ctrl −');
   await press(page, 'Control+0');
   await expect
     .poll(async () => (await sets(page)).filter((s) => s.startsWith('audio-delay=')).at(-1))
@@ -1146,7 +1162,7 @@ test('subtitle lines and timing: formats, the separate file by language, earlier
   await expect.poll(() => sets(page)).toContain('sub-delay=0.700');
   await press(page, 'Shift+Z');
   await expect.poll(() => sets(page)).toContain('sub-delay=0.200');
-  await expect(page.locator('.player-notice')).toHaveText('Subtitles 0.2 s later, for this file');
+  await expect(page.locator('.player-keyline')).toHaveText('Subtitles 0.2 s later · Shift Z');
 
   // 0 puts them back, and the file is forgotten.
   const reset = panel.getByRole('button', { name: 'Subtitles at their own timing' });

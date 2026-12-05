@@ -52,6 +52,7 @@ import { useOnlineSubtitles } from './useOnlineSubtitles';
 import { useOsd, useOsdIdleLeave } from './useOsd';
 import { usePanels } from './usePanels';
 import { usePlayerKeys } from './usePlayerKeys';
+import { useKeyLine } from './keyLine';
 import { usePlaybackEngine } from './usePlaybackEngine';
 import { usePlaybackSession } from './usePlaybackSession';
 import { useProgressSave } from './useProgressSave';
@@ -454,6 +455,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
   }, [session.frameShown, target.path]);
 
   // ---- keyboard -----------------------------------------------------------
+  const { keyLine, sayKey } = useKeyLine();
   usePlayerKeys({
     togglePauseByKey,
     paused,
@@ -490,6 +492,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     changeTiming,
     mini,
     restore: onRestore,
+    sayKey,
   });
 
   // The controls step back out of the way on their own (useOsd.ts).
@@ -565,6 +568,13 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
           down to the middle of the screen. After Back in the markup, as
           they are on screen: Down from Back reaches Start over. */}
       <div className="player-messages">
+        {/* What the last key changed, and which key (keyLine.ts): text only,
+            never a control, so it can never take the ring. */}
+        {keyLine && (
+          <div className="player-keyline" role="status" aria-live="polite">
+            {keyLine}
+          </div>
+        )}
         {error && <div className="player-error">{error}</div>}
         {notice && <div className="player-notice">{notice}</div>}
         {waitNote && (

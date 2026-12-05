@@ -12,12 +12,14 @@ export function useAudioDelay(say: (text: string) => void) {
   const [, setChanged] = useState(0);
 
   const changeDelay = useCallback(
-    (delta: number, reset = false) => {
+    (delta: number, reset = false, report?: (what: string) => void) => {
       if (!hasMpv()) return;
       void changeAudioDelay(delta, reset)
         .then((ms) => {
           setChanged((n) => n + 1);
-          say(`${describeDelay(ms)} for this device`);
+          // A key says it in its own line (keyLine.ts); the panel in a notice.
+          if (report) report(describeDelay(ms));
+          else say(`${describeDelay(ms)} for this device`);
         })
         .catch((e) => console.warn('audio: delay not kept', e));
     },

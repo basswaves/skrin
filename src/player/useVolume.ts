@@ -64,11 +64,14 @@ export function useVolume({
    * drag is one saved setting when it is let go, not one per pixel.
    */
   const setVolumeLevel = useCallback(
-    (value: number, save = true) => {
+    (value: number, save = true, report?: (what: string) => void) => {
       const level = clampVolume(value, max);
       levelNow.current = level;
       setVolume(level);
-      void applyVolume(level).catch(fail);
+      // Said once mpv has it: the level it took, not the one a key asked for.
+      void applyVolume(level)
+        .then(() => report?.(`Volume ${level}`))
+        .catch(fail);
       void setBoost(level);
       if (save) void persistVolume(level).catch((e) => console.warn('volume: could not save', e));
       // Turning it up is a clear enough request to hear something.
@@ -81,23 +84,29 @@ export function useVolume({
     [volume, muted, max, fail, showOsd]
   );
 
+  /** A step; `report` says the level reached (keyLine.ts), for a key. */
   const changeVolume = useCallback(
-    (delta: number) => {
+    (delta: number, report?: (what: string) => void) => {
       const now = performance.now();
       const since = now - lastStep.current;
       lastStep.current = now;
-      setVolumeLevel(stepVolume(levelNow.current, delta, max, since));
+      setVolumeLevel(stepVolume(levelNow.current, delta, max, since), true, report);
     },
     [setVolumeLevel, max]
   );
 
 
-  const toggleMute = useCallback(() => {
-    const next = !muted;
-    setMuted(next);
-    void applyMute(next).catch(fail);
-    showOsd();
-  }, [muted, fail, showOsd]);
+  const toggleMute = useCallback(
+    (report?: (what: string) => void) => {
+      const next = !muted;
+      setMuted(next);
+      void applyMute(next)
+        .then(() => report?.(next ? 'Sound off' : 'Sound on'))
+        .catch(fail);
+      showOsd();
+    },
+    [muted, fail, showOsd]
+  );
 
   /**
    * A volume key, asked of the sound path at the moment it is pressed rather
@@ -106,11 +115,13 @@ export function useVolume({
    * of failure nobody can report.
    */
   const volumeKey = useCallback(
-    (act: () => void) => {
+    (act: () => void, report?: (what: string) => void) => {
       void soundGoesUntouched().then((yes) => {
         setReceiver(yes);
-        if (yes) showOsd();
-        else act();
+        if (yes) {
+          showOsd();
+          report?.("Nothing changed: the receiver has the volume");
+        } else act();
       });
     },
     [showOsd]

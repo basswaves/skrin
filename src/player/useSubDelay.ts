@@ -67,14 +67,16 @@ export function useSubDelay(
   }, [video]);
 
   const changeTiming = useCallback(
-    (delta: number, reset = false) => {
+    (delta: number, reset = false, report?: (what: string) => void) => {
       if (!hasMpv()) return;
       void changeSubDelay(delta, reset)
         .then((ms) => {
           setChanged((n) => n + 1);
           // A step by hand: what was found and its Undo are no longer what shows.
           setAuto((a) => ({ ...a, offer: null, undo: null, line: null }));
-          say(`${describeSubDelay(ms)}, for this file`);
+          // A key says it in its own line (keyLine.ts); the panel in a notice.
+          if (report) report(describeSubDelay(ms));
+          else say(`${describeSubDelay(ms)}, for this file`);
         })
         .catch((e) => console.warn('subtitles: timing not kept', e));
     },

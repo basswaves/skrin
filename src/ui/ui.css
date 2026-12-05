@@ -3324,6 +3324,17 @@ button.cast-member {
   line-height: 1.45;
 }
 
+/* What the last key in the player changed, and which key (keyLine.ts): one
+   short line, quieter than a notice, gone after a moment. */
+.player-keyline {
+  padding: 0.375rem 0.875rem;
+  border-radius: 0.5rem;
+  background: rgba(20, 20, 24, 0.85);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .player-controls {
   padding: 3.125rem 1.5rem calc(1.25rem + var(--safe-top));
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.86), transparent);
@@ -6003,7 +6014,7 @@ kbd {
   color: #0a0a0c;
 }
 :root[data-contrast='high'] :is(
-    .track-panel, .stats-panel, .up-next, .player-notice
+    .track-panel, .stats-panel, .up-next, .player-notice, .player-keyline
   ) {
   background: #000;
   border-color: #f5f5f7;

@@ -13,12 +13,15 @@ import type { Steps } from './useNeighbours';
 import { setPaused } from './engine';
 import type { ActiveSkip } from './skip';
 import { VOLUME_STEP } from './volume';
+import { keyLabel } from './keyLine';
 
 /**
  * How far a remote's fast-forward and rewind keys jump. Longer than the
  * arrows' 10 s: those are the fine control, these are for getting somewhere.
  */
 const TRANSPORT_SKIP_SECS = 30;
+
+type Report = (what: string) => void;
 
 export function usePlayerKeys({
   togglePauseByKey,
@@ -56,6 +59,7 @@ export function usePlayerKeys({
   changeTiming,
   mini,
   restore,
+  sayKey,
 }: {
   /** Space, OK with nothing on offer, and the remote's play/pause. */
   togglePauseByKey: () => Promise<void>;
@@ -92,24 +96,29 @@ export function usePlayerKeys({
   statsTabByNumber: (n: number) => boolean;
   scrubBy: (dir: 1 | -1, repeat: boolean) => void;
   releaseScrub: () => void;
-  volumeKey: (act: () => void) => void;
-  toggleMute: () => void;
-  changeVolume: (delta: number) => void;
+  /** `report` says what the press did (keyLine.ts), from the state it left. */
+  volumeKey: (act: () => void, report?: Report) => void;
+  toggleMute: (report?: Report) => void;
+  changeVolume: (delta: number, report?: Report) => void;
   /** The "Resumed from" notice is showing: OK starts over. */
   resumedFrom: number | null;
   startOver: () => void;
   playNow: () => void;
   /** Ctrl + / Ctrl − (mpv's keys) and Ctrl 0: the sound delay (audioDelay.ts). */
-  changeDelay: (delta: number, reset?: boolean) => void;
+  changeDelay: (delta: number, reset?: boolean, report?: Report) => void;
   /** z / x, as mpv has them, and Shift for a bigger step: subtitle timing (subDelay.ts). */
-  changeTiming: (delta: number, reset?: boolean) => void;
+  changeTiming: (delta: number, reset?: boolean, report?: Report) => void;
   /** The window is the mini-player (useMiniPlayer.ts): its own few keys. */
   mini: boolean;
   /** Out of the mini-player, the window as it was. */
   restore: () => void;
+  /** The key line (keyLine.ts): what a press changed, and the key. */
+  sayKey: (what: string, key: string) => void;
 }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // What a press that changes something says, once it has: "Volume 80 · +".
+      const report: Report = (what) => sayKey(what, keyLabel(e));
       // The mini-player: Back, Escape and F put the window back; Space and
       // the transport keys play and pause; the volume keys work. The arrows
       // and OK belong to the spatial system, along its row of buttons.
@@ -142,16 +151,16 @@ export function usePlayerKeys({
             void exit();
             break;
           case 'm':
-            volumeKey(toggleMute);
+            volumeKey(() => toggleMute(report), report);
             break;
           case '-':
           case '9':
-            volumeKey(() => changeVolume(-VOLUME_STEP));
+            volumeKey(() => changeVolume(-VOLUME_STEP, report), report);
             break;
           case '+':
           case '=':
           case '0':
-            volumeKey(() => changeVolume(VOLUME_STEP));
+            volumeKey(() => changeVolume(VOLUME_STEP, report), report);
             break;
         }
         return;
@@ -161,7 +170,7 @@ export function usePlayerKeys({
           e.key === '+' || e.key === '=' ? DELAY_STEP_MS : e.key === '-' ? -DELAY_STEP_MS : null;
         if (delta !== null || e.key === '0') {
           e.preventDefault();
-          changeDelay(delta ?? 0, delta === null);
+          changeDelay(delta ?? 0, delta === null, report);
           return;
         }
       }
@@ -266,7 +275,7 @@ export function usePlayerKeys({
         // Volume, on mpv's keys and the obvious ones. While the receiver has
         // the volume they do nothing but bring up the bar that says so.
         case 'm':
-          volumeKey(toggleMute);
+          volumeKey(() => toggleMute(report), report);
           break;
         // Subtitle timing: z earlier, x later, as mpv's own keys.
         case 'z':
@@ -274,17 +283,17 @@ export function usePlayerKeys({
         case 'x':
         case 'X': {
           const step = e.key === 'Z' || e.key === 'X' ? SUB_BIG_STEP_MS : SUB_STEP_MS;
-          changeTiming(e.key.toLowerCase() === 'z' ? -step : step);
+          changeTiming(e.key.toLowerCase() === 'z' ? -step : step, false, report);
           break;
         }
         case '-':
         case '9':
-          volumeKey(() => changeVolume(-VOLUME_STEP));
+          volumeKey(() => changeVolume(-VOLUME_STEP, report), report);
           break;
         case '+':
         case '=':
         case '0':
-          volumeKey(() => changeVolume(VOLUME_STEP));
+          volumeKey(() => changeVolume(VOLUME_STEP, report), report);
           break;
         // mpv's own key for its stats overlay, so the reflex transfers; and a
         // remote's Info key, where it has one (Android's WebView names it so).
@@ -376,6 +385,7 @@ export function usePlayerKeys({
     changeTiming,
     mini,
     restore,
+    sayKey,
   ]);
 
   /**
