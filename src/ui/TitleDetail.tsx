@@ -6,6 +6,7 @@
  * with gaps, not like a shorter season.
  */
 import { userError } from './errors';
+import { useCapabilities } from '../capabilities';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { playTrailer } from './trailer';
 import { useOffline } from '../net/offline';
@@ -15,7 +16,8 @@ import { drawnStyle } from './drawnColour';
 import { sizedPoster } from './poster';
 import FocusButton from './FocusButton';
 import FocusInput from './FocusInput';
-import { findMatchForLocal, renameLocalTitle } from '../metadata/api';
+import { chooseLocalPicture, findMatchForLocal, renameLocalTitle } from '../metadata/api';
+import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
 import { readLocalName } from '../library/localTitle';
 import FocusGroup, { FocusProvider } from './FocusGroup';
 import { useFocusLeaf, useNavGroup } from './focusGroups';
@@ -177,11 +179,15 @@ export default function TitleDetailView({
    * back to Needs attention to be matched after all.
    */
   const isLocal = title.provider === 'local';
+  const can = useCapabilities();
   /** The name and year as renamed on this page, until the list is read again. */
-  const [named, setNamed] = useState<{ title: string; year: number | null } | null>(null);
+  const [named, setNamed] = useState<{ title: string; year: number | null; overview: string | null } | null>(null);
   const name = named?.title ?? title.title;
   const year = named ? named.year : title.year;
-  const [renaming, setRenaming] = useState<{ name: string; year: string } | null>(null);
+  const overview = named ? named.overview : title.overview;
+  const [renaming, setRenaming] = useState<{ name: string; year: string; overview: string } | null>(null);
+  /** Pictures chosen on this page (GitHub #36): shown at once, until the list is read again. */
+  const [chosenArt, setChosenArt] = useState<{ poster?: string | null; backdrop?: string | null }>({});
   const [renameError, setRenameError] = useState<string | null>(null);
   const [detail, setDetail] = useState<TitleDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -579,8 +585,8 @@ export default function TitleDetailView({
 
   const startRename = useCallback(() => {
     setRenameError(null);
-    setRenaming({ name, year: year ? String(year) : '' });
-  }, [name, year]);
+    setRenaming({ name, year: year ? String(year) : '', overview: overview ?? '' });
+  }, [name, year, overview]);
   // Into the name field once it is drawn, the way a remote would expect.
   // Only when the form opens, not at every keystroke in it.
   // Back on Rename when it closes. Both as the change is drawn: the field
@@ -604,13 +610,32 @@ export default function TitleDetailView({
       return;
     }
     try {
-      await renameLocalTitle(title.id, read.name, read.year);
-      setNamed({ title: read.name, year: read.year });
+      await renameLocalTitle(title.id, read.name, read.year, renaming.overview);
+      setNamed({ title: read.name, year: read.year, overview: renaming.overview.trim() || null });
       endRename();
     } catch (e) {
       setRenameError(userError(e));
     }
   }, [renaming, title.id, endRename]);
+  /** Edit details → a picture from anywhere on disk (the system's own file picker). */
+  const choosePicture = useCallback(
+    async (kind: 'poster' | 'backdrop') => {
+      try {
+        const path = await openFileDialog({
+          multiple: false,
+          directory: false,
+          filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+        });
+        if (typeof path !== 'string') return;
+        const shownAt = await chooseLocalPicture(title.id, kind, path);
+        setChosenArt((art) => ({ ...art, [kind]: shownAt }));
+        setRenameError(null);
+      } catch (e) {
+        setRenameError(userError(e));
+      }
+    },
+    [title.id]
+  );
   const sendToFindMatch = useCallback(async () => {
     try {
       await findMatchForLocal(title.id);
@@ -639,7 +664,7 @@ export default function TitleDetailView({
         <Art
           className="detail-backdrop"
           screenRem="window"
-          local={shown.backdrop_path}
+          local={chosenArt.backdrop ?? shown.backdrop_path}
           remote={shown.backdrop_url}
           fallback={<div className="detail-backdrop drawn-backdrop" style={drawnStyle(shown.title, shown.year)} />}
         />
@@ -657,7 +682,7 @@ export default function TitleDetailView({
             <Art
               className="detail-poster"
               screenRem={11.875}
-              local={shown.poster_path}
+              local={chosenArt.poster ?? shown.poster_path}
               remote={sizedPoster(shown.poster_url, 'w780')}
               fallback={<DrawnPoster className="detail-poster" title={shown.title} year={shown.year} />}
             />
@@ -704,10 +729,10 @@ export default function TitleDetailView({
                   </span>
                 ) : null}
               </div>
-              {title.overview && <p className="detail-overview">{title.overview}</p>}
+              {overview && <p className="detail-overview">{overview}</p>}
               {/* Wikipedia's text is CC BY-SA, which asks for a credit where
                   it is used; the rest of a Wikidata title is CC0. */}
-              {title.overview && title.provider === 'wikidata' && (
+              {overview && title.provider === 'wikidata' && (
                 <p className="detail-credit muted">From Wikipedia · CC BY-SA 4.0</p>
               )}
               {detail &&
@@ -872,7 +897,7 @@ export default function TitleDetailView({
                     className="btn-secondary"
                     onSelect={startRename}
                   >
-                    Rename
+                    Edit details
                   </FocusButton>
                 )}
                 {isLocal && (
@@ -923,6 +948,29 @@ export default function TitleDetailView({
                   </>
                 )}
               </FocusGroup>
+              {/* Edit details, the rest (GitHub #36): a description and
+                  pictures of the person's own, kept in the library only. */}
+              {renaming && (
+                <FocusGroup kind="row" className="detail-rename-more">
+                  <FocusInput
+                    className="detail-rename-input detail-rename-overview"
+                    value={renaming.overview}
+                    onChange={(v) => setRenaming({ ...renaming, overview: v })}
+                    onEnter={() => void saveRename()}
+                    placeholder="Description"
+                  />
+                  {can?.folder_picker && (
+                    <FocusButton className="btn-secondary" onSelect={() => void choosePicture('poster')}>
+                      Choose a poster…
+                    </FocusButton>
+                  )}
+                  {can?.folder_picker && (
+                    <FocusButton className="btn-secondary" onSelect={() => void choosePicture('backdrop')}>
+                      Choose a background…
+                    </FocusButton>
+                  )}
+                </FocusGroup>
+              )}
               {renameError && <div className="detail-error">{renameError}</div>}
               {playlistNote && <div className="detail-note">{playlistNote}</div>}
               {wrongOpen && onRelinked && (

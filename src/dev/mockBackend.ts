@@ -2234,7 +2234,18 @@ const handlers: Record<string, Handler> = {
     if (!title) throw new Error('Only a title added without a match can be renamed.');
     title.title = String(a.name);
     title.year = (a.year as number | null) ?? null;
+    if (typeof a.overview === 'string') title.overview = a.overview.trim() || null;
     return null;
+  },
+  // A picture from disk for a local title (local_art.rs): the page shows the
+  // picked file itself here, the real one a copy in the artwork folder.
+  choose_local_picture: (a) => {
+    const title = titles.find((t) => t.id === num(a, 'titleId') && t.provider === 'local');
+    if (!title) throw new Error('Only a title added without a match takes a picture from disk.');
+    const path = String(a.path ?? '') || null;
+    if (a.kind === 'backdrop') title.backdrop_path = path;
+    else title.poster_path = path;
+    return path;
   },
   find_match_for_local: (a) => releaseLocal(num(a, 'titleId')),
   // `kinemaMockSlowReview` (ms): the count comes after Home is up, as on a

@@ -588,6 +588,7 @@ pub fn run() {
             artwork::artwork_stats,
             artwork::clear_artwork_cache,
             local_art::find_local_pictures,
+            local_art::choose_local_picture,
             playback::save_progress,
             playback::get_progress,
             playback::get_loose_progress,

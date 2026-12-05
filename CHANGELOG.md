@@ -10,6 +10,7 @@ makes no stability promises.
 ### New
 
 - **Arrange Home.** Settings → Home lists Home's rows (Continue watching, My list, Playlists, your collections, Recently added, TV shows and Movies, the picture and sound collections, genres). Move them up or down, or hide the ones you don't want. **Put back as it was** undoes it all. Works the same with a mouse, a keyboard or a remote.
+- **Your own details for a title added without a match.** Its page's **Edit details** (was Rename) now takes a description as well as the name and year, and **Choose a poster…** / **Choose a background…** take any picture on your computer (JPEG, PNG or WebP). Kept in Skrin's library only: nothing is written beside your files, and a scan keeps the pictures you chose. Not on Android, which has no file picker for this.
 
 ### Fixed
 

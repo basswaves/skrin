@@ -93,8 +93,12 @@ test('worth a look: the reason is said, and Keep as it is takes an entry off', a
 // LOCAL-MEDIA.md phase 3: what no database lists is kept under its own name,
 // renamed on its own page, and sent back to be matched after all — the whole
 // way by remote.
-test('add without a match, rename it, and send it back to find a match', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('kinemaMockReview', 'items'));
+test('add without a match, edit its details, and send it back to find a match', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('kinemaMockReview', 'items');
+    // The picture the system's file picker answers with.
+    localStorage.setItem('kinemaMockPick', 'D:\\Pictures\\summer-poster.jpg');
+  });
   await open(page, 'windows');
   const placeholder = () =>
     page.evaluate(() => document.querySelector('.focused')?.getAttribute('placeholder'));
@@ -136,14 +140,25 @@ test('add without a match, rename it, and send it back to find a match', async (
   await press(page, 'ArrowRight');
   await expect.poll(() => focused(page)).toBe('Mark show watched');
   await press(page, 'ArrowRight');
-  await expect.poll(() => focused(page)).toBe('Rename');
+  await expect.poll(() => focused(page)).toBe('Edit details');
   await press(page, 'Enter');
   await expect.poll(placeholder).toBe('Name');
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Summer by the Sea');
+  // A description and a poster of one's own (GitHub #36), by remote keys.
+  await press(page, 'ArrowDown');
+  await expect.poll(placeholder).toBe('Description');
+  await page.keyboard.type('Two weeks at the coast, filmed on a phone.');
+  await press(page, 'ArrowRight');
+  await expect.poll(() => focused(page)).toBe('Choose a poster…');
+  await press(page, 'Enter');
+  await expect(page.locator('img.detail-poster')).toHaveAttribute('src', /summer-poster\.jpg/);
+  await press(page, 'ArrowLeft');
+  await expect.poll(placeholder).toBe('Description');
   await press(page, 'Enter');
   await expect(page.locator('.detail h1')).toHaveText('Summer by the Sea');
-  await expect.poll(() => focused(page)).toBe('Rename');
+  await expect(page.locator('.detail-overview')).toHaveText('Two weeks at the coast, filmed on a phone.');
+  await expect.poll(() => focused(page)).toBe('Edit details');
 
   // Find a match: back in the queue, which opens on its Review button.
   await press(page, 'ArrowRight');

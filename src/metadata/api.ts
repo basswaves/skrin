@@ -217,9 +217,21 @@ export const addWithoutMatch = (
   year: number | null
 ) => invoke<number>('add_without_match', { fileIds, isSeries, name, year });
 
-/** Another name or year for a local title. */
-export const renameLocalTitle = (titleId: number, name: string, year: number | null) =>
-  invoke<void>('rename_local_title', { titleId, name, year });
+/** Another name or year for a local title; with `overview`, a description of the person's own ('' for none). */
+export const renameLocalTitle = (
+  titleId: number,
+  name: string,
+  year: number | null,
+  overview?: string
+) => invoke<void>('rename_local_title', { titleId, name, year, overview: overview ?? null });
+
+/**
+ * A picture from anywhere on disk as a local title's poster or background
+ * (local_art.rs, GitHub #36); '' drops the chosen one. The copy's path, as
+ * the page loads it, or null when dropped.
+ */
+export const chooseLocalPicture = (titleId: number, kind: 'poster' | 'backdrop', path: string) =>
+  invoke<string | null>('choose_local_picture', { titleId, kind, path });
 
 /** Send a local title's files back to Needs attention to be matched after all. */
 export const findMatchForLocal = (titleId: number) =>

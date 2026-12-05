@@ -174,10 +174,21 @@ fn is_local(conn: &Connection, title_id: i64) -> Result<bool, String> {
     Ok(provider.as_deref() == Some(PROVIDER))
 }
 
-/// Give a local title another name or year. A provider's title is not
-/// renamed here: its name is the provider's, and the next refresh would put
-/// it back.
-pub fn rename(conn: &Connection, title_id: i64, name: &str, year: Option<i64>) -> Result<(), String> {
+/// The longest description kept: a few paragraphs, as a provider's are.
+const MAX_OVERVIEW: usize = 4000;
+
+/// Give a local title another name or year, and with `overview` a
+/// description of the person's own (GitHub #36; empty: none). `None` leaves
+/// the description as it is. A provider's title is not renamed here: its
+/// name is the provider's, and the next refresh would put it back. Kept in
+/// the library only; nothing is written beside the files.
+pub fn rename(
+    conn: &Connection,
+    title_id: i64,
+    name: &str,
+    year: Option<i64>,
+    overview: Option<&str>,
+) -> Result<(), String> {
     let name = clean_name(name)?;
     let year = clean_year(year)?;
     if !is_local(conn, title_id)? {
@@ -188,6 +199,15 @@ pub fn rename(conn: &Connection, title_id: i64, name: &str, year: Option<i64>) -
         params![title_id, name, year],
     )
     .map_err(to_string_err)?;
+    if let Some(text) = overview {
+        let text = text.trim();
+        if text.chars().count() > MAX_OVERVIEW {
+            return Err(format!("A description of at most {MAX_OVERVIEW} characters, please."));
+        }
+        let text = (!text.is_empty()).then_some(text);
+        conn.execute("UPDATE titles SET overview = ?2 WHERE id = ?1", params![title_id, text])
+            .map_err(to_string_err)?;
+    }
     Ok(())
 }
 
@@ -234,9 +254,10 @@ pub fn rename_local_title(
     title_id: i64,
     name: String,
     year: Option<i64>,
+    overview: Option<String>,
 ) -> Result<(), String> {
     let conn = db.0.lock().map_err(to_string_err)?;
-    rename(&conn, title_id, &name, year)
+    rename(&conn, title_id, &name, year, overview.as_deref())
 }
 
 #[tauri::command]
@@ -362,7 +383,7 @@ mod tests {
     fn a_local_title_can_be_renamed_and_a_provider_title_cannot() {
         let mut conn = library();
         let id = add(&mut conn, &[11], false, "e11", None).unwrap();
-        rename(&conn, id, "The Wedding", Some(2021)).unwrap();
+        rename(&conn, id, "The Wedding", Some(2021), None).unwrap();
         let (title, year): (String, Option<i64>) = conn
             .query_row("SELECT title, year FROM titles WHERE id = ?1", [id], |r| {
                 Ok((r.get(0)?, r.get(1)?))
@@ -370,9 +391,26 @@ mod tests {
             .unwrap();
         assert_eq!((title.as_str(), year), ("The Wedding", Some(2021)));
 
-        assert!(rename(&conn, 7, "Not yours", None).is_err());
-        assert!(rename(&conn, id, "   ", None).is_err());
-        assert!(rename(&conn, id, "Fine", Some(20)).is_err());
+        assert!(rename(&conn, 7, "Not yours", None, None).is_err());
+        assert!(rename(&conn, id, "   ", None, None).is_err());
+        assert!(rename(&conn, id, "Fine", Some(20), None).is_err());
+    }
+
+    #[test]
+    fn a_local_title_keeps_a_description_of_its_own_and_none_leaves_it() {
+        let mut conn = library();
+        let id = add(&mut conn, &[11], false, "e11", None).unwrap();
+        let overview = |conn: &Connection| -> Option<String> {
+            conn.query_row("SELECT overview FROM titles WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+        };
+        rename(&conn, id, "The Wedding", None, Some("  Our day, filmed by friends.  ")).unwrap();
+        assert_eq!(overview(&conn).as_deref(), Some("Our day, filmed by friends."));
+        rename(&conn, id, "The Wedding", Some(2021), None).unwrap();
+        assert_eq!(overview(&conn).as_deref(), Some("Our day, filmed by friends."), "None leaves it");
+        rename(&conn, id, "The Wedding", Some(2021), Some("")).unwrap();
+        assert_eq!(overview(&conn), None, "empty is none");
+        assert!(rename(&conn, id, "The Wedding", None, Some(&"x".repeat(4001))).is_err());
+        assert!(rename(&conn, 7, "Film", None, Some("Not yours")).is_err());
     }
 
     #[test]

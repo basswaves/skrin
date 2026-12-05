@@ -340,6 +340,7 @@ test('add without a match by mouse, rename it, and send it back', async ({ page 
   await page.addInitScript(() => {
     localStorage.removeItem('kinemaMockSystem');
     localStorage.setItem('kinemaMockReview', 'items');
+    localStorage.setItem('kinemaMockPick', '/home/someone/Pictures/wedding-day.png');
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Review', exact: true }).click();
@@ -355,7 +356,7 @@ test('add without a match by mouse, rename it, and send it back', async ({ page 
   await expect(page.locator('.detail h1')).toHaveText('The Wedding');
   await expect(page.locator('.detail-meta')).toContainText('2021');
 
-  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByRole('button', { name: 'Edit details' }).click();
   // The form puts the ring in the Name box a frame after it opens; typing
   // before that lands the Year's text there (seen on a loaded CI runner).
   await expect(page.getByPlaceholder('Name')).toBeFocused();
@@ -364,8 +365,13 @@ test('add without a match by mouse, rename it, and send it back', async ({ page 
   await expect(page.getByText('20x1 does not look like a year.')).toBeVisible();
   await page.getByPlaceholder('Name').fill('Our Wedding');
   await page.getByPlaceholder('Year').fill('');
+  // A background of one's own (GitHub #36), shown at once.
+  await page.getByRole('button', { name: 'Choose a background…' }).click();
+  await expect(page.locator('img.detail-backdrop')).toHaveAttribute('src', /wedding-day\.png/);
+  await page.getByPlaceholder('Description').fill('The day itself.');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.detail h1')).toHaveText('Our Wedding');
+  await expect(page.locator('.detail-overview')).toHaveText('The day itself.');
 
   await page.getByRole('button', { name: 'Find a match' }).click();
   await expect(page.locator('.fixmatch-title', { hasText: 'Fixture Movie' })).toHaveCount(1);

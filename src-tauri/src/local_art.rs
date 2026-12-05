@@ -21,6 +21,11 @@
 //! removed is picked up by the next one. A folder that cannot be read (a share
 //! that is off) changes nothing: what was found before stays.
 //!
+//! **A picture a person chose** for a title kept without a match (GitHub
+//! #36, round 14 D4): any picture on disk, from Edit details on its page.
+//! Copied in the same way; its row's `source` starts with `chosen:`, and the
+//! pass after a scan leaves it alone — it is the person's, not the folder's.
+//!
 //! **A frame for a title kept without a match** (`provider = 'local'`) with no
 //! picture beside it: the Videos frame-taking (`videos::take_in_turn`), wider,
 //! from its first file. Not on Android, which has no mpv to take one.
@@ -28,7 +33,7 @@
 use crate::files;
 use crate::library::Db;
 use crate::util::to_string_err;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -371,6 +376,10 @@ fn find_all(base: &Path, library: &Library, found: &mut usize) -> Vec<Outcome> {
         };
         for (kind, picked) in [(Kind::Poster, seen.poster), (Kind::Backdrop, seen.backdrop)] {
             let key = (title_id, kind.name().to_string());
+            // Chosen by a person: not the folder's to change.
+            if library.rows.get(&key).is_some_and(is_chosen) {
+                continue;
+            }
             let before = library.rows.get(&key).filter(|r| r.source != FRAME);
             let row = picked.and_then(|p| bring_in(base, title_id, kind, &p, before));
             if row.is_some() {
@@ -384,6 +393,94 @@ fn find_all(base: &Path, library: &Library, found: &mut usize) -> Vec<Outcome> {
 
 /// What a frame's row says in `source`.
 const FRAME: &str = "frame";
+
+/// What a picture a person chose says in `source`, before its path.
+const CHOSEN: &str = "chosen:";
+
+fn is_chosen(row: &Row) -> bool {
+    row.source.starts_with(CHOSEN)
+}
+
+/// Copy the picture at `path` into the artwork folder as title `title_id`'s
+/// `kind`, chosen by a person. Refused when it is too big or not a picture
+/// the page can show.
+fn bring_in_chosen(base: &Path, title_id: i64, kind: Kind, path: &Path, now: i64) -> Result<Row, String> {
+    let meta = files::metadata(path).map_err(|_| "That picture could not be read.".to_string())?;
+    if meta.len > MAX_BYTES {
+        return Err("That picture is too big (more than 16 MB).".into());
+    }
+    let bytes = files::read(path).map_err(|_| "That picture could not be read.".to_string())?;
+    if !is_picture(&bytes) {
+        return Err("That is not a JPEG, PNG or WebP picture.".into());
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("jpg").to_lowercase();
+    let name = format!("local-{title_id}-{}-chosen-{now}.{ext}", kind.name());
+    let dir = base.join(DIR);
+    std::fs::create_dir_all(&dir).map_err(to_string_err)?;
+    std::fs::write(dir.join(&name), &bytes).map_err(to_string_err)?;
+    Ok(Row {
+        source: format!("{CHOSEN}{}", path.to_string_lossy()),
+        size: meta.len as i64,
+        modified: meta.modified_secs(),
+        local_path: format!("{DIR}{}{name}", std::path::MAIN_SEPARATOR),
+    })
+}
+
+/// Keep `row` as title `title_id`'s `kind`, or drop the chosen one with
+/// `None` (the next scan finds what lies beside the files, or takes a frame).
+/// Only for a title kept without a match: a matched title's pictures are its
+/// provider's or the folder's (Choose the poster…).
+fn keep_chosen(conn: &mut Connection, title_id: i64, kind: Kind, row: Option<Row>) -> Result<(), String> {
+    let provider: Option<String> = conn
+        .query_row("SELECT provider FROM titles WHERE id = ?1", [title_id], |r| r.get(0))
+        .optional()
+        .map_err(to_string_err)?;
+    if provider.as_deref() != Some(crate::local_title::PROVIDER) {
+        return Err("Only a title added without a match takes a picture from disk.".into());
+    }
+    let key = (title_id, kind.name().to_string());
+    match row {
+        Some(row) => write_rows(conn, &[(key, Some(row))]).map_err(to_string_err),
+        None => {
+            conn.execute(
+                "DELETE FROM local_art WHERE title_id = ?1 AND kind = ?2 AND source LIKE 'chosen:%'",
+                params![title_id, kind.name()],
+            )
+            .map_err(to_string_err)?;
+            Ok(())
+        }
+    }
+}
+
+/// Edit details → Choose a poster / background: the picture at `path` for a
+/// title kept without a match, or the chosen one dropped with an empty `path`.
+/// Returns the copy's path, as the page loads it (or `None` when dropped).
+#[tauri::command]
+pub fn choose_local_picture(
+    app: tauri::AppHandle,
+    title_id: i64,
+    kind: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    let kind = match kind.as_str() {
+        "poster" => Kind::Poster,
+        "backdrop" => Kind::Backdrop,
+        _ => return Err(format!("Not a kind of picture: {kind}")),
+    };
+    let base = crate::data_dir(&app)?;
+    let row = if path.is_empty() {
+        None
+    } else {
+        Some(bring_in_chosen(&base, title_id, kind, Path::new(&path), crate::util::now_secs())?)
+    };
+    let shown = row.as_ref().map(|r| r.local_path.clone());
+    let db = app.state::<Db>();
+    let mut conn = db.0.lock().map_err(to_string_err)?;
+    keep_chosen(&mut conn, title_id, kind, row)?;
+    tidy(&base, &conn).map_err(to_string_err)?;
+    let art = crate::artwork::path_prefix(&app)?;
+    Ok(shown.map(|p| format!("{art}{p}")))
+}
 
 fn frame_name(title_id: i64) -> String {
     format!("local-{title_id}-frame.jpg")
@@ -468,10 +565,13 @@ pub async fn find_local_pictures(app: tauri::AppHandle) -> Result<LocalPictures,
     result.found = found;
 
     // Titles kept without a match with no poster beside them: a frame.
+    let chosen: HashSet<(i64, String)> =
+        library.rows.iter().filter(|(_, r)| is_chosen(r)).map(|(k, _)| k.clone()).collect();
     let has_poster: HashSet<i64> = outcomes
         .iter()
         .filter(|((_, kind), row)| kind == "poster" && row.is_some())
         .map(|((id, _), _)| *id)
+        .chain(chosen.iter().filter(|(_, kind)| kind == "poster").map(|(id, _)| *id))
         .collect();
     let mut frames: Vec<Outcome> = Vec::new();
     for &(title_id, _, is_local) in &library.titles {
@@ -497,8 +597,8 @@ pub async fn find_local_pictures(app: tauri::AppHandle) -> Result<LocalPictures,
         let local_path = format!("{DIR}{}{}", std::path::MAIN_SEPARATOR, frame_name(title_id));
         for kind in [Kind::Poster, Kind::Backdrop] {
             let key = (title_id, kind.name().to_string());
-            // A backdrop found beside the files stays.
-            let kept = outcomes.iter().any(|(k, row)| *k == key && row.is_some());
+            // A backdrop found beside the files, or chosen, stays.
+            let kept = chosen.contains(&key) || outcomes.iter().any(|(k, row)| *k == key && row.is_some());
             if !kept {
                 frames.push((
                     key,
@@ -753,6 +853,65 @@ mod tests {
         let again = pass(&mut conn).expect("found again");
         std::fs::remove_dir_all(&films).expect("gone");
         assert_eq!(pass(&mut conn), Some(again));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_chosen_picture_is_kept_by_the_scan_and_only_for_a_local_title() {
+        let n = std::process::id();
+        let root = std::env::temp_dir().join(format!("kinema-local-art-chosen-{n}"));
+        let _ = std::fs::remove_dir_all(&root);
+        let films = root.join("films").join("Ours");
+        let data = root.join("data");
+        let pictures = root.join("pictures");
+        for d in [&films, &data, &pictures] {
+            std::fs::create_dir_all(d).expect("dirs");
+        }
+        let dir = films.to_string_lossy().into_owned();
+        let mut conn = crate::db::open(&data.join("library.db")).expect("open");
+        conn.execute_batch(
+            "INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, 'x', 'movies', 0);
+             INSERT INTO titles (id, kind, provider, provider_id, title, fetched_at)
+                  VALUES (7, 'movie', 'local', '1', 'Ours', 0),
+                         (8, 'movie', 'tmdb', '2', 'Theirs', 0);",
+        )
+        .expect("titles");
+        conn.execute(
+            "INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
+                 size_bytes, modified_at, first_seen_at, last_seen_at, match_status, title_id)
+             VALUES (1, 1, ?1, ?2, 'Ours.mkv', 'mkv', 1, 0, 0, 0, 'matched', 7)",
+            params![format!("{dir}/Ours.mkv"), dir],
+        )
+        .expect("file");
+
+        let picture = pictures.join("wedding.png");
+        std::fs::write(&picture, b"\x89PNG\r\n\x1a\nrest").expect("picture");
+        let not_one = pictures.join("notes.png");
+        std::fs::write(&not_one, b"hello").expect("not a picture");
+        assert!(bring_in_chosen(&data, 7, Kind::Poster, &not_one, 5).is_err());
+
+        let row = bring_in_chosen(&data, 7, Kind::Poster, &picture, 5).expect("copied");
+        assert!(data.join(&row.local_path).is_file());
+        assert!(keep_chosen(&mut conn, 8, Kind::Poster, Some(row.clone())).is_err(), "a matched title");
+        keep_chosen(&mut conn, 7, Kind::Poster, Some(row.clone())).expect("kept");
+
+        // The scan finds nothing beside the file, and leaves the chosen one.
+        let library = read_library(&conn).expect("read");
+        let mut found = 0;
+        let outcomes = find_all(&data, &library, &mut found);
+        assert!(!outcomes.iter().any(|((id, kind), _)| *id == 7 && kind == "poster"));
+        write_rows(&mut conn, &outcomes).expect("write");
+        tidy(&data, &conn).expect("tidy");
+        let kept: String = conn
+            .query_row("SELECT local_path FROM local_art WHERE title_id = 7 AND kind = 'poster'", [], |r| r.get(0))
+            .expect("still there");
+        assert_eq!(kept, row.local_path);
+        assert!(data.join(&kept).is_file(), "and its copy");
+
+        // Put back: dropped, and the copy tidied away.
+        keep_chosen(&mut conn, 7, Kind::Poster, None).expect("dropped");
+        tidy(&data, &conn).expect("tidy");
+        assert!(!data.join(&row.local_path).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
