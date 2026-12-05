@@ -958,6 +958,27 @@ async function walkSystem(ctx: Ctx): Promise<void> {
       `The controls had gone (six idle seconds) and were brought back with Down ${raised} time${raised === 1 ? '' : 's'} during the walk.`;
     return r;
   });
+  // The same controls while an episode plays: Episodes is on the bar too.
+  await screen(ctx, 'player-series', 'The player’s controls while an episode plays', {}, async (p) => {
+    if (!(await pressUntil(p, 'ArrowDown', isLabel('Example Show'), 14))) return null;
+    await press(p, 'Enter');
+    await p.waitForFunction("window.__nav.leaves().some((l) => l.key.startsWith('episode:'))", undefined, { timeout: 8000 });
+    await quiet(p);
+    // The page lands on Play for the next-up episode.
+    await press(p, 'Enter');
+    await p.waitForFunction("window.__nav.leaves().some((l) => l.key === 'player-play')", undefined, { timeout: 10_000 });
+    await quiet(p);
+    await press(p, 'ArrowDown');
+    return w(p, 'player-series', 'The player’s controls while an episode plays', { how: 'keyboard', note: 'Played from the show’s page with OK, then Down for the controls.' }, {
+      beforeLeaf: async (pg) => {
+        if ((await pg.locator('.player.osd-hidden').count()) > 0) {
+          await pg.keyboard.press('ArrowDown');
+          await drawn(pg);
+        }
+      },
+    });
+  });
+
   await screen(ctx, 'player-tracks', 'The Audio & subtitles panel', {}, async (p) => {
     if (!(await intoPlayer(p))) return null;
     const before = new Set((await rawLeaves(p)).map((l) => l.key));

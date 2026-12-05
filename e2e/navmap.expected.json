@@ -550,6 +550,19 @@
     "first-run-keep": {
       "Use it": { "U": "·", "D": "·", "L": "·", "R": "Back" },
       "Back": { "U": "·", "D": "·", "L": "Use it", "R": "·" }
+    },
+    "player-series": {
+      "Back": { "U": "·", "D": "Skip intro", "L": "·", "R": "·" },
+      "Skip intro": { "U": "Back", "D": "Position", "L": "·", "R": "·" },
+      "Position": { "U": "Skip intro", "D": "Play", "L": "·", "R": "·" },
+      "Play": { "U": "Position", "D": "·", "L": "Back 10 seconds", "R": "Forward 10 seconds" },
+      "Keyboard and remote controls": { "U": "Position", "D": "·", "L": "·", "R": "Back 10 seconds" },
+      "Back 10 seconds": { "U": "Position", "D": "·", "L": "Keyboard and remote controls", "R": "Play" },
+      "Forward 10 seconds": { "U": "Position", "D": "·", "L": "Play", "R": "Next episode: S01E02 · Episode 2" },
+      "Next episode: S01E02 · Episode 2": { "U": "Position", "D": "·", "L": "Forward 10 seconds", "R": "Episodes" },
+      "Episodes": { "U": "Position", "D": "·", "L": "Next episode: S01E02 · Episode 2", "R": "Audio & subtitles" },
+      "Audio & subtitles": { "U": "Position", "D": "·", "L": "Episodes", "R": "Volume 100%" },
+      "Volume 100%": { "U": "·", "D": "·", "L": "Audio & subtitles", "R": "·" }
     }
   },
   "linux": {
@@ -1086,6 +1099,19 @@
     "first-run-keep": {
       "Use it": { "U": "·", "D": "·", "L": "·", "R": "Back" },
       "Back": { "U": "·", "D": "·", "L": "Use it", "R": "·" }
+    },
+    "player-series": {
+      "Back": { "U": "·", "D": "Skip intro", "L": "·", "R": "·" },
+      "Skip intro": { "U": "Back", "D": "Position", "L": "·", "R": "·" },
+      "Position": { "U": "Skip intro", "D": "Play", "L": "·", "R": "·" },
+      "Play": { "U": "Position", "D": "·", "L": "Back 10 seconds", "R": "Forward 10 seconds" },
+      "Keyboard and remote controls": { "U": "Position", "D": "·", "L": "·", "R": "Back 10 seconds" },
+      "Back 10 seconds": { "U": "Position", "D": "·", "L": "Keyboard and remote controls", "R": "Play" },
+      "Forward 10 seconds": { "U": "Position", "D": "·", "L": "Play", "R": "Next episode: S01E02 · Episode 2" },
+      "Next episode: S01E02 · Episode 2": { "U": "Position", "D": "·", "L": "Forward 10 seconds", "R": "Episodes" },
+      "Episodes": { "U": "Position", "D": "·", "L": "Next episode: S01E02 · Episode 2", "R": "Audio & subtitles" },
+      "Audio & subtitles": { "U": "Position", "D": "·", "L": "Episodes", "R": "Volume 100%" },
+      "Volume 100%": { "U": "·", "D": "·", "L": "Audio & subtitles", "R": "·" }
     }
   },
   "android": {
@@ -1524,6 +1550,19 @@
     "first-run-keep": {
       "Use it": { "U": "·", "D": "·", "L": "·", "R": "Back" },
       "Back": { "U": "·", "D": "·", "L": "Use it", "R": "·" }
+    },
+    "player-series": {
+      "Back": { "U": "·", "D": "Skip intro", "L": "·", "R": "·" },
+      "Skip intro": { "U": "Back", "D": "Position", "L": "·", "R": "·" },
+      "Position": { "U": "Skip intro", "D": "Play", "L": "·", "R": "·" },
+      "Play": { "U": "Position", "D": "·", "L": "Back 10 seconds", "R": "Forward 10 seconds" },
+      "Keyboard and remote controls": { "U": "Position", "D": "·", "L": "·", "R": "Back 10 seconds" },
+      "Back 10 seconds": { "U": "Position", "D": "·", "L": "Keyboard and remote controls", "R": "Play" },
+      "Forward 10 seconds": { "U": "Position", "D": "·", "L": "Play", "R": "Next episode: S01E02 · Episode 2" },
+      "Next episode: S01E02 · Episode 2": { "U": "Position", "D": "·", "L": "Forward 10 seconds", "R": "Episodes" },
+      "Episodes": { "U": "Position", "D": "·", "L": "Next episode: S01E02 · Episode 2", "R": "Audio & subtitles" },
+      "Audio & subtitles": { "U": "Position", "D": "·", "L": "Episodes", "R": "Volume 100%" },
+      "Volume 100%": { "U": "·", "D": "·", "L": "Audio & subtitles", "R": "·" }
     }
   }
 }
