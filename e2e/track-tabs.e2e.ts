@@ -84,6 +84,13 @@ test('tabs by remote: in on the open tab, along the row, rows of each tab, same 
   await expect(panel.locator('.track-option', { hasText: 'Dark box behind' })).toBeVisible();
   expect(await height(page)).toBe(tall);
 
+  // The timing steps are read whole (the Linux test PC showed "−…" "+…").
+  const cut = await panel
+    .locator('.track-delay .track-option')
+    .evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+  await expect(panel.locator('.track-delay .track-option').first()).toBeVisible();
+  expect(cut).toEqual([]);
+
   // Down goes into the tab's rows, Up back to the row.
   await press(page, 'ArrowDown');
   await expect(page.locator('.track-body .focused')).toHaveCount(1);

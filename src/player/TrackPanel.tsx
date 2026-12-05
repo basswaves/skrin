@@ -419,7 +419,7 @@ export default function TrackPanel({
         <p className="track-note">Remembered for this show.</p>
         {timing && subTracks.length > 0 && (
           <>
-            <FocusGroup kind="row" className="track-delay">
+            <FocusGroup kind="row" className="track-delay track-level-steps">
               <span className="track-delay-label">Timing: {subDelayLabel(timing.ms)}</span>
               {[-SUB_BIG_STEP_MS, -SUB_STEP_MS, SUB_STEP_MS, SUB_BIG_STEP_MS].map((step) => (
                 <FocusButton
