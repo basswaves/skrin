@@ -21,7 +21,7 @@ import Card from './Card';
 import { FocusProvider } from './FocusGroup';
 import { useNavGroup } from './focusGroups';
 import { pageOf } from './focusScroll';
-import { navFocused, navWanted, navWatch } from './focusStore';
+import { navFocus, navFocused, navWanted, navWatch } from './focusStore';
 import type { Title } from './api';
 
 /** Fewer cards than this are drawn whole. */
@@ -42,9 +42,11 @@ interface Props {
   /** Arriving from above lands on the first card, not the one last on: the
    *  shelf, under its order buttons (NAV-MAP, agreed 2026-10-11). */
   fromAboveFirst?: boolean;
+  /** Put the ring on this entry, drawing its row first; `n` tells two asks apart. */
+  jump?: { index: number; n: number } | null;
 }
 
-export default function CardGrid({ name, entries, onSelect, fromAboveFirst = false }: Props) {
+export default function CardGrid({ name, entries, onSelect, fromAboveFirst = false, jump = null }: Props) {
   const keys = useMemo(() => entries.map(({ title }) => `${name}:${title.id}`), [entries, name]);
   const indexOf = useMemo(() => new Map(keys.map((key, i) => [key, i])), [keys]);
 
@@ -77,6 +79,8 @@ export default function CardGrid({ name, entries, onSelect, fromAboveFirst = fal
       // From above, the first card (NAV-MAP); Back finds its card by key.
       current: keys[0],
       remember: !fromAboveFirst,
+      // Left from the letter rail comes back to the card it was left from.
+      rememberFrom: ['left'],
       disabled: entries.length === 0,
     },
     // Back from a film's page finds its card by key (`grid:7`), not by
@@ -187,6 +191,14 @@ export default function CardGrid({ name, entries, onSelect, fromAboveFirst = fal
     };
   }, [ref, windowed, pitch, across, rowCount, indexOf, focusKey]);
 
+  // A jump (LetterRail.tsx) to a card that may not be drawn: its rows are
+  // drawn with the rest (below), and the ring put on it in the same commit,
+  // which scrolls the page there.
+  const jumped = useRef(0);
+  useLayoutEffect(() => {
+    if (jump && jumped.current !== jump.n && navFocus(keys[jump.index] ?? '')) jumped.current = jump.n;
+  }, [jump, keys, rows]);
+
   // The drawn parts, in order, with empty space for the rows between them: one
   // element across the grid, as tall as those rows less the gap the grid adds
   // after it, so every card stays where it would be in the whole grid.
@@ -196,12 +208,14 @@ export default function CardGrid({ name, entries, onSelect, fromAboveFirst = fal
   let content: ReactNode = entries.map(card);
   let style: { paddingTop: number; paddingBottom: number } | undefined;
   if (windowed) {
+    const jumpRow = jump ? Math.floor(jump.index / across) : null;
     const clamp = (r: number) => Math.max(0, Math.min(rowCount, r));
     const parts =
       pitch > 0
         ? [
             [clamp(Math.min(rows[0], rowCount - 1)), clamp(rows[1])],
             [clamp(rows[2]), clamp(rows[3])],
+            jumpRow === null ? [0, 0] : [clamp(jumpRow - OVERSCAN_ROWS), clamp(jumpRow + OVERSCAN_ROWS + 1)],
           ]
             .filter(([a, b]) => b > a)
             .sort((p, q) => p[0] - q[0])

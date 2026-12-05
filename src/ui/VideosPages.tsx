@@ -20,7 +20,7 @@
  * a time once the page is up, the tiles on screen first (`frameQueue.ts`); until then, and wherever none can be taken (on
  * Android always), a plain picture.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import AddFolder from './AddFolder';
 import FocusButton from './FocusButton';
 import { FilterBar, FilterButton, NothingMatches, matches, usePageFilter } from './pageFilter';
@@ -30,6 +30,8 @@ import FocusGroup, { FocusProvider } from './FocusGroup';
 import { PlaylistDialog } from './PlaylistPicker';
 import type { NewItem } from '../library/playlists';
 import TileGrid from './TileGrid';
+import LetterRail from './LetterRail';
+import { LETTERS_FROM, lettersIn } from './letterJump';
 import { navFocus, useLanding } from './focusStore';
 import { useNavGroup } from './focusGroups';
 import { userError } from './errors';
@@ -330,6 +332,12 @@ export function VideosPage({
       ),
     [videos, root.path, filter.text]
   );
+  // Jump by letter in a long folder with no subfolders: only then is the
+  // whole page one order by name.
+  const flat = groups.length === 1 && groups[0].items.length >= LETTERS_FROM ? groups[0].items : null;
+  const letters = useMemo(() => (flat ? lettersIn(flat.map((v) => videoName(v.file_name))) : []), [flat]);
+  const names = useMemo(() => new Map((flat ?? []).map((v) => [`video:${v.id}`, videoName(v.file_name)])), [flat]);
+  const nameOf = useCallback((key: string) => names.get(key), [names]);
   /** A group being added to a playlist, and the sentence after. */
   const [adding, setAdding] = useState<{ what: string; items: NewItem[] } | null>(null);
   const [added, setAdded] = useState<string | null>(null);
@@ -340,7 +348,7 @@ export function VideosPage({
 
   return (
     <FocusProvider value={focusKey}>
-      <div className="search videos-page" ref={ref}>
+      <div className={`search videos-page${letters.length > 1 ? ' has-letter-rail' : ''}`} ref={ref}>
         <FocusGroup kind="row" className="grid-head">
           <FocusButton focusKey="videos:back" className="back-button" onSelect={onBack}>
             ← Back
@@ -402,16 +410,26 @@ export function VideosPage({
                 + Playlist
               </FocusButton>
             </FocusGroup>
-            <TileGrid className="videos-tiles" count={group.items.length}>
-              {group.items.map((video) => (
-                <VideoTile
-                  key={video.id}
-                  video={video}
-                  onPlay={onPlay}
-                  onHighlight={() => setShown(video)}
+            <FocusGroup kind="row">
+              <TileGrid className="videos-tiles" focusKey={`video-tiles:${group.dir}`} count={group.items.length}>
+                {group.items.map((video) => (
+                  <VideoTile
+                    key={video.id}
+                    video={video}
+                    onPlay={onPlay}
+                    onHighlight={() => setShown(video)}
+                  />
+                ))}
+              </TileGrid>
+              {letters.length > 1 && (
+                <LetterRail
+                  letters={letters}
+                  gridKey={`video-tiles:${group.dir}`}
+                  nameOf={nameOf}
+                  onJump={(index) => navFocus(`video:${group.items[index].id}`)}
                 />
-              ))}
-            </TileGrid>
+              )}
+            </FocusGroup>
           </section>
         ))}
         {shown && (

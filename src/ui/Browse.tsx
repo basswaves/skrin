@@ -12,6 +12,8 @@ import Home, { HERO_PLAY_FOCUS_KEY } from './Home';
 import { SCAN_IGNORE_KEY, SCAN_OK_KEY, SCAN_REMOVE_KEY } from './HomeNotices';
 import TitleDetailView from './TitleDetail';
 import CardGrid from './CardGrid';
+import LetterRail from './LetterRail';
+import { LETTERS_FROM, lettersIn } from './letterJump';
 import FocusButton from './FocusButton';
 import Settings, { type SettingsTarget } from './Settings';
 import { SETUP_PAGES_KEY } from './SetupPages';
@@ -73,6 +75,7 @@ import { keepSame } from './keepSame';
 import { searchTitles, type SearchHit } from './search';
 import {
   arrangeGrid,
+  sortName,
   formatGridSetting,
   GRID_SORTS,
   gridSettingKey,
@@ -1385,13 +1388,26 @@ function GridView({
   const kept = useMemo(() => filterTitles(shown, filter.text), [shown, filter.text]);
   const entries = useMemo(() => kept.map((title) => ({ title })), [kept]);
 
+  // Jump by letter, where the order is by title and the grid is long.
+  const letters = useMemo(
+    () =>
+      arrangement.sort === 'az' && kept.length >= LETTERS_FROM
+        ? lettersIn(kept.map((t) => sortName(t.title)))
+        : [],
+    [arrangement.sort, kept]
+  );
+  const names = useMemo(() => new Map(kept.map((t) => [`grid:${t.id}`, sortName(t.title)])), [kept]);
+  const nameOf = useCallback((key: string) => names.get(key), [names]);
+  const [jump, setJump] = useState<{ index: number; n: number } | null>(null);
+  const jumpTo = (index: number) => setJump((was) => ({ index, n: (was?.n ?? 0) + 1 }));
+
   // Land on the first title, not on Back or the sort buttons above it.
   const first = shown[0] ? `grid:${shown[0].id}` : GRID_FOCUS_KEY;
   useLanding(titles.length > 0 || shown.length === 0 ? first : null);
 
   return (
     <FocusProvider value={focusKey}>
-      <div className="search" ref={ref}>
+      <div className={`search${letters.length > 1 ? ' has-letter-rail' : ''}`} ref={ref}>
         <FocusGroup kind="row" className="grid-head">
           {showBack && (
             <FocusButton className="back-button" onSelect={onBack}>
@@ -1463,7 +1479,13 @@ function GridView({
           <p className="muted">Everything here has been watched. Switch off “Unwatched only” to see it all.</p>
         )}
         {shown.length > 0 && kept.length === 0 && <NothingMatches filter={filter} />}
-        <CardGrid name="grid" entries={entries} onSelect={onSelect} fromAboveFirst />
+        {/* The cards and, beside them, the letters: Right from the last column. */}
+        <FocusGroup kind="row">
+          <CardGrid name="grid" entries={entries} onSelect={onSelect} fromAboveFirst jump={jump} />
+          {letters.length > 1 && (
+            <LetterRail letters={letters} gridKey="grid-cards" nameOf={nameOf} onJump={jumpTo} />
+          )}
+        </FocusGroup>
       </div>
     </FocusProvider>
   );

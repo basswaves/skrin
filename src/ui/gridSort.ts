@@ -16,7 +16,7 @@ export const GRID_SORTS: { value: GridSort; label: string }[] = [
 ];
 
 /** "The Matrix" files under M, as on any shelf. */
-function sortName(title: string): string {
+export function sortName(title: string): string {
   return title.replace(/^(the|a|an)\s+/i, '');
 }
 

@@ -784,7 +784,7 @@ const mockVideos = [
 // 400 ms as a real folder of that size is (GitHub #30: Back to a big folder).
 const EXTRA_VIDEOS = Math.min(5000, Number(flag('kinemaMockVideos') ?? 0) || 0);
 for (let i = 1; i <= EXTRA_VIDEOS; i++) {
-  mockVideos.push({ id: 20000 + i, dir: 'D:/Videos', name: `clip ${String(i).padStart(4, '0')}.mp4` });
+  mockVideos.push({ id: 20000 + i, dir: 'D:/Videos', name: `${flag('kinemaMockLetters') === '1' ? `${String.fromCharCode(65 + (i % 26))} ` : ''}clip ${String(i).padStart(4, '0')}.mp4` });
 }
 function shownVideos() {
   const only = typeof localStorage !== 'undefined' && localStorage.getItem('kinemaMockRootVideos') === '1';
@@ -1104,7 +1104,8 @@ const EXTRA_TITLES = Math.min(5000, Number(flag('kinemaMockTitles') ?? 0) || 0);
 const extraTitles: StoredTitle[] = Array.from({ length: EXTRA_TITLES }, (_, i) => ({
   ...titles[1],
   id: 10_000 + i,
-  title: `Extra Film ${i + 1}`,
+  // `kinemaMockLetters=1`: their names spread over the alphabet.
+  title: `${flag('kinemaMockLetters') === '1' ? `${String.fromCharCode(65 + (i % 26))} ` : ''}Extra Film ${i + 1}`,
   year: 1950 + (i % 70),
   added_at: 100 + i,
   genres: null,

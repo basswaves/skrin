@@ -243,6 +243,8 @@ function scrollFor(key: string, how: How, sinceLast: number): void {
     nearest(leaf, duration);
     return;
   }
+  // A rail fixed to the window's edge is always in sight (LetterRail.tsx).
+  if (leaf.closest('[data-edge-rail]')) return;
   if (pageTopArea(key)) {
     if (how === 'key' || how === 'tab') toTop(leaf, duration);
     return;
@@ -444,6 +446,8 @@ function nearestOnScreen(): string | null {
   for (const [key, entry] of entries) {
     const node = entry.node;
     if (!node || entry.area || entry.disabled || !node.isConnected || !allowed(key)) continue;
+    // Beside the page, not on it: the wheel does not take it away.
+    if (node.closest('[data-edge-rail]')) continue;
     const r = node.getBoundingClientRect();
     if (r.width === 0 || r.height === 0 || r.top < 0 || r.bottom > window.innerHeight) continue;
     const distance = Math.abs((r.top + r.bottom) / 2 - middle);
@@ -954,6 +958,7 @@ export function useNavArea(
   const { kind, current, remember, columns, axis, wrap, panes } = spec;
   const hold = spec.hold?.join(',');
   const passOver = spec.passOver?.join(',');
+  const rememberFrom = spec.rememberFrom?.join(',');
   useLayoutEffect(() => {
     const entry = on ? entries.get(key) : undefined;
     if (!entry) return;
@@ -961,6 +966,7 @@ export function useNavArea(
       kind,
       current,
       remember,
+      rememberFrom: rememberFrom ? (rememberFrom.split(',') as Arrow[]) : undefined,
       columns,
       axis,
       wrap,
@@ -972,5 +978,5 @@ export function useNavArea(
     entry.pageTop = pageTop;
     entry.node = ref.current;
     scheduleSettle();
-  }, [on, key, ref, kind, current, remember, columns, axis, wrap, hold, passOver, panes, disabled, pageTop]);
+  }, [on, key, ref, kind, current, remember, rememberFrom, columns, axis, wrap, hold, passOver, panes, disabled, pageTop]);
 }

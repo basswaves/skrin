@@ -9,6 +9,7 @@ makes no stability promises.
 
 ### New
 
+- **Jump by letter.** Order Movies, TV shows or a See-all shelf A–Z (or open a long Videos folder with no subfolders) and a strip of letters appears on the right edge. Click a letter, or press Right from the last column and OK on one; Left goes back. Works with mouse, keyboard, remote and controller, and typing still narrows the page.
 - **Subtitle colour, outline and shadow.** Settings → Language & subtitles now has white or yellow text, a normal or strong outline, and a shadow on or off, beside size and the dark box, kept per screen. They are for reading subtitles more easily, so there is no font choice: a font without your language's letters would show empty boxes. Text subtitles only; on computers.
 - **Type to narrow a page.** On Movies, TV shows, a See-all shelf, the Library and a Videos folder, just start typing: the page shows only what matches, at once, with what you typed in a bar at the top and a ✕. Esc or Back clears it. With a remote, the **Filter** button at the top opens the same box with Skrin's letters. On Home, typing opens Search with your letters in it. Because every letter now types, **Play something is Ctrl+S and My list is Ctrl+L** (they were S and L).
 - **Arrange Home.** Settings → Home lists Home's rows (Continue watching, My list, Playlists, your collections, Recently added, TV shows and Movies, the picture and sound collections, genres). Move them up or down, or hide the ones you don't want. **Put back as it was** undoes it all. Works the same with a mouse, a keyboard or a remote.

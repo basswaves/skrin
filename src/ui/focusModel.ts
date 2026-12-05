@@ -44,6 +44,9 @@ export interface AreaSpec {
   current?: string | null;
   /** Arriving comes back to the child last held (a rail, a list, a grid). */
   remember?: boolean;
+  /** Arrows that, bringing the ring in, come back to the child last held
+   *  though the area otherwise does not (a grid from its letter rail). */
+  rememberFrom?: readonly Arrow[];
   /** A grid's cards across. */
   columns?: number;
   /** A menu's axis; `y` unless said. */
@@ -150,7 +153,7 @@ export function enter(tree: NavTree, key: string, memory: Memory, from?: Arrow):
   const spec = node.area;
   if (from && spec.passOver?.includes(from)) return null;
 
-  if (spec.remember) {
+  if (spec.remember || (from && spec.rememberFrom?.includes(from))) {
     const last = memory.get(key);
     if (last && node.children.includes(last)) {
       const landed = enter(tree, last, memory);
