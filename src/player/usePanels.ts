@@ -17,6 +17,7 @@ import { droppedSoFar, tabsOf, type TabId } from './statsView';
 import { OBJECTS_SIZE_EVENT } from './objectWindow';
 import type { StatsMode } from './StatsPanel';
 import { fileFacts, type VideoDetails } from '../ui/badges';
+import { loadTrackTab } from './trackTab';
 
 /** Stats refresh. Fast enough to watch a drop counter, slow enough to be free. */
 const STATS_REFRESH_MS = 1000;
@@ -37,6 +38,9 @@ export function usePanels(fileId: number | null = null) {
   const [statsTab, setStatsTab] = useState<TabId>('overview');
   /** Seconds since the drop count last rose while open (the panel's sentence). */
   const [lastDropAgo, setLastDropAgo] = useState<number | null>(null);
+
+  // Audio & subtitles opens on the tab used last, read before it first opens.
+  useEffect(() => void loadTrackTab(), []);
 
   const openTracks = useCallback(() => {
     setShowChapters(false);

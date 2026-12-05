@@ -8,7 +8,7 @@
  * video, S01E01 (mockBackend.ts).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { press } from './kb';
+import { press, openTrackTab } from './kb';
 
 function focused(page: Page): Promise<string | undefined> {
   return page.evaluate(() => document.querySelector('.focused')?.textContent?.trim());
@@ -175,6 +175,7 @@ test("the player's Audio & subtitles adds what is playing", async ({ page }) => 
   await press(page, 'Enter');
   await expect(page.locator('.track-panel')).toBeVisible();
   await expect.poll(() => page.evaluate(() => !!document.querySelector('.track-panel .focused'))).toBe(true);
+  await openTrackTab(page, 'More');
   await moveTo(page, 'ArrowDown', 'Add to a playlist');
   await press(page, 'Enter');
   // The newest playlist first: Evening, which already holds S01E01.

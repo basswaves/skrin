@@ -1,7 +1,10 @@
 /**
- * The audio and subtitle panel in the player.
+ * The audio and subtitle panel in the player, in three tabs (round 15 B):
+ * Audio, Subtitles and More, opening on the one used last (trackTab.ts).
  */
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { TAB_EVENT } from '../ui/gamepad';
+import { lastTrackTab, rememberTrackTab, stepTrackTab, TRACK_TABS, type TrackTab } from './trackTab';
 import { PlaylistChoices } from '../ui/PlaylistPicker';
 import type { NewItem } from '../library/playlists';
 import { useFocusGroup } from '../ui/focusGroups';
@@ -218,19 +221,43 @@ export default function TrackPanel({
   sid2?: number | null;
   onSecond?: ((track: Track | null) => void) | null;
   /**
-   * Playback speed (speed.ts), at the panel's foot until the panel has tabs
-   * (round 15 B puts it on More). None where Media3 plays (Android).
+   * Playback speed (speed.ts), on the More tab. None where Media3 plays
+   * (Android).
    */
   speed?: { speed: number; onChange: (next: number) => void } | null;
 }) {
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
   const [secondOpen, setSecondOpen] = useState(false);
+  const [tab, setTab] = useState<TrackTab>(lastTrackTab);
 
   // A closed menu (NAV-MAP N1, agreed 2026-10-11): focus never walks out to
   // the controls behind it; Up on the top goes round to the bottom and back;
-  // Back closes it (Player.tsx).
-  const { ref, focusKey } = useFocusGroup<HTMLElement>('menu', { focusKey: TRACK_PANEL_KEY });
+  // Back closes it (Player.tsx). The ring goes in on the open tab.
+  const { ref, focusKey } = useFocusGroup<HTMLElement>('menu', {
+    focusKey: TRACK_PANEL_KEY,
+    current: tabKey(tab),
+  });
+  // A tab's rows go as another tab opens: the ring is put on the new tab
+  // first (GOTCHAS, focus parked on an unmounted component). Lists opened
+  // under a button close with their tab.
+  const switchTab = useCallback((next: TrackTab) => {
+    navFocus(tabKey(next));
+    setSecondOpen(false);
+    setAdding(false);
+    setTab(next);
+    rememberTrackTab(next);
+  }, []);
+  // LB / RB on a game controller: the tab before or after, from anywhere in
+  // the panel (gamepad.ts). The stats panel stands aside while this is open.
+  useEffect(() => {
+    const onPad = (e: Event) => {
+      const next = stepTrackTab(tab, (e as CustomEvent<number>).detail);
+      if (next !== tab) switchTab(next);
+    };
+    window.addEventListener(TAB_EVENT, onPad);
+    return () => window.removeEventListener(TAB_EVENT, onPad);
+  }, [tab, switchTab]);
   const audioLines = describeTracks(audioTracks);
   const subLines = describeTracks(subTracks);
   const seconds = onSecond ? secondChoices(subTracks, subVisible ? sid : null) : [];
@@ -250,11 +277,11 @@ export default function TrackPanel({
 
   return (
     <FocusProvider value={focusKey}>
-      <aside className="track-panel" ref={ref}>
-        <div className="track-panel-head">
-          <span>Audio</span>
-          <FocusButton onSelect={onClose}>close</FocusButton>
-        </div>
+      <aside className="track-panel" ref={ref} aria-label="Audio & subtitles">
+        <TabRow tab={tab} onTab={switchTab} onClose={onClose} />
+        <div className="track-body" role="tabpanel" data-tab={tab}>
+        {tab === 'audio' && (
+          <>
         {audioTracks.length === 0 && <div className="track-empty">no audio tracks</div>}
         {audioTracks.map((track) => (
           <FocusButton
@@ -297,10 +324,11 @@ export default function TrackPanel({
           </>
         )}
         {level && <LevelRows {...level} />}
+          </>
+        )}
 
-        <div className="track-panel-head">
-          <span>Subtitles</span>
-        </div>
+        {tab === 'subs' && (
+          <>
         <FocusButton
           className={`track-option ${!subVisible ? 'active' : ''}`}
           onSelect={() => onChoose('sub', null)}
@@ -446,6 +474,12 @@ export default function TrackPanel({
             </p>
           </>
         )}
+          </>
+        )}
+
+        {tab === 'more' && (
+          <>
+        {speed && <SpeedRows {...speed} />}
         <FocusButton className="track-option" onSelect={onDetails}>
           Playback details ›
         </FocusButton>
@@ -476,8 +510,51 @@ export default function TrackPanel({
           />
         )}
         {added && <p className="track-note">{added}</p>}
-        {speed && <SpeedRows {...speed} />}
+          </>
+        )}
+        </div>
       </aside>
+    </FocusProvider>
+  );
+}
+
+const tabKey = (tab: TrackTab) => `player-track-panel:tab:${tab}`;
+
+/**
+ * The panel's top row: the three tabs, then close. A row of its own inside
+ * the menu, so Left and Right move along it (the menu itself moves up and
+ * down only — GOTCHAS, a button beside "close" in the stats panel). OK or a
+ * click opens a tab; LB / RB, shown beside them once a pad is used, do too.
+ */
+function TabRow({
+  tab,
+  onTab,
+  onClose,
+}: {
+  tab: TrackTab;
+  onTab: (tab: TrackTab) => void;
+  onClose: () => void;
+}) {
+  const { ref, focusKey } = useFocusGroup<HTMLDivElement>('row', { current: tabKey(tab) });
+  return (
+    <FocusProvider value={focusKey}>
+      <div className="track-tabs" ref={ref} role="tablist">
+        <kbd className="sw-pad">LB</kbd>
+        {TRACK_TABS.map((t) => (
+          <FocusButton
+            key={t.id}
+            focusKey={tabKey(t.id)}
+            className={`track-tab ${t.id === tab ? 'current' : ''}`}
+            onSelect={() => onTab(t.id)}
+          >
+            {t.name}
+          </FocusButton>
+        ))}
+        <kbd className="sw-pad">RB</kbd>
+        <FocusButton className="track-close" onSelect={onClose}>
+          close
+        </FocusButton>
+      </div>
     </FocusProvider>
   );
 }

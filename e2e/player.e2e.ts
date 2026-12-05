@@ -9,7 +9,7 @@
  * here touches the mouse (CONTRIBUTING, "Two failure modes").
  */
 import { expect, test, type Page } from '@playwright/test';
-import { pause } from './kb';
+import { pause, openTrackTab } from './kb';
 
 /**
  * Presses as a person taps: further apart than a held key's steps
@@ -767,6 +767,7 @@ test('the track panel by remote: choose, find online, and Back to its button', a
   await expect.poll(() => page.evaluate(() => !!document.querySelector('.track-panel .focused'))).toBe(true);
 
   // A Norwegian subtitle track, chosen by remote, is put on and remembered.
+  await openTrackTab(page, 'Subtitles');
   const target = panel.locator('.track-option', { hasText: 'Norwegian' }).first();
   await expect(target).toBeVisible();
   // Its language's short code leads the row.
@@ -858,6 +859,7 @@ test('copy facts in the details panel, by remote: plain text, nothing personal',
   });
   await play(page, 'series');
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'More');
   await pressInPanel(page, panel.locator('.track-option', { hasText: 'Playback details' }));
   const stats = page.locator('.stats-panel');
   await expect(stats).toBeVisible();
@@ -899,6 +901,7 @@ test('why lines in the details panel, by remote: folded until the group has the 
 }) => {
   await play(page, 'series');
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'More');
   await pressInPanel(page, panel.locator('.track-option', { hasText: 'Playback details' }));
   const stats = page.locator('.stats-panel');
   await expect(stats.locator('.sw-col').first()).toBeVisible();
@@ -931,6 +934,7 @@ test('subtitle size and a dark box, by remote, kept for this screen', async ({ p
   await expect.poll(() => sets(page)).toContain('sub-scale=1');
 
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'Subtitles');
   await pressInPanel(page, panel.locator('.track-option', { hasText: 'Size: Normal' }));
   await expect.poll(() => sets(page)).toContain('sub-scale=1.3');
   await expect(panel.locator('.track-option', { hasText: 'Size: Large' })).toBeVisible();
@@ -950,6 +954,7 @@ test('second subtitles at the top, by remote, remembered for the show and cleare
   await expect.poll(() => sets(page)).toContain('secondary-sid=no');
 
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'Subtitles');
   await pressInPanel(page, panel.locator('.track-option', { hasText: 'Second subtitles, at the top: None' }));
   await pressInPanel(page, panel.locator('.track-second', { hasText: 'Norwegian' }).first());
   await expect.poll(() => sets(page)).toContain('secondary-sid=2');
@@ -1061,6 +1066,7 @@ test('audio description and SDH subtitles when the person asks for them', async 
   await expect.poll(() => sets(page)).toContain('aid=3');
   const panel = await openTrackPanel(page);
   await expect(panel.locator('.track-option.active', { hasText: 'Audio description' })).toBeVisible();
+  await openTrackTab(page, 'Subtitles');
   await expect(panel.locator('.track-option.active', { hasText: 'SDH' })).toBeVisible();
 });
 
@@ -1127,6 +1133,7 @@ test('subtitle lines and timing: formats, the separate file by language, earlier
   await expect.poll(() => sets(page)).toContain('sub-delay=0.000');
 
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'Subtitles');
   // Each line ends on its format (T28); the separate file says the language
   // its name tags, where mpv gave none (T29).
   await expect(panel.locator('.track-option', { hasText: 'English · SDH · PGS' })).toBeVisible();
@@ -1189,6 +1196,7 @@ test('fix subtitle timing automatically, by remote: said with how many agree, Un
 }) => {
   await play(page, 'series');
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'Subtitles');
   // A subtitle inside the film: the panel says the check is for files.
   await pressInPanel(page, panel.locator('.track-option', { hasText: 'English · SDH · PGS' }));
   await expect(panel.locator('.track-note', { hasText: 'Automatic timing works on subtitle files' })).toBeVisible();
@@ -1225,6 +1233,7 @@ test('fix subtitle timing: a 25 fps subtitle is slowed, Reset clears it; unsure 
 }) => {
   await play(page, 'series', (p) => p.evaluate(() => localStorage.setItem('kinemaMockSubTiming', 'drift')));
   let panel = await openTrackPanel(page);
+  await openTrackTab(page, 'Subtitles');
   await pressInPanel(page, panel.locator('.track-option', { hasText: 'Danish · separate file · SRT' }));
   await pressInPanel(page, panel.locator('.track-timing-fix'));
   await expect(panel.locator('.track-timing-line')).toContainText(
@@ -1267,6 +1276,7 @@ test('after a download not made for this file, a quiet check offers a fix and mo
 }) => {
   await play(page, 'series');
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'Subtitles');
   await pressInPanel(page, panel.locator('.track-online'));
   await expect(panel.locator('.track-note', { hasText: 'Showing' })).toContainText('timed for this file');
   // Made for this exact file: no check at all.
@@ -1666,6 +1676,7 @@ test('the stats panel graphs bitrate and HDR brightness while open, and asks mpv
   // Opened from Audio & subtitles the ring is in the panel: Down reaches the
   // tab's groups, and the graphs are the last of them, to the right.
   const panel = await openTrackPanel(page);
+  await openTrackTab(page, 'More');
   await pressInPanel(page, panel.locator('.track-option', { hasText: 'Playback details' }));
   await expect(graphs).toBeVisible();
   for (let i = 0; i < 20 && !(await graphs.evaluate((el) => el.classList.contains('focused'))); i++) {

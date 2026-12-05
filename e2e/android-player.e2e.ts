@@ -8,7 +8,7 @@
  * Keyboard only, as player.e2e.ts.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { pause } from './kb';
+import { openTrackTab, pause } from './kb';
 
 /**
  * Presses as a person taps: further apart than a held key's steps
@@ -230,6 +230,7 @@ test('Android: the track panel lists Media3’s tracks, chooses by remote, and t
     panel.locator('.track-option', { hasText: 'English · 5.1' }).first().locator('.track-lang')
   ).toHaveText('EN');
 
+  await openTrackTab(page, 'Subtitles');
   const target = panel.locator('.track-option', { hasText: 'Norwegian' }).first();
   for (let i = 0; i < 10 && !(await target.evaluate((el) => el.classList.contains('focused'))); i++) {
     await press(page, 'ArrowDown');
@@ -270,6 +271,7 @@ test('Android: subtitle files beside the film, hiding subtitles, and finding the
   expect(opened?.args.subtitles).toEqual([
     expect.objectContaining({ uri: expect.stringMatching(/\.nl\.srt$/), language: 'nl' }),
   ]);
+  await openTrackTab(page, 'Subtitles');
   const dutch = panel.locator('.track-option', { hasText: 'Dutch · separate file' });
   await expect(dutch).toBeVisible();
   for (let i = 0; i < 12 && !(await dutch.evaluate((el) => el.classList.contains('focused'))); i++) {
@@ -357,6 +359,7 @@ test('Android: a remote opens the details from Audio & subtitles, and they say w
   });
 
   const tracks = await openTrackPanel(page);
+  await openTrackTab(page, 'More');
   for (let i = 0; i < 20 && (await focused(page)) !== 'Playback details ›'; i++) {
     await press(page, 'ArrowDown');
   }

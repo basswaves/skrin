@@ -6,7 +6,7 @@
  * and goes untouched again at 1×. A new file is at 1×.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { pause } from './kb';
+import { openTrackTab, pause } from './kb';
 
 interface FakeMpv {
   path: string | null;
@@ -127,6 +127,7 @@ test('speed by remote in Audio & subtitles: Slower, Faster, 1×, and the ring st
   await press(page, 'Enter');
   const panel = page.locator('.track-panel');
   await expect(panel).toBeVisible();
+  await openTrackTab(page, 'More');
   const slower = panel.getByRole('button', { name: 'Slower' });
   for (let i = 0; i < 40 && !(await slower.evaluate((el) => el.classList.contains('focused'))); i++) {
     await press(page, 'ArrowDown');
@@ -153,6 +154,7 @@ test('speed by mouse in Audio & subtitles', async ({ page }) => {
   await page.mouse.move(400, 300);
   await page.getByRole('button', { name: 'Audio & subtitles' }).click();
   const panel = page.locator('.track-panel');
+  await panel.locator('.track-tab', { hasText: 'More' }).click();
   await panel.getByRole('button', { name: 'Faster' }).click();
   await expect.poll(() => fake(page, (f) => f.playSpeed)).toBe(1.25);
   await expect(onBar(page)).toHaveText('1.25×');
@@ -173,7 +175,8 @@ test('speed by controller: A on Faster in the panel', async ({ page }) => {
     await press(page, 'ArrowRight');
   }
   await press(page, 'Enter');
-  // Down reaches the row on its first button; Right along it.
+  // On More, Down reaches the row on its first button; Right along it.
+  await openTrackTab(page, 'More');
   const slower = page.locator('.track-panel').getByRole('button', { name: 'Slower' });
   for (let i = 0; i < 40 && !(await slower.evaluate((el) => el.classList.contains('focused'))); i++) {
     await press(page, 'ArrowDown');

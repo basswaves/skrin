@@ -3791,17 +3791,76 @@ button.cast-member {
 }
 
 /* ---- track panel --------------------------------------------------------- */
+/* One height whatever the tab, so nothing jumps as it changes (round 15 B);
+   the tab row stays at the top while the tab's rows scroll under it. */
 .track-panel {
   position: absolute;
   right: 1.5rem;
   bottom: calc(8.25rem + var(--safe-top));
-  width: 18.25rem;
-  max-height: 54vh;
-  overflow-y: auto;
+  width: 20rem;
+  height: 54vh;
+  display: flex;
+  flex-direction: column;
   padding: 0.875rem 1rem;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 0.75rem;
   background: rgba(12, 12, 14, 0.93);
+}
+
+.track-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -0.25rem;
+  padding: 0 0.25rem;
+}
+
+.track-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex: none;
+  margin-bottom: 0.625rem;
+  padding: 0.15rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: max(var(--fs-floor), 0.8125rem);
+}
+
+.track-tabs button {
+  padding: 0.25rem 0.6rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: none;
+  color: rgba(255, 255, 255, 0.62);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.track-tabs button.current {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+}
+
+.track-tabs button:hover {
+  color: #fff;
+}
+
+.track-tabs .track-close {
+  margin-left: auto;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 0.85em;
+}
+
+.track-tabs button.focused {
+  color: #fff;
+  outline: var(--focus-ring) solid #fff;
+  outline-offset: 1px;
+}
+
+.track-tabs .sw-pad {
+  color: rgba(255, 255, 255, 0.45);
 }
 
 .track-panel-head {

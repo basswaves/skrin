@@ -22,6 +22,27 @@ export async function pause(page: Page, ms: number, why: string): Promise<void> 
   await page.waitForTimeout(ms);
 }
 
+/**
+ * A tab of Audio & subtitles by remote (TrackPanel.tsx, round 15 B): Up to
+ * the tab row from wherever the ring is in the panel, along it, OK.
+ */
+export async function openTrackTab(page: Page, name: 'Audio' | 'Subtitles' | 'More'): Promise<void> {
+  const names = ['Audio', 'Subtitles', 'More'];
+  const tab = page.locator('.track-tabs .track-tab', { hasText: name });
+  const onRow = page.locator('.track-tabs .focused');
+  const step = async (key: string) => {
+    await page.keyboard.press(key);
+    await pause(page, 150, 'input pacing, as player.e2e.ts');
+  };
+  for (let i = 0; i < 30 && (await onRow.count()) === 0; i++) await step('ArrowUp');
+  for (let i = 0; i < 6 && !(await tab.evaluate((el) => el.classList.contains('focused'))); i++) {
+    const at = names.indexOf((await onRow.textContent())?.trim() ?? '');
+    await step(at >= 0 && at < names.indexOf(name) ? 'ArrowRight' : 'ArrowLeft');
+  }
+  await step('Enter');
+  await expect(tab).toHaveClass(/current/);
+}
+
 /** A press done: at once on Skrin's own engine, spaced on the spatial library's. */
 export async function afterPress(page: Page): Promise<void> {
   if (!(await onSkrinEngine(page))) await pause(page, 150, 'input pacing: no screen answers yet, so presses are spaced');
