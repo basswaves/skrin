@@ -41,6 +41,7 @@ import { getEquipment, type AudioDevice, type Equipment } from './equipment';
 import { chooseTrack, mpvCommand, mpvGet, readTracks } from './engine';
 import { invoke } from '@tauri-apps/api/core';
 import { capabilitiesNow } from '../capabilities';
+import { spdifForSpeed } from './speed';
 
 /** Setting keys. */
 export const AUDIO_DIRECT_KEY = 'audio_direct';
@@ -229,7 +230,8 @@ export async function migrateAudioCorrections(
 async function setAll(plan: AudioPlan): Promise<void> {
   await mpvCommand('set', ['audio-device', plan.device]);
   await mpvCommand('set', ['audio-exclusive', plan.exclusive ? 'yes' : 'no']);
-  await mpvCommand('set', ['audio-spdif', plan.spdif.join(',')]);
+  // Not at 1×, the passthrough list waits until the speed is back (speed.ts).
+  await mpvCommand('set', ['audio-spdif', spdifForSpeed(plan.spdif.join(','))]);
   await mpvCommand('set', ['audio-channels', plan.channels]);
 }
 

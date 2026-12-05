@@ -61,6 +61,7 @@ async function rates(): Promise<Rates> {
       (await readProperty<number>('estimated-vf-fps', 'double')),
     displayFps: await readProperty<number>('display-fps', 'double'),
     hwdec: await readProperty<string>('hwdec-current', 'string'),
+    speed: await readProperty<number>('speed', 'double'),
   };
 }
 

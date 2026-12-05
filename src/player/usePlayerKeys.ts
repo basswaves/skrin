@@ -60,6 +60,8 @@ export function usePlayerKeys({
   mini,
   restore,
   sayKey,
+  stepSpeed,
+  normalSpeed,
 }: {
   /** Space, OK with nothing on offer, and the remote's play/pause. */
   togglePauseByKey: () => Promise<void>;
@@ -114,6 +116,9 @@ export function usePlayerKeys({
   restore: () => void;
   /** The key line (keyLine.ts): what a press changed, and the key. */
   sayKey: (what: string, key: string) => void;
+  /** `[` / `]`: a step slower or faster; `\`: back to 1× (speed.ts). */
+  stepSpeed: (dir: 1 | -1, report?: Report) => void;
+  normalSpeed: (report?: Report) => void;
 }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -295,6 +300,18 @@ export function usePlayerKeys({
         case '0':
           volumeKey(() => changeVolume(VOLUME_STEP, report), report);
           break;
+        // Playback speed: `[` and `]` as mpv has them. mpv's own key back to
+        // 1× is Backspace, which here is Back (a remote's Back button sends
+        // it), so `\`, beside `]` on most keyboards (round 15 A).
+        case '[':
+        case ']':
+          e.preventDefault();
+          stepSpeed(e.key === '[' ? -1 : 1, report);
+          break;
+        case '\\':
+          e.preventDefault();
+          normalSpeed(report);
+          break;
         // mpv's own key for its stats overlay, so the reflex transfers; and a
         // remote's Info key, where it has one (Android's WebView names it so).
         case 'i':
@@ -386,6 +403,8 @@ export function usePlayerKeys({
     mini,
     restore,
     sayKey,
+    stepSpeed,
+    normalSpeed,
   ]);
 
   /**

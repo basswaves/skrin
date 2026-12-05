@@ -62,6 +62,8 @@ const GROUPS: Group[] = [
       [['F'], 'Fullscreen (the TV layout is always fullscreen)', 'windowed'],
       [['M'], 'Sound off and on'],
       [['−', '+'], 'Volume down and up'],
+      [['[', ']'], 'Slower and faster, 0.5× to 2× (also at the end of Audio & subtitles)'],
+      [['\\'], 'Back to normal speed'],
       [['N'], 'Next episode'],
       [['P'], 'Previous episode'],
       [['I'], 'Playback details: the output check, resolution, codecs, dropped frames (also at the end of Audio & subtitles)'],

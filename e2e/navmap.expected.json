@@ -321,7 +321,7 @@
       "Volume 100%": { "U": "·", "D": "·", "L": "Audio & subtitles", "R": "·" }
     },
     "player-tracks": {
-      "close": { "U": "Add to a playlist ›", "D": "ENEnglish · 7.1 · Dolby TrueHD Atmos", "L": "·", "R": "·" },
+      "close": { "U": "Slower", "D": "ENEnglish · 7.1 · Dolby TrueHD Atmos", "L": "·", "R": "·" },
       "ENEnglish · 7.1 · Dolby TrueHD Atmos": { "U": "close", "D": "ENEnglish · Stereo · Dolby Digital · Commentary wi", "L": "·", "R": "·" },
       "ENEnglish · Stereo · Dolby Digital · Commentary wi": { "U": "ENEnglish · 7.1 · Dolby TrueHD Atmos", "D": "ENEnglish · Audio description · 5.1 · Dolby Digita", "L": "·", "R": "·" },
       "ENEnglish · Audio description · 5.1 · Dolby Digita": { "U": "ENEnglish · Stereo · Dolby Digital · Commentary wi", "D": "Sound 10 ms earlier", "L": "·", "R": "·" },
@@ -348,7 +348,10 @@
       "Size: Normal": { "U": "Subtitles 0.5 s earlier", "D": "Dark box behind: Off", "L": "·", "R": "·" },
       "Dark box behind: Off": { "U": "Size: Normal", "D": "Playback details ›", "L": "·", "R": "·" },
       "Playback details ›": { "U": "Dark box behind: Off", "D": "Add to a playlist ›", "L": "·", "R": "·" },
-      "Add to a playlist ›": { "U": "Playback details ›", "D": "close", "L": "·", "R": "·" }
+      "Add to a playlist ›": { "U": "Playback details ›", "D": "Slower", "L": "·", "R": "·" },
+      "Slower": { "U": "Add to a playlist ›", "D": "close", "L": "·", "R": "Faster" },
+      "Faster": { "U": "Add to a playlist ›", "D": "close", "L": "Slower", "R": "Normal speed" },
+      "Normal speed": { "U": "Add to a playlist ›", "D": "close", "L": "Faster", "R": "·" }
     },
     "first-run": {
       "✓A TV, from the sofa": { "U": "·", "D": "Add movies folder", "L": "·", "R": "A desk" },
@@ -874,7 +877,7 @@
       "Volume 100%": { "U": "·", "D": "·", "L": "Audio & subtitles", "R": "·" }
     },
     "player-tracks": {
-      "close": { "U": "Add to a playlist ›", "D": "ENEnglish · 7.1 · Dolby TrueHD Atmos", "L": "·", "R": "·" },
+      "close": { "U": "Slower", "D": "ENEnglish · 7.1 · Dolby TrueHD Atmos", "L": "·", "R": "·" },
       "ENEnglish · 7.1 · Dolby TrueHD Atmos": { "U": "close", "D": "ENEnglish · Stereo · Dolby Digital · Commentary wi", "L": "·", "R": "·" },
       "ENEnglish · Stereo · Dolby Digital · Commentary wi": { "U": "ENEnglish · 7.1 · Dolby TrueHD Atmos", "D": "ENEnglish · Audio description · 5.1 · Dolby Digita", "L": "·", "R": "·" },
       "ENEnglish · Audio description · 5.1 · Dolby Digita": { "U": "ENEnglish · Stereo · Dolby Digital · Commentary wi", "D": "Sound 10 ms earlier", "L": "·", "R": "·" },
@@ -901,7 +904,10 @@
       "Size: Normal": { "U": "Subtitles 0.5 s earlier", "D": "Dark box behind: Off", "L": "·", "R": "·" },
       "Dark box behind: Off": { "U": "Size: Normal", "D": "Playback details ›", "L": "·", "R": "·" },
       "Playback details ›": { "U": "Dark box behind: Off", "D": "Add to a playlist ›", "L": "·", "R": "·" },
-      "Add to a playlist ›": { "U": "Playback details ›", "D": "close", "L": "·", "R": "·" }
+      "Add to a playlist ›": { "U": "Playback details ›", "D": "Slower", "L": "·", "R": "·" },
+      "Slower": { "U": "Add to a playlist ›", "D": "close", "L": "·", "R": "Faster" },
+      "Faster": { "U": "Add to a playlist ›", "D": "close", "L": "Slower", "R": "Normal speed" },
+      "Normal speed": { "U": "Add to a playlist ›", "D": "close", "L": "Faster", "R": "·" }
     },
     "first-run": {
       "✓A TV, from the sofa": { "U": "·", "D": "Add movies folder", "L": "·", "R": "A desk" },

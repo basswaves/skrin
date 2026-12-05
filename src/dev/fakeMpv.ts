@@ -30,8 +30,12 @@ export interface FakeMpvState {
   position: number;
   paused: boolean;
   eof: boolean;
-  /** Seconds of playback per real second. */
+  /** Seconds of playback per real second: the tests' fast clock. */
   speed: number;
+  /** mpv's own `speed` property (the player's playback speed), on top of `speed`. */
+  playSpeed: number;
+  /** A bitstream format set aside while `audio-spdif` is empty, put back when it is not. */
+  spdifAside: string | null;
   /** Delay before `file-loaded`, in ms — a NAS is not instant. */
   loadDelayMs: number;
   /**
@@ -117,6 +121,8 @@ const state: FakeMpvState = {
   cacheBuffering: null,
   cacheAhead: 60,
   speed: 1,
+  playSpeed: 1,
+  spdifAside: null,
   loadDelayMs: 300,
   commands: [],
   volume: 100,
@@ -151,7 +157,7 @@ function startTicking(): void {
   ticker = window.setInterval(() => {
     if (state.paused || state.eof || state.path === null || state.duration === null) return;
     if (state.cacheBuffering !== null) return;
-    state.position = Math.min(state.duration, state.position + (TICK_MS / 1000) * state.speed);
+    state.position = Math.min(state.duration, state.position + (TICK_MS / 1000) * state.speed * state.playSpeed);
     change('time-pos', state.position);
     if (state.position >= state.duration) {
       // keep-open=yes: no end-file at the natural end, only eof-reached.
@@ -358,6 +364,23 @@ export function setProperty(name: string, value: unknown): null {
     change('pause', state.paused);
   }
   if (name === 'volume') state.volume = Number(value);
+  if (name === 'speed') state.playSpeed = Number(value);
+  // Passthrough off decodes the sound; on again, the bitstream returns (as a
+  // real mpv reopens the sound when `audio-spdif` changes mid-file).
+  // A test stands for a receiver with `audioOutFormat` and
+  // `extra['audio-spdif']`; the mock's own sound plan passes nothing, so only
+  // a change away from a bitstream that is playing counts.
+  if (name === 'audio-spdif') {
+    if (value === '' && state.audioOutFormat?.startsWith('spdif-')) {
+      state.spdifAside = state.audioOutFormat;
+      state.audioOutFormat = 'float';
+      state.extra['audio-spdif'] = '';
+    } else if (value !== '' && state.spdifAside) {
+      state.audioOutFormat = state.spdifAside;
+      state.spdifAside = null;
+      state.extra['audio-spdif'] = String(value);
+    }
+  }
   if (name === 'audio-delay') state.audioDelay = Number(value);
   if (name === 'chapter') {
     const chapter = state.chapters[Number(value)];
@@ -390,6 +413,8 @@ export function getProperty(name: string): unknown {
       return state.fullscreen;
     case 'eof-reached':
       return state.eof;
+    case 'speed':
+      return state.playSpeed;
     case 'paused-for-cache':
       return state.cacheBuffering !== null;
     case 'cache-buffering-state':

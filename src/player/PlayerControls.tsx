@@ -26,6 +26,7 @@ import {
 import SeekBar from './SeekBar';
 import SeekPreviewPicture from './SeekPreviewPicture';
 import VolumeControl from './VolumeControl';
+import { atNormal, speedLabel } from './speed';
 
 interface Props {
   /**
@@ -49,6 +50,8 @@ interface Props {
    */
   steps: Steps;
   showTracks: boolean;
+  /** Playback speed (speed.ts): said after the time while it is not 1×. */
+  speed: number;
   /**
    * The file's chapters. Two or more: the Chapters button shows, the bar marks
    * where each starts, and a seek names the chapter it lands in.
@@ -93,6 +96,7 @@ function PlayerControls({
   paused,
   steps,
   showTracks,
+  speed,
   chapters,
   showChapters,
   volume,
@@ -197,6 +201,12 @@ function PlayerControls({
           />
         </SeekBar>
         <span className="player-time">{formatTime(duration)}</span>
+        {/* Words, not a control: the panel and the keys change it. */}
+        {!atNormal(speed) && (
+          <span className="player-speed" title="Playback speed">
+            {speedLabel(speed)}
+          </span>
+        )}
       </div>
 
       {/* Three groups: help at the left, the transport in the middle where the

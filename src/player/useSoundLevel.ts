@@ -26,11 +26,17 @@ export function useSoundLevel({
   tracks,
   aid,
   say,
+  decodedForSpeed = false,
 }: {
   target: PlaybackTarget;
   tracks: Track[];
   aid: number | null;
   say: (text: string) => void;
+  /**
+   * Not at 1×, the sound is decoded (speed.ts): levelling and the boost apply
+   * to it then, and come off again when the bitstream returns at 1×.
+   */
+  decodedForSpeed?: boolean;
 }) {
   const titleKey = target.titleId !== null ? `title:${target.titleId}` : `file:${target.path}`;
   const [level, setLevel] = useState<SoundLevel | null>(null);
@@ -75,7 +81,9 @@ export function useSoundLevel({
       live = false;
       window.clearTimeout(check);
     };
-  }, [level, aid, codec, layout]);
+    // `decodedForSpeed` is read through mpv's `audio-spdif` (applyLevel): it
+    // is here so that a change of speed puts the level on again.
+  }, [level, aid, codec, layout, decodedForSpeed]);
 
   const changeLevel = useCallback(
     (next: SoundLevel) => {

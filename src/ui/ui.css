@@ -3324,6 +3324,15 @@ button.cast-member {
   line-height: 1.45;
 }
 
+/* Playback speed beside the time, while it is not 1× (speed.ts). */
+.player-speed {
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 0.3125rem;
+  border: 1px solid rgba(245, 245, 247, 0.5);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* What the last key in the player changed, and which key (keyLine.ts): one
    short line, quieter than a notice, gone after a moment. */
 .player-keyline {

@@ -81,6 +81,16 @@ describe('the ladder', () => {
 });
 
 describe('judgeWindow', () => {
+  it('never judges the card while playback is not at 1× (speed.ts)', () => {
+    // 1.5×: 15 s of film in 10 s, and drops that are the speed's, not the card's.
+    const fast = at(10, { pos: 115, dropped: 60 });
+    expect(judgeWindow(at(0), fast, 24, { speed: 1.5 }).kind).toBe('skip');
+    // 1.1× would slip past the position check: the speed itself is asked.
+    const near = at(10, { pos: 111, dropped: 60 });
+    expect(judgeWindow(at(0), near, 24, { speed: 1.1 }).kind).toBe('skip');
+    expect(judgeWindow(at(0), near, 24, { speed: 1 }).kind).toBe('behind');
+  });
+
   it('leaves a clean window alone', () => {
     const v = judgeWindow(at(0), at(10), 23.976);
     expect(v).toEqual({ kind: 'fine', percent: 0 });

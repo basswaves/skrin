@@ -216,6 +216,12 @@ export interface Rates {
   displayFps: number | null;
   /** `hwdec-current`: the hardware decoder in use, `no` (or empty) for software. */
   hwdec: string | null;
+  /**
+   * mpv's `speed` (speed.ts); missing or null is 1×. Not at 1× the film's
+   * frames come faster or slower than its rate, and a window then measures
+   * the speed, not the card: it is skipped.
+   */
+  speed?: number | null;
 }
 
 /** Why frames were missed that the graphics card did not lose. */
@@ -254,6 +260,7 @@ export const softwareDecode = (hwdec: string | null): boolean =>
  */
 export function judgeWindow(start: Sample, end: Sample, rates: Rates): Verdict {
   if (start.held || end.held || start.pos === null || end.pos === null) return { kind: 'skip' };
+  if (rates.speed != null && Math.abs(rates.speed - 1) > 1e-3) return { kind: 'skip' };
   const elapsed = (end.at - start.at) / 1000;
   const played = end.pos - start.pos;
   if (

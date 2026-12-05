@@ -56,7 +56,8 @@ import {
 import { clocksFor, measuredDrift, type ClockReading } from './clocks';
 import { describeDelay } from './audioDelay';
 import { appliedSubDelay, describeSubDelay } from './subDelay';
-import { appliedLevel, describeLevel } from './soundLevel';
+import { appliedLevel, describeLevel, passesThrough } from './soundLevel';
+import { spdifHeldForSpeed } from './speed';
 import { startRow } from './startTime';
 import { goesDirect, readAudioSettings, targetDevice } from './audioOutput';
 import { soundServerOutput, type ServerOutput } from './soundServer';
@@ -783,11 +784,16 @@ export function speakersRow(server: ServerOutput | null, handed: number | null):
   };
 }
 
-/** `system` names the ordinary path: "the Windows mixer", "the Linux sound server". */
+/**
+ * `system` names the ordinary path: "the Windows mixer", "the Linux sound
+ * server". `forSpeed`: the track would go to the receiver untouched, and is
+ * decoded only because playback is not at 1× (speed.ts).
+ */
 export function describeAudioPath(
   format: string | null,
   exclusive: boolean | null,
-  system = 'Windows'
+  system = 'Windows',
+  forSpeed = false
 ): StatRow {
   const mixer = system === 'Windows' ? 'the Windows mixer' : `the ${system} sound server`;
   if (format?.startsWith('spdif-')) {
@@ -798,6 +804,14 @@ export function describeAudioPath(
     };
   }
   if (!format) return { label: 'Path', value: DASH };
+  if (forSpeed) {
+    return {
+      label: 'Path',
+      value: 'decoded while not at 1×',
+      note: 'sound sent untouched cannot be played faster or slower, so it is decoded here until the speed is 1× again (Atmos and DTS:X play as plain surround meanwhile)',
+      warn: true,
+    };
+  }
   return exclusive
     ? {
         label: 'Path',
@@ -1928,7 +1942,12 @@ async function readAll(
           warn: downmixed,
         },
         ...(serverOut === undefined ? [] : [speakersRow(serverOut, outCount)]),
-        describeAudioPath(outFormat, exclusive, capabilitiesNow()?.system),
+        describeAudioPath(
+          outFormat,
+          exclusive,
+          capabilitiesNow()?.system,
+          passesThrough(audioCodec, spdifHeldForSpeed() ?? '')
+        ),
         { label: 'Output', value: text(ao) },
         {
           label: 'Delay',

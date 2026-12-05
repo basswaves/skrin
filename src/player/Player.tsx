@@ -53,6 +53,8 @@ import { useOsd, useOsdIdleLeave } from './useOsd';
 import { usePanels } from './usePanels';
 import { usePlayerKeys } from './usePlayerKeys';
 import { useKeyLine } from './keyLine';
+import { useSpeed } from './useSpeed';
+import { atNormal } from './speed';
 import { usePlaybackEngine } from './usePlaybackEngine';
 import { usePlaybackSession } from './usePlaybackSession';
 import { useProgressSave } from './useProgressSave';
@@ -162,7 +164,14 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     aid,
     duration,
   });
-  const sound = useSoundLevel({ target, tracks, aid, say: setNotice });
+  const { speed, changeSpeed, stepBy: stepSpeed } = useSpeed(String(session.seq));
+  const sound = useSoundLevel({
+    target,
+    tracks,
+    aid,
+    say: setNotice,
+    decodedForSpeed: !atNormal(speed),
+  });
 
   const onlinePanel = useOnlineSubtitles({
     target,
@@ -456,6 +465,10 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
 
   // ---- keyboard -----------------------------------------------------------
   const { keyLine, sayKey } = useKeyLine();
+  const normalSpeed = useCallback(
+    (report?: (what: string) => void) => changeSpeed(1, report),
+    [changeSpeed]
+  );
   usePlayerKeys({
     togglePauseByKey,
     paused,
@@ -493,6 +506,8 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     mini,
     restore: onRestore,
     sayKey,
+    stepSpeed,
+    normalSpeed,
   });
 
   // The controls step back out of the way on their own (useOsd.ts).
@@ -667,6 +682,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
           level={hasMpv() && sound.level ? { ...sound, level: sound.level } : null}
           sid2={sid2}
           onSecond={hasMpv() ? (track) => void chooseSecond(track) : null}
+          speed={hasMpv() ? { speed, onChange: changeSpeed } : null}
           playlistItem={
             target.fileId !== null || target.resumeByPath
               ? { path: target.path, file_id: target.fileId }
@@ -700,6 +716,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
         paused={paused}
         steps={steps}
         showTracks={showTracks}
+        speed={speed}
         volume={volume}
         volumeMax={volumeMax}
         muted={muted}

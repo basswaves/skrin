@@ -72,6 +72,14 @@ describe('describeHdr', () => {
 });
 
 describe('describeAudioPath', () => {
+  it('says sound is decoded only because of the speed, when that is why (speed.ts)', () => {
+    const row = describeAudioPath('float', true, 'Windows', true);
+    expect(row.value).toBe('decoded while not at 1×');
+    expect(row.note).toContain('until the speed is 1× again');
+    // At 1× the bitstream is back, and nothing about speed is said.
+    expect(describeAudioPath('spdif-truehd', true, 'Windows', false).value).toContain('untouched');
+  });
+
   it('calls a bitstream untouched', () => {
     expect(describeAudioPath('spdif-truehd', true).value).toBe(
       'untouched bitstream (truehd) → receiver'

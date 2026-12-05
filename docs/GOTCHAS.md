@@ -2584,6 +2584,17 @@ using_spdif_passthrough(mpctx)) return;`). Nothing breaks and nothing is
 logged — the frame-timing switch simply has no effect for that file. So the two
 are not "incompatible", but the switch is inert.
 
+### A bitstream played faster or slower loses whole frames, silently
+
+At `speed` ≠ 1 with `audio-spdif` passthrough, mpv keeps sending the
+bitstream (`audio-out-params/format` stays `spdif-ac3`) and puts its `drop`
+filter in the chain (`[autoaspeed] adding drop`, then a `drop` line per
+frame in the verbose log): whole bitstream frames are thrown away to keep up.
+The receiver gets sound with holes in it; nothing errors (measured round 15 A,
+generated AC-3 clip, `ao=null` and `ao=pcm`). **Do:** empty `audio-spdif`
+while not at 1× and put the list back at 1× (`speed.ts`); mpv reopens only the
+sound for it, mid-file (`spdif-ac3` → `float` → `spdif-ac3`).
+
 ### From Windows 11 24H2, "advanced colour" does not mean HDR
 
 `DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO` reports `advancedColorSupported` for an

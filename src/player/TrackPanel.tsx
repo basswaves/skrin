@@ -17,6 +17,7 @@ import { LEVELLINGS, type NotApplied, type SoundLevel } from './soundLevel';
 import { SUB_BIG_STEP_MS, SUB_STEP_MS, subDelayLabel } from './subDelay';
 import type { AutoTiming } from './useSubDelay';
 import { nextSize, sizeLabel, type SubStyle } from './subtitleStyle';
+import { atNormal, speedLabel, spdifHeldForSpeed, stepSpeed } from './speed';
 
 /**
  * "Find subtitles online" — present only when this copy of Skrin has an
@@ -157,6 +158,7 @@ export default function TrackPanel({
   timing,
   sid2,
   onSecond,
+  speed,
 }: {
   audioTracks: Track[];
   subTracks: Track[];
@@ -215,6 +217,11 @@ export default function TrackPanel({
    */
   sid2?: number | null;
   onSecond?: ((track: Track | null) => void) | null;
+  /**
+   * Playback speed (speed.ts), at the panel's foot until the panel has tabs
+   * (round 15 B puts it on More). None where Media3 plays (Android).
+   */
+  speed?: { speed: number; onChange: (next: number) => void } | null;
 }) {
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
@@ -469,6 +476,7 @@ export default function TrackPanel({
           />
         )}
         {added && <p className="track-note">{added}</p>}
+        {speed && <SpeedRows {...speed} />}
       </aside>
     </FocusProvider>
   );
@@ -529,6 +537,50 @@ function AutoTimingRows({ auto, subVisible }: { auto: AutoTiming; subVisible: bo
           Undo
         </FocusButton>
       )}
+    </>
+  );
+}
+
+/**
+ * Playback speed: slower, faster, 1× (speed.ts). The keys are `[`, `]` and
+ * `\`; the bar shows the speed while it is not 1×.
+ */
+function SpeedRows({ speed, onChange }: { speed: number; onChange: (next: number) => void }) {
+  const decoding = !atNormal(speed) && !!spdifHeldForSpeed();
+  return (
+    <>
+      <div className="track-panel-head">
+        <span>Speed</span>
+      </div>
+      <FocusGroup kind="row" className="track-delay track-speed">
+        <span className="track-delay-label">Speed: {speedLabel(speed)}</span>
+        <FocusButton
+          className="track-option"
+          label="Slower"
+          onSelect={() => onChange(stepSpeed(speed, -1))}
+        >
+          Slower
+        </FocusButton>
+        <FocusButton
+          className="track-option"
+          label="Faster"
+          onSelect={() => onChange(stepSpeed(speed, 1))}
+        >
+          Faster
+        </FocusButton>
+        <FocusButton
+          className={`track-option ${atNormal(speed) ? 'active' : ''}`}
+          label="Normal speed"
+          onSelect={() => onChange(1)}
+        >
+          1×
+        </FocusButton>
+      </FocusGroup>
+      <p className="track-note">
+        {decoding
+          ? 'Not at 1×, the sound is decoded here rather than sent to the receiver untouched (Atmos plays as plain surround). At 1× it goes untouched again.'
+          : 'Voices keep their own pitch. For this film only.'}
+      </p>
     </>
   );
 }

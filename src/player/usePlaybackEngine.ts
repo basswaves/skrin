@@ -70,6 +70,7 @@ import {
   type Session,
 } from './session';
 import { noteStart } from './startTime';
+import { resetSpeed } from './speed';
 
 /**
  * The longest the black cover may stay up waiting for a first frame. A file
@@ -223,6 +224,9 @@ export function usePlaybackEngine({
         // Likewise the sound: through Windows, or straight to the receiver
         // with whatever it takes passed through untouched. See audioOutput.ts.
         // Where the system routes the sound itself (Android), it is not ours.
+        // Every file opens at 1×, with its passthrough (speed.ts): the speed
+        // is not remembered, and mpv would otherwise keep it.
+        await resetSpeed();
         if (!capabilitiesNow()?.system_output) {
           await applyAudioPlan().catch((e) => console.warn('audio: plan not applied', e));
           // And the delay kept for that device (audioDelay.ts).
