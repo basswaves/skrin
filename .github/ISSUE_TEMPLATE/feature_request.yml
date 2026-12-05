@@ -22,6 +22,9 @@ body:
         A request that runs into one of these is still worth filing if you think
         the reasoning is wrong — just say which one and why.
 
+        **Already asked for?** A 👍 on that request's first post counts:
+        requests are sorted by it when planning.
+
   - type: textarea
     id: problem
     attributes:
