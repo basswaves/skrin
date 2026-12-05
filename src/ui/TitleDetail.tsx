@@ -25,6 +25,11 @@ import { navFocus, useLanding } from './focusStore';
 import MediaBadges, { BadgeRows } from './MediaBadges';
 import HeavyFileNotice from './HeavyFileNotice';
 import VersionDialog from './VersionDialog';
+import TrackChoiceDialog from './TrackChoiceDialog';
+import { pickedPrefs, pickWords, trackPick, type TrackPick } from './trackPick';
+import { fileFacts } from './badges';
+import { getTitlePrefs, setTitlePrefs, type TitlePrefs } from '../player/api';
+import { readLanguageDefaults } from '../player/trackChoice';
 import FilesAndTitle from '../library/FilesAndTitle';
 import { useChosenVersion, useTitleVersions } from './useVersions';
 import { chooseVersion, pickVersion, readVersions, type Version } from '../library/versions';
@@ -106,6 +111,7 @@ const DETAIL_FOCUS_KEY = 'detail-root';
 const DETAIL_PLAY_KEY = 'detail-play';
 const DETAIL_LIST_KEY = 'detail-my-list';
 const DETAIL_VERSION_KEY = 'detail-version';
+const DETAIL_TRACKS_KEY = 'detail-tracks';
 const DETAIL_FIRST_EPISODE_KEY = 'detail-first-episode';
 
 /**
@@ -327,6 +333,45 @@ export default function TitleDetailView({
       what: '',
     };
   }, [title.kind, name, nextUp, detail, chosen]);
+  // Audio & subtitles before Play (trackPick.ts): from what the probe read
+  // in the file Play starts — for a show, the episode it starts — kept where
+  // the player keeps a choice made while watching. Nothing read: no button.
+  const [tracksOf, setTracksOf] = useState<{ fileId: number; pick: TrackPick | null; prefs: TitlePrefs } | null>(
+    null
+  );
+  const [tracksOpen, setTracksOpen] = useState(false);
+  const [tracksRead, setTracksRead] = useState(0);
+  const playFileId = primary?.fileId ?? null;
+  // Another file (a version, the next episode): nothing shown until it is read.
+  const tracks = useMemo(
+    () =>
+      tracksOf && tracksOf.fileId === playFileId && tracksOf.pick
+        ? { pick: tracksOf.pick, prefs: tracksOf.prefs }
+        : null,
+    [tracksOf, playFileId]
+  );
+  useEffect(() => {
+    if (playFileId === null) return;
+    let live = true;
+    void Promise.all([fileFacts(playFileId), getTitlePrefs(title.id), readLanguageDefaults()])
+      .then(([facts, prefs, defaults]) => {
+        const pick = trackPick(facts?.details ?? null, prefs, defaults);
+        if (live) setTracksOf({ fileId: playFileId, pick, prefs });
+      })
+      .catch((e) => console.warn('track choice not read', e));
+    return () => {
+      live = false;
+    };
+  }, [playFileId, title.id, tracksRead]);
+  const pickedTrack = useCallback(
+    (choice: { audio: string } | { sub: string }) => {
+      if (!tracks) return;
+      void setTitlePrefs(title.id, pickedPrefs(tracks.pick, tracks.prefs, choice))
+        .then(() => setTracksRead((n) => n + 1))
+        .catch((e) => console.warn('track choice not kept', e));
+    },
+    [tracks, title.id]
+  );
   /** The file a film's Media info describes: the version Play would start. */
   const filmFileId = primary?.fileId ?? detail?.movie_file_id ?? null;
 
@@ -824,6 +869,16 @@ export default function TitleDetailView({
                     Version · {chosen.key}
                   </FocusButton>
                 )}
+                {primary && tracks && (
+                  <FocusButton
+                    focusKey={DETAIL_TRACKS_KEY}
+                    className="btn-secondary detail-tracks"
+                    label={`${pickWords(tracks.pick)}. Choose audio and subtitles`}
+                    onSelect={() => setTracksOpen(true)}
+                  >
+                    {pickWords(tracks.pick)}
+                  </FocusButton>
+                )}
 
                 {/* Beside Play: keeping it for later is decided on the same
                     look as playing it now. L does the same from anywhere on
@@ -996,6 +1051,15 @@ export default function TitleDetailView({
                   // The ring goes back to the Version button by itself: a
                   // dialog gives it back to what opened it (focusStore.ts).
                   onClose={() => setVersionsOpen(false)}
+                />
+              )}
+              {tracksOpen && tracks && (
+                <TrackChoiceDialog
+                  what={primary?.what ? `${name}${primary.what}` : name}
+                  show={title.kind === 'series'}
+                  pick={tracks.pick}
+                  onChoose={pickedTrack}
+                  onClose={() => setTracksOpen(false)}
                 />
               )}
               {playlistFor && (
