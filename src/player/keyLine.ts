@@ -52,13 +52,16 @@ export function keyLabel(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | '
   return e.ctrlKey && !e.altKey ? `Ctrl ${name}` : name;
 }
 
-/** The line: what happened, then the key. */
-export const keyLineText = (what: string, key: string) => `${what} · ${key}`;
+/**
+ * The line: what happened, then the key. No key for a choice made in a panel
+ * that the line is the only place to say (the sound device, useSoundDevice.ts).
+ */
+export const keyLineText = (what: string, key?: string) => (key ? `${what} · ${key}` : what);
 
 /** The player's one key line: `say` puts it up (replacing the last), it goes by itself. */
 export function useKeyLine() {
   const [line, setLine] = useState<{ text: string; at: number } | null>(null);
-  const say = useCallback((what: string, key: string) => {
+  const say = useCallback((what: string, key?: string) => {
     setLine({ text: keyLineText(what, key), at: performance.now() });
   }, []);
   useEffect(() => {

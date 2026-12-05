@@ -6118,6 +6118,34 @@ kbd {
   text-overflow: clip;
 }
 
+/* Sound devices: the label above, as levelling's; names are long
+   ("Speakers (Realtek(R) Audio)"), so each takes the width its name needs
+   and the row wraps. A class of its own: the delay and levelling rows are
+   found by theirs. */
+.track-device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3125rem;
+  margin-bottom: 0.3125rem;
+}
+
+.track-device-label {
+  flex: 1 0 100%;
+  font-size: max(var(--fs-floor), 0.75rem);
+}
+
+.track-device .track-option {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: 100%;
+  margin-bottom: 0;
+  padding-right: 0.25rem;
+  padding-left: 0.25rem;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+
 /* An amount between its two step buttons (Settings → Sound delay). */
 .choice-value {
   min-width: 4.5rem;

@@ -83,6 +83,14 @@ export interface FakeMpvState {
    */
   currentAo: string | null;
   /**
+   * mpv's `audio-device-list`: the mock equipment's two devices, as mpv
+   * names them on Windows and on Linux (each system's player matches only
+   * its own), after mpv's `auto`. Answered with or without a file open.
+   */
+  audioDevices: { name: string; description: string }[];
+  /** mpv's `audio-device`, as last set. */
+  audioDevice: string;
+  /**
    * mpv's own window is full screen (Linux, `own_window`: it starts so,
    * `fs=yes`). Unused where the page sits over the video.
    */
@@ -133,6 +141,14 @@ const state: FakeMpvState = {
   failNextLoad: null,
   oldLoadfile: false,
   currentAo: 'wasapi',
+  audioDevices: [
+    { name: 'auto', description: 'Autoselect device' },
+    { name: 'wasapi/mock-avr', description: 'Mock AV receiver (HDMI)' },
+    { name: 'wasapi/mock-onboard', description: 'Mock onboard speakers' },
+    { name: 'alsa/hdmi:CARD=Mock,DEV=0', description: 'Mock, HDMI 0' },
+    { name: 'alsa/hdmi:CARD=Mock,DEV=1', description: 'Mock, HDMI 1' },
+  ],
+  audioDevice: 'auto',
   fullscreen: true,
   extra: {},
   boostDb: null,
@@ -382,6 +398,7 @@ export function setProperty(name: string, value: unknown): null {
     }
   }
   if (name === 'audio-delay') state.audioDelay = Number(value);
+  if (name === 'audio-device') state.audioDevice = String(value);
   if (name === 'chapter') {
     const chapter = state.chapters[Number(value)];
     if (chapter) seek(chapter.time);
@@ -448,6 +465,10 @@ export function getProperty(name: string): unknown {
     }
     case 'audio-delay':
       return state.audioDelay;
+    case 'audio-device':
+      return state.audioDevice;
+    case 'audio-device-list/count':
+      return state.audioDevices.length;
     case 'idle-active':
       return state.path === null;
     case 'chapters':
@@ -465,6 +486,11 @@ export function getProperty(name: string): unknown {
         // A chapter with no title answers as real mpv's does: "(unnamed)",
         // not nothing (docs/GOTCHAS.md).
         if (c) return chapter[2] === 'time' ? c.time : (c.title ?? '(unnamed)');
+      }
+      const device = /^audio-device-list\/(\d+)\/(name|description)$/.exec(name);
+      if (device) {
+        const d = state.audioDevices[Number(device[1])];
+        if (d) return device[2] === 'name' ? d.name : d.description;
       }
       const field = trackField(name);
       if (field !== undefined) return field;

@@ -16,6 +16,7 @@ import { describeTracks, isPictureSubtitle, secondChoices, trackLanguage } from 
 import { languageBadge, languageName } from './language';
 import { describeOffer, type Offer } from './onlineSubtitles';
 import { DELAY_STEP_MS, delayLabel } from './audioDelay';
+import type { SoundDeviceRow } from './useSoundDevice';
 import { LEVELLINGS, type NotApplied, type SoundLevel } from './soundLevel';
 import { SUB_BIG_STEP_MS, SUB_STEP_MS, subDelayLabel } from './subDelay';
 import type { AutoTiming } from './useSubDelay';
@@ -80,6 +81,40 @@ const SECOND_KEY = 'player-track-panel:second';
  * until now a remote could not reach it at all.
  */
 const levelKey = (id: string) => `player-track-panel:level:${id}`;
+const deviceKey = (id: string | null) => `player-track-panel:device:${id ?? 'default'}`;
+
+/**
+ * The sound device (round 16 O, soundDevices.ts): the system's default and
+ * each device mpv lists, the one playing marked. Choosing one switches at once
+ * and is kept as Settings' device.
+ */
+function DeviceRow({ choices, current, choose }: SoundDeviceRow) {
+  return (
+    <>
+      <FocusGroup
+        kind="row"
+        className="track-device"
+        current={deviceKey(current?.id ?? null)}
+      >
+        <span className="track-device-label">Sound device</span>
+        {choices.map((c) => (
+          <FocusButton
+            key={c.mpv}
+            focusKey={deviceKey(c.id)}
+            className={`track-option ${current?.mpv === c.mpv ? 'active' : ''}`}
+            label={`Sound to ${c.label}`}
+            onSelect={() => choose(c)}
+          >
+            {c.label}
+          </FocusButton>
+        ))}
+      </FocusGroup>
+      <p className="track-note">
+        Each device keeps its own settings: passthrough, sound delay. Also the device in Settings.
+      </p>
+    </>
+  );
+}
 
 /**
  * Levelling in four steps and the dialogue lift, for this title. Not offered
@@ -157,6 +192,7 @@ export default function TrackPanel({
   onSubStyle,
   subSizes = true,
   delay,
+  device,
   level,
   timing,
   sid2,
@@ -194,6 +230,8 @@ export default function TrackPanel({
    * and a step of it. None where Media3 plays the sound (Android).
    */
   delay?: { ms: number; onChange: (delta: number, reset?: boolean) => void } | null;
+  /** The sound device (useSoundDevice.ts). None on Android, or with one to choose. */
+  device?: SoundDeviceRow | null;
   /**
    * Levelling and the dialogue lift kept for this title (soundLevel.ts);
    * `notApplied` when the track goes to the receiver untouched.
@@ -292,6 +330,7 @@ export default function TrackPanel({
             <TrackText track={track} line={audioLines.get(track.id)} />
           </FocusButton>
         ))}
+        {device && <DeviceRow {...device} />}
         {delay && (
           <>
             <FocusGroup kind="row" className="track-delay">

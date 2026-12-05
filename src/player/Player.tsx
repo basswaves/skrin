@@ -68,6 +68,7 @@ import { useSkipMarkers } from './useSkipMarkers';
 import { useSubtitleLift } from './subtitleLift';
 import { useTracks } from './useTracks';
 import { useAudioDelay } from './useAudioDelay';
+import { useSoundDevice } from './useSoundDevice';
 import { useSubDelay } from './useSubDelay';
 import { useSoundLevel } from './useSoundLevel';
 import { useUpNext } from './useUpNext';
@@ -320,7 +321,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     countedCreditsStart,
     say: setNotice,
   });
-  usePlaybackEngine({
+  const { reopenSound } = usePlaybackEngine({
     target,
     session,
     dispatch,
@@ -503,6 +504,10 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
 
   // ---- keyboard -----------------------------------------------------------
   const { keyLine, sayKey } = useKeyLine();
+  // The sound device, from the panel's Audio tab (useSoundDevice.ts): said on
+  // the key line, though no key pressed it — it is what the line is for.
+  const sayDevice = useCallback((what: string) => sayKey(what), [sayKey]);
+  const soundDevice = useSoundDevice({ open: showTracks, reopen: reopenSound, say: sayDevice });
   const normalSpeed = useCallback(
     (report?: (what: string) => void) => changeSpeed(1, report),
     [changeSpeed]
@@ -727,6 +732,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
           subSizes={hasMpv()}
           onSubStyle={(style) => void changeSubStyle(style)}
           delay={hasMpv() ? { ms: delayMs, onChange: changeDelay } : null}
+          device={soundDevice}
           timing={hasMpv() ? { ms: subDelayMs, onChange: changeTiming, auto: autoTiming } : null}
           level={hasMpv() && sound.level ? { ...sound, level: sound.level } : null}
           sid2={sid2}

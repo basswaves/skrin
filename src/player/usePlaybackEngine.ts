@@ -8,7 +8,7 @@
 import { applyAudioDelay } from './audioDelay';
 import { applySubDelay } from './subDelay';
 import { applyStereo } from './stereoView';
-import { useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject } from 'react';
 import { capabilitiesNow } from '../capabilities';
 import { keepTvFullscreen } from '../ui/tv';
 import { getSetting } from '../metadata/api';
@@ -95,6 +95,18 @@ const SOUND_WATCH_MS = 2000;
  * second or two.
  */
 const SOUND_CONFIRM_MS = 3000;
+
+/** usePlaybackEngine's `reopenSound`, out of the hook so the refs are read when it runs. */
+async function reopenWith(
+  lastAid: RefObject<number | null>,
+  audioFallback: RefObject<number>,
+  checkAudio: RefObject<(() => void) | null>
+): Promise<void> {
+  const track = lastAid.current;
+  if (track !== null) await chooseTrack('audio', track).catch(() => undefined);
+  audioFallback.current = 0;
+  checkAudio.current?.();
+}
 
 export function usePlaybackEngine({
   target,
@@ -511,6 +523,16 @@ export function usePlaybackEngine({
    * through the sound check's fallbacks if it is not.
    */
   const soundGone = useRef(false);
+  /**
+   * Reopen the sound with the plan just applied: the track chosen again, and
+   * the fallbacks from the start, since this is a new output. After the sound
+   * went away, and after a sound device is chosen in the player
+   * (useSoundDevice.ts).
+   */
+  const reopenSound = useCallback(
+    () => reopenWith(lastAid, audioFallback, checkAudio),
+    [lastAid]
+  );
   // A new file opens its own sound: nothing to reopen for it.
   useEffect(() => {
     soundGone.current = false;
@@ -528,12 +550,8 @@ export function usePlaybackEngine({
       setNotice(null);
       void (async () => {
         await applyAudioPlan(true).catch((e) => console.warn('audio: plan not applied', e));
-        const track = lastAid.current;
-        if (track !== null) await chooseTrack('audio', track).catch(() => undefined);
+        await reopenSound();
         console.log('audio: sound reopened after it went away');
-        // The fallbacks from the start again: this is a new output.
-        audioFallback.current = 0;
-        checkAudio.current?.();
       })();
     }
 
@@ -571,7 +589,7 @@ export function usePlaybackEngine({
       live = false;
       window.clearTimeout(timer);
     };
-  }, [playing, session.seq, lastAid, setNotice, revealOsd]);
+  }, [playing, session.seq, reopenSound, setNotice, revealOsd]);
 
   /**
    * The file ended — once per session, whichever of the three signals said so
@@ -675,4 +693,6 @@ export function usePlaybackEngine({
       stopOverlay();
     };
   }, []);
+
+  return { reopenSound };
 }
