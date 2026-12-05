@@ -1884,6 +1884,20 @@ button.cast-member {
   outline-offset: 2px;
 }
 
+/* Subtitles for the whole season (useSeasonSubtitles.ts): beside "Mark season
+   watched", or at the row's end on its own. */
+.season-watched + .season-subs {
+  margin-left: 0.5rem;
+}
+
+.season-subs-note {
+  margin: 0.5rem 0 0;
+  max-width: 48rem;
+  color: rgba(245, 245, 247, 0.75);
+  font-size: max(var(--fs-floor), 0.8125rem);
+  line-height: 1.45;
+}
+
 /* The movie equivalent, which is an ordinary action button rather than a pill:
    it sits beside Play and Trailer, so it has to match them. */
 .btn-secondary.watched-on,

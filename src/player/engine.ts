@@ -857,7 +857,9 @@ export async function addSubtitlesBeside(path: string): Promise<void> {
     return [];
   });
   for (const f of found.filter((f) => !f.exact_name)) {
-    const name = f.path.split(/[\\/]/).pop() ?? f.path;
+    // One fetched before (opensubtitles.rs) is named as "Find subtitles
+    // online" names it, not by its numbered file in app data.
+    const name = f.fetched ? 'OpenSubtitles' : (f.path.split(/[\\/]/).pop() ?? f.path);
     await command('sub-add', [f.path, 'auto', name, f.language ?? '']).catch((e) =>
       console.warn(`could not add ${name}`, e)
     );

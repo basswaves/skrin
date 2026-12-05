@@ -34,22 +34,44 @@ pub struct SubtitleFile {
     /// Its name holds the film's exactly, letter for letter and mark for
     /// mark: mpv's own search finds it, and is not handed it a second time.
     pub exact_name: bool,
+    /// Fetched from OpenSubtitles for this file before (opensubtitles.rs),
+    /// kept in app data: loaded with the rest, so a rewatch — or a season
+    /// fetched in one press — plays it without asking again.
+    pub fetched: bool,
 }
 
 /// The subtitle files beside `path`, in name order. None when its folder
 /// cannot be read: the film plays without them.
 #[tauri::command]
-pub async fn subtitle_files(path: String) -> Result<Vec<SubtitleFile>, String> {
-    crate::jobs::off_main(move || {
+pub async fn subtitle_files(app: tauri::AppHandle, path: String) -> Result<Vec<SubtitleFile>, String> {
+    let fetched: Vec<SubtitleFile> = {
+        use tauri::Manager;
+        let db = app.state::<crate::library::Db>();
+        let conn = db.0.lock().map_err(crate::util::to_string_err)?;
+        crate::opensubtitles::fetched_for_path(&conn, &path)
+            .into_iter()
+            .map(|(language, path)| SubtitleFile {
+                path,
+                language: Some(language),
+                forced: false,
+                hearing_impaired: false,
+                exact_name: false,
+                fetched: true,
+            })
+            .collect()
+    };
+    let mut found = crate::jobs::off_main(move || {
         let film = Path::new(&path);
         let Some(dir) = film.parent() else { return Ok(Vec::new()) };
         let entries = crate::files::read_dir(dir).unwrap_or_default();
         Ok(beside(film, entries))
     })
-    .await
+    .await?;
+    found.extend(fetched);
+    Ok(found)
 }
 
-fn beside(film: &Path, entries: Vec<(PathBuf, bool)>) -> Vec<SubtitleFile> {
+pub(crate) fn beside(film: &Path, entries: Vec<(PathBuf, bool)>) -> Vec<SubtitleFile> {
     let Some(stem) = film.file_stem().and_then(|s| s.to_str()) else { return Vec::new() };
     let stem = stem.to_lowercase();
     let (key, _) = letters_and_digits(&stem);
@@ -92,7 +114,7 @@ fn letters_and_digits(name: &str) -> (String, Vec<usize>) {
 /// What the words after the film's name say: `.no.forced` → Norwegian,
 /// forced.
 fn described(path: String, rest: &str, exact_name: bool) -> SubtitleFile {
-    let mut file = SubtitleFile { path, language: None, forced: false, hearing_impaired: false, exact_name };
+    let mut file = SubtitleFile { path, language: None, forced: false, hearing_impaired: false, exact_name, fetched: false };
     for word in rest.split(['.', '_', ' ', '[', ']', '(', ')']).filter(|w| !w.is_empty()) {
         match word {
             "forced" | "foreign" => file.forced = true,

@@ -36,6 +36,7 @@ import { chooseVersion, pickVersion, readVersions, type Version } from '../libra
 import { PlaylistDialog } from './PlaylistPicker';
 import type { NewItem } from '../library/playlists';
 import { useSeasonBadges } from './seasonBadges';
+import { useSeasonSubtitles } from './useSeasonSubtitles';
 import {
   episodeLabel,
   firstUnwatchedEpisode,
@@ -139,9 +140,15 @@ const DETAIL_SIMILAR_KEY = 'detail-similar';
 const DETAIL_EXTRAS_KEY = 'detail-extras';
 const DETAIL_FILE_KEY = 'detail-file';
 const seasonKey = (s: number) => `detail-season:${s}`;
+/** "Find … subtitles for season N", and its "Fetch N" once counted. */
+const SEASON_SUBS_KEY = 'detail-season-subs';
+const SEASON_SUBS_GO_KEY = 'detail-season-subs-go';
 
 /** One season: Down from Play passes over its row (see above). */
 const PASS_DOWN: 'down'[] = ['down'];
+
+/** No episodes: a film's page has no season to fetch subtitles for. */
+const NO_EPISODES: Episode[] = [];
 
 /** Stable while the detail loads, so the badges do not rebuild for nothing. */
 const NO_STUDIOS: Studio[] = [];
@@ -554,6 +561,22 @@ export default function TitleDetailView({
       setError(userError(e));
     }
   }, [ownedInSeason, seasonWatched, title.id]);
+
+  // Subtitles for the whole season in one press (useSeasonSubtitles.ts). The
+  // ring goes to "Fetch N" once counted, and back to the button after.
+  const seasonSubs = useSeasonSubtitles(
+    title.kind === 'series' ? visibleEpisodes : NO_EPISODES,
+    season,
+    seasonWords
+  );
+  const subsPhase = seasonSubs?.phase.kind ?? 'idle';
+  const lastSubsPhase = useRef(subsPhase);
+  useEffect(() => {
+    if (subsPhase === lastSubsPhase.current) return;
+    lastSubsPhase.current = subsPhase;
+    if (subsPhase === 'confirm') navFocus(SEASON_SUBS_GO_KEY);
+    else navFocus(SEASON_SUBS_KEY);
+  }, [subsPhase]);
 
   // A film's badges describe its file; a series' describe the season on
   // screen, which opens on the one Play continues in (see seasonBadges.ts).
@@ -1131,7 +1154,7 @@ export default function TitleDetailView({
                 kind="row"
                 focusKey={DETAIL_SEASONS_KEY}
                 current={seasons.length > 1 && season !== null ? seasonKey(season) : undefined}
-                focusable={seasons.length > 1 || ownedInSeason.length > 1}
+                focusable={seasons.length > 1 || ownedInSeason.length > 1 || !!seasonSubs}
                 passOver={oneSeason ? PASS_DOWN : undefined}
                 className="season-bar"
               >
@@ -1160,7 +1183,35 @@ export default function TitleDetailView({
                   {seasonWatched ? 'Mark season as not watched' : '✓ Mark season watched'}
                 </FocusButton>
               )}
+              {seasonSubs &&
+                (seasonSubs.phase.kind === 'confirm' ? (
+                  <>
+                    <FocusButton
+                      focusKey={SEASON_SUBS_GO_KEY}
+                      className="season-watched season-subs"
+                      onSelect={seasonSubs.onFetch}
+                    >
+                      {`Fetch ${seasonSubs.phase.fits}`}
+                    </FocusButton>
+                    <FocusButton className="season-watched season-subs" onSelect={seasonSubs.onCancel}>
+                      Not now
+                    </FocusButton>
+                  </>
+                ) : (
+                  <FocusButton
+                    focusKey={SEASON_SUBS_KEY}
+                    className="season-watched season-subs"
+                    onSelect={seasonSubs.onPress}
+                  >
+                    {seasonSubs.label}
+                  </FocusButton>
+                ))}
               </FocusGroup>
+              {seasonSubs?.message && (
+                <p className="season-subs-note" role="status">
+                  {seasonSubs.message}
+                </p>
+              )}
 
               <FocusGroup
                 kind="list"

@@ -1808,7 +1808,12 @@ const accounts = {
 };
 
 /** The stand-in OpenSubtitles account: none, and the free allowance. */
-const openSubs: { user: string | null; remaining: number } = { user: null, remaining: 5 };
+const openSubs: { user: string | null; remaining: number; reset: string | null; fetched: Set<string> } = {
+  user: null,
+  remaining: Number(flag('kinemaMockOsLeft') ?? 5),
+  reset: null,
+  fetched: new Set(),
+};
 
 /** A small checkerboard in place of a QR code; the layout is what is tested. */
 const MOCK_QR =
@@ -2766,7 +2771,7 @@ const handlers: Record<string, Handler> = {
     available: !NO_ACCOUNT_APPS,
     user: openSubs.user,
     remaining: openSubs.remaining,
-    reset: null,
+    reset: openSubs.reset,
     auto_forced: settings.get('opensubtitles_forced') === 'on',
   }),
   opensubtitles_sign_in: (a) => {
@@ -2802,6 +2807,45 @@ const handlers: Record<string, Handler> = {
     return `C:\\fixture\\subs\\${String(a.offerFileId)}.srt`;
   },
   forced_subtitle: () => null,
+  // A season's subtitles in one press (opensubtitles.rs `subtitles_here`,
+  // `season_subtitle`): the second episode of a season has English and
+  // Norwegian inside, the third a file of each beside it, the fifth has no good
+  // match, and nothing else has any. `kinemaMockOsLeft` sets today's downloads;
+  // the limit resets at 01:00 the next day.
+  subtitles_here: (a) =>
+    (a.fileIds as number[]).map((id) => {
+      const ep = files.find((f) => f.id === id)?.episode ?? 0;
+      return {
+        file_id: id,
+        built_in: ep === 2 ? ['eng', 'nor'] : [],
+        beside: ep === 3 ? ['en', 'no'] : [],
+        fetched: [...openSubs.fetched].filter((k) => k.startsWith(`${id}:`)).map((k) => k.split(':')[1]),
+        searchable: true,
+      };
+    }),
+  season_subtitle: async (a) => {
+    await new Promise((done) => setTimeout(done, 150));
+    const id = num(a, 'fileId');
+    const lang = String(a.language);
+    const path = `C:\\fixture\\subs\\${id}.srt`;
+    if (openSubs.fetched.has(`${id}:${lang}`)) return { outcome: 'had', path };
+    if (files.find((f) => f.id === id)?.episode === 5) return { outcome: 'no_match' };
+    if (openSubs.reset && Date.now() >= Date.parse(openSubs.reset)) {
+      openSubs.remaining = openSubs.user ? 20 : 5;
+      openSubs.reset = null;
+    }
+    if (openSubs.remaining <= 0) return { outcome: 'used_up' };
+    openSubs.remaining -= 1;
+    if (openSubs.remaining === 0) {
+      const at = new Date(Date.now() + 86_400_000);
+      at.setHours(1, 0, 0, 0);
+      openSubs.reset = at.toISOString();
+    }
+    openSubs.fetched.add(`${id}:${lang}`);
+    const w = window as unknown as { __seasonFetches?: number[] };
+    (w.__seasonFetches ??= []).push(id);
+    return { outcome: 'fetched', path, release: 'Example.Release' };
+  },
   // Automatic subtitle timing (sub_timing.rs): `kinemaMockSubTiming` picks
   // the answer — 'unsure', 'drift' (25 fps on 23.976) or 'in_time'; by
   // default 2.34 s late. Each check is kept in `__subTimingChecks`.

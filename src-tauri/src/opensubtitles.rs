@@ -54,6 +54,9 @@ const TOKEN_LIFETIME_SECS: i64 = 20 * 60 * 60;
 /// asking again — someone may have uploaded some since.
 const NONE_FOUND_SECS: i64 = 30 * 24 * 60 * 60;
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// What a download says when today's allowance is gone; a season's fetch
+/// stops on it and lists the rest as waiting.
+const USED_UP: &str = "Today's OpenSubtitles downloads are used up. More are allowed tomorrow — or sign in, in Settings → Language & subtitles, for 20 a day.";
 
 fn user_agent() -> String {
     // The form OpenSubtitles asks for: an app name and version.
@@ -242,6 +245,12 @@ pub struct Offer {
     /// Translated by a machine or an AI rather than a person.
     pub translated: bool,
     pub trusted: bool,
+    /// The episode OpenSubtitles says it is for, when it says: a season's
+    /// fetch takes only one that is for this very episode (`good_match`).
+    #[serde(skip)]
+    pub season: Option<i64>,
+    #[serde(skip)]
+    pub episode: Option<i64>,
 }
 
 /// `file_name` is this file's name, for `rank`.
@@ -264,6 +273,8 @@ fn parse_offers(body: &Value, file_name: &str) -> Vec<Offer> {
                 forced: flag("foreign_parts_only"),
                 translated: flag("ai_translated") || flag("machine_translated"),
                 trusted: flag("from_trusted"),
+                season: a["feature_details"]["season_number"].as_i64(),
+                episode: a["feature_details"]["episode_number"].as_i64(),
             })
         })
         .collect();
@@ -624,7 +635,7 @@ async fn download(
         200 => {}
         406 => {
             note_allowance(&answer)?;
-            return Err("Today's OpenSubtitles downloads are used up. More are allowed tomorrow — or sign in, in Settings → Language & subtitles, for 20 a day.".into());
+            return Err(USED_UP.into());
         }
         401 => return Err("OpenSubtitles did not accept the sign-in. Sign in again in Settings → Language & subtitles.".into()),
         429 => return Err("OpenSubtitles is busy; try again in a moment.".into()),
@@ -754,6 +765,184 @@ pub async fn forced_subtitle(
         return Ok(None);
     };
     download(&app, file_id, best.file_id, &language, true).await.map(Some)
+}
+
+// ---- a whole season in one press ---------------------------------------------------
+//
+// Round 16 S (PLAN "Subtitles for a whole season in one press"): the show
+// page asks which of a season's files already have subtitles in a language
+// (`subtitles_here`), then fetches one episode at a time (`season_subtitle`),
+// so it can say how far it got. One press is the asking; nothing runs in the
+// background. The same host and the same requests as "Find subtitles online".
+
+/// The full (not forced) subtitles fetched for a file that are still on disk:
+/// language and path, newest first, one per language.
+pub fn fetched_for_file(conn: &Connection, media_file_id: i64) -> Vec<(String, String)> {
+    let Ok(mut statement) = conn.prepare(
+        "SELECT language, path FROM subtitle_files
+          WHERE media_file_id = ?1 AND forced = 0 AND path IS NOT NULL
+          ORDER BY fetched_at DESC, id DESC",
+    ) else {
+        return Vec::new();
+    };
+    let rows = statement
+        .query_map([media_file_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map(|rows| rows.flatten().collect::<Vec<_>>())
+        .unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    rows.into_iter()
+        .filter(|(language, path)| Path::new(path).is_file() && seen.insert(language.clone()))
+        .collect()
+}
+
+/// The same, for the library file at `path` — what the player loads with it
+/// (subtitle_files.rs), so a subtitle fetched before plays without a press.
+pub fn fetched_for_path(conn: &Connection, path: &str) -> Vec<(String, String)> {
+    conn.query_row("SELECT id FROM media_files WHERE path = ?1", [path], |r| r.get::<_, i64>(0))
+        .optional()
+        .ok()
+        .flatten()
+        .map(|id| fetched_for_file(conn, id))
+        .unwrap_or_default()
+}
+
+/// An episode can be searched for only by its show's ids and its numbers.
+/// Without the ids the search would be by numbers alone — every show's
+/// episode 3 — so such an episode is listed, never searched.
+fn searchable(wanted: &Wanted) -> bool {
+    !wanted.is_film
+        && (wanted.imdb_id.is_some() || wanted.tmdb_id.is_some())
+        && wanted.season.is_some()
+        && wanted.episode.is_some()
+}
+
+/// The best offer that is surely this episode: timed for this very file, or
+/// said by OpenSubtitles to be this season and episode. Forced-only files
+/// never. `offers` is best first (`rank`); none is a "no good match", never
+/// a guess.
+fn good_match<'a>(offers: &'a [Offer], wanted: &Wanted) -> Option<&'a Offer> {
+    offers.iter().find(|o| {
+        !o.forced
+            && (o.matches_file
+                || (o.season.is_some() && o.season == wanted.season && o.episode == wanted.episode))
+    })
+}
+
+/// What one file already has, by language, as its sources spell them; the
+/// page compares them with the language wanted (`language.ts`).
+#[derive(Serialize, Debug, PartialEq)]
+pub struct FileSubtitles {
+    pub file_id: i64,
+    /// Inside the file (ffprobe's read, `probe.rs`); forced tracks left out.
+    pub built_in: Vec<String>,
+    /// Files beside it (`subtitle_files.rs`); forced ones left out.
+    pub beside: Vec<String>,
+    /// Fetched from OpenSubtitles before and still on disk.
+    pub fetched: Vec<String>,
+    /// Matched to an episode with its show's ids, so it can be searched for.
+    pub searchable: bool,
+}
+
+fn file_subtitles(conn: &Connection, file_id: i64) -> Option<(String, FileSubtitles)> {
+    let path: String = conn
+        .query_row("SELECT path FROM media_files WHERE id = ?1", [file_id], |r| r.get(0))
+        .ok()?;
+    let built_in = crate::probe::details_for_file(conn, file_id)
+        .map(|d| d.subtitles.into_iter().filter(|s| !s.forced).filter_map(|s| s.language).collect())
+        .unwrap_or_default();
+    Some((
+        path,
+        FileSubtitles {
+            file_id,
+            built_in,
+            beside: Vec::new(),
+            fetched: fetched_for_file(conn, file_id).into_iter().map(|(l, _)| l).collect(),
+            searchable: wanted_for(conn, file_id).as_ref().is_some_and(searchable),
+        },
+    ))
+}
+
+/// Tauri command: what each of a season's files already has, for the show
+/// page's "Subtitles for this season". Reads the database and each folder
+/// once (a season usually shares one), never the network.
+#[tauri::command]
+pub async fn subtitles_here(app: tauri::AppHandle, file_ids: Vec<i64>) -> Result<Vec<FileSubtitles>, String> {
+    let found: Vec<(String, FileSubtitles)> = {
+        let db = app.state::<Db>();
+        let conn = db.0.lock().map_err(to_string_err)?;
+        file_ids.iter().filter_map(|&id| file_subtitles(&conn, id)).collect()
+    };
+    crate::jobs::off_main(move || {
+        let mut folders: std::collections::HashMap<PathBuf, Vec<(PathBuf, bool)>> = Default::default();
+        Ok(found
+            .into_iter()
+            .map(|(path, mut here)| {
+                let film = PathBuf::from(&path);
+                if let Some(dir) = film.parent() {
+                    let entries = folders
+                        .entry(dir.to_path_buf())
+                        .or_insert_with(|| crate::files::read_dir(dir).unwrap_or_default());
+                    here.beside = crate::subtitle_files::beside(&film, entries.clone())
+                        .into_iter()
+                        .filter(|f| !f.forced)
+                        .filter_map(|f| f.language)
+                        .collect();
+                }
+                here
+            })
+            .collect())
+    })
+    .await
+}
+
+/// How one episode of a season's fetch went.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum SeasonFetch {
+    /// Downloaded now: one of today's downloads used.
+    Fetched { path: String, release: String },
+    /// Fetched before; no download used.
+    Had { path: String },
+    /// OpenSubtitles has nothing that is surely this episode.
+    NoMatch,
+    /// Not matched to an episode with its show's ids: nothing to search by.
+    NotSearchable,
+    /// Today's downloads are used up: this one waits.
+    UsedUp,
+}
+
+/// Tauri command: subtitles in `language` for one episode of a season, matched
+/// as "Find subtitles online" matches (the file's hash, then the show's ids
+/// and the episode's numbers), but only ever one that is surely this episode.
+#[tauri::command]
+pub async fn season_subtitle(
+    app: tauri::AppHandle,
+    file_id: i64,
+    path: String,
+    language: String,
+) -> Result<SeasonFetch, String> {
+    let wanted = {
+        let db = app.state::<Db>();
+        let conn = db.0.lock().map_err(to_string_err)?;
+        if let Some(path) = fetched(&conn, file_id, &language, false) {
+            return Ok(SeasonFetch::Had { path });
+        }
+        wanted_for(&conn, file_id)
+    };
+    let Some(wanted) = wanted.filter(searchable) else { return Ok(SeasonFetch::NotSearchable) };
+    if is_video(&app, file_id)? {
+        return Ok(SeasonFetch::NotSearchable);
+    }
+    let offers = search(&app, file_id, &path, &language, false).await?;
+    let Some(best) = good_match(&offers, &wanted).cloned() else {
+        crate::log!("opensubtitles: no {language} subtitles surely for file {file_id} ({} offered)", offers.len());
+        return Ok(SeasonFetch::NoMatch);
+    };
+    match download(&app, file_id, best.file_id, &language, false).await {
+        Ok(path) => Ok(SeasonFetch::Fetched { path, release: best.release }),
+        Err(e) if e == USED_UP => Ok(SeasonFetch::UsedUp),
+        Err(e) => Err(e),
+    }
 }
 
 #[cfg(test)]
@@ -904,5 +1093,106 @@ mod tests {
         ]});
         let offers = parse_offers(&body, "Show S01E01 1080p BluRay x265-GRP.mkv");
         assert_eq!(offers.iter().map(|o| o.file_id).collect::<Vec<_>>(), vec![2, 3, 1]);
+    }
+
+    fn offer(file_id: i64, matches_file: bool, forced: bool, se: Option<(i64, i64)>) -> Offer {
+        Offer {
+            file_id,
+            language: "no".into(),
+            release: String::new(),
+            downloads: 0,
+            matches_file,
+            hearing_impaired: false,
+            forced,
+            translated: false,
+            trusted: false,
+            season: se.map(|x| x.0),
+            episode: se.map(|x| x.1),
+        }
+    }
+
+    fn episode(season: i64, episode: i64) -> Wanted {
+        Wanted { is_film: false, imdb_id: Some("tt0903747".into()), tmdb_id: None, season: Some(season), episode: Some(episode) }
+    }
+
+    /// A season's fetch takes only an offer surely for this episode: timed
+    /// for this file, or said to be this season and episode. A whole-season
+    /// pack, another episode or one that says nothing is a guess, so none.
+    #[test]
+    fn a_season_takes_only_an_offer_surely_for_this_episode() {
+        let wanted = episode(1, 3);
+        let other = offer(1, false, false, Some((1, 4)));
+        let silent = offer(2, false, false, None);
+        let forced = offer(3, true, true, Some((1, 3)));
+        assert_eq!(good_match(&[other.clone(), silent.clone(), forced.clone()], &wanted), None);
+        let same = offer(4, false, false, Some((1, 3)));
+        let hash = offer(5, true, false, None);
+        assert_eq!(good_match(&[other.clone(), same.clone()], &wanted).map(|o| o.file_id), Some(4));
+        assert_eq!(good_match(&[hash, same], &wanted).map(|o| o.file_id), Some(5), "the first good one, in rank order");
+        assert_eq!(good_match(&[], &wanted), None);
+    }
+
+    /// The episode's numbers are read from what OpenSubtitles says it is.
+    #[test]
+    fn an_offer_says_which_episode_it_is_for() {
+        let body = json!({ "data": [
+            { "attributes": { "language": "no", "release": "x", "files": [{ "file_id": 9 }],
+                "feature_details": { "season_number": 2, "episode_number": 5 } } },
+            { "attributes": { "language": "no", "release": "y", "files": [{ "file_id": 8 }] } }
+        ]});
+        let offers = parse_offers(&body, "");
+        let by_id = |id: i64| offers.iter().find(|o| o.file_id == id).unwrap();
+        assert_eq!((by_id(9).season, by_id(9).episode), (Some(2), Some(5)));
+        assert_eq!((by_id(8).season, by_id(8).episode), (None, None));
+    }
+
+    /// Without its show's ids, or its numbers, an episode is never searched:
+    /// the search would be by numbers alone, across every show.
+    #[test]
+    fn only_an_episode_with_ids_and_numbers_is_searched_for() {
+        assert!(searchable(&episode(1, 1)));
+        assert!(searchable(&Wanted { imdb_id: None, tmdb_id: Some("1396".into()), ..episode(1, 1) }));
+        assert!(!searchable(&Wanted { imdb_id: None, ..episode(1, 1) }));
+        assert!(!searchable(&Wanted { episode: None, ..episode(1, 1) }));
+        assert!(!searchable(&Wanted { is_film: true, ..episode(1, 1) }));
+    }
+
+    /// What a file has: forced tracks do not count, a fetched subtitle whose
+    /// file has gone does not count, one row per language, and the player
+    /// finds the same fetched ones by the video's path.
+    #[test]
+    fn what_a_file_already_has() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute_batch(
+            "PRAGMA foreign_keys=OFF;
+             INSERT INTO titles (id, kind, provider, provider_id, title, imdb_id, fetched_at) VALUES (1, 'series', 'tmdb', '1', 'Show', 'tt1', 1);
+             INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension, size_bytes, modified_at,
+                                      first_seen_at, last_seen_at, title_id, parsed_season, parsed_episode)
+                  VALUES (7, 1, '/shows/Show/S01E01.mkv', '/shows/Show', 'S01E01.mkv', 'mkv', 1, 1, 1, 1, 1, 1, 1),
+                         (8, 1, '/shows/Show/S01E02.mkv', '/shows/Show', 'S01E02.mkv', 'mkv', 1, 1, 1, 1, 1, 1, NULL);
+             INSERT INTO media_probe (file_id, size_bytes, modified_at, probe_version, probed_at, details)
+                  VALUES (7, 1, 1, 1, 1, '{\"audio\":[],\"subtitles\":[{\"codec\":\"subrip\",\"language\":\"eng\",\"title\":null,\"default\":false,\"forced\":false,\"hearing_impaired\":false},{\"codec\":\"subrip\",\"language\":\"nor\",\"title\":null,\"default\":false,\"forced\":true,\"hearing_impaired\":false}]}');",
+        )
+        .unwrap();
+        let dir = std::env::temp_dir().join("pn-os-season-here");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let kept = dir.join("1.srt");
+        std::fs::write(&kept, "1").unwrap();
+        remember(&conn, 7, "da", false, Some(1), Some(&kept.to_string_lossy())).unwrap();
+        remember(&conn, 7, "da", false, Some(2), Some(&kept.to_string_lossy())).unwrap();
+        remember(&conn, 7, "sv", false, Some(3), Some(&dir.join("gone.srt").to_string_lossy())).unwrap();
+        remember(&conn, 7, "fi", true, Some(4), Some(&kept.to_string_lossy())).unwrap();
+
+        let (path, here) = file_subtitles(&conn, 7).unwrap();
+        assert_eq!(path, "/shows/Show/S01E01.mkv");
+        assert_eq!(here.built_in, vec!["eng"], "the forced Norwegian track is not subtitles");
+        assert_eq!(here.fetched, vec!["da"], "once per language; gone and forced left out");
+        assert!(here.searchable);
+        assert!(!file_subtitles(&conn, 8).unwrap().1.searchable, "no episode number");
+        assert!(file_subtitles(&conn, 99).is_none());
+        assert_eq!(fetched_for_path(&conn, "/shows/Show/S01E01.mkv"), vec![("da".to_string(), kept.to_string_lossy().into_owned())]);
+        assert!(fetched_for_path(&conn, "/elsewhere.mkv").is_empty());
     }
 }

@@ -544,6 +544,8 @@ pub fn run() {
             opensubtitles::find_subtitles,
             opensubtitles::fetch_subtitle,
             opensubtitles::forced_subtitle,
+            opensubtitles::subtitles_here,
+            opensubtitles::season_subtitle,
             backup::list_backups,
             backup::restore_backup,
             selftest::selftest_plan,

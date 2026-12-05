@@ -5372,3 +5372,29 @@ Vision Blu-ray stream was in the library, so one was made in a test from a
 real profile 7 MKV: its layers split onto the disc's two streams, the way a
 disc carries them. All 240 frames in 10 s matched the MKV's metadata, frame
 by frame, read in 0.7 s.
+
+## Subtitles for a whole season in one press (2026-12-06)
+
+A show page's season row has "Find <language> subtitles for season N"
+beside "Mark season watched". The language is the one the player would pick:
+Settings' subtitle language, else the system's. The first press counts. An
+episode with that language inside the file, beside it, or fetched before is
+skipped. The page then says how many the season needs and how many of today's
+OpenSubtitles downloads are left ("Needs 8, 5 left today"). "Fetch N" goes
+one episode at a time, matched as "Find subtitles online" matches: the file's
+hash, then the show's ids and the episode's numbers. It stops when today's
+downloads are gone. The episodes left over are named with the reset time, and
+the same press picks them up after it. Searching costs no download, so an
+episode with no good match does not use one, and the next is tried.
+
+A season's fetch is stricter than the player's single search. It takes only
+an offer timed for this exact file, or one OpenSubtitles says is this season
+and episode. A season pack, a neighbouring episode or an offer that says
+nothing is a guess, so that episode is listed as "no good match" instead. An
+episode not matched to its show's ids is never searched: the search would be
+by numbers alone, across every show. Until now a subtitle fetched earlier was
+used only when "Find subtitles online" was pressed again. Now the player loads
+every subtitle fetched for a file as the file opens, as it loads subtitle
+files beside the video, so a season fetched in advance plays without another
+press. This goes to the same host with the same requests, only when asked, so
+"What leaves your computer" is unchanged.

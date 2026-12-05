@@ -62,6 +62,8 @@ export interface SubtitleFile {
   hearing_impaired: boolean;
   /** mpv finds it itself (subtitle_files.rs); Media3 is handed every one. */
   exact_name: boolean;
+  /** Fetched from OpenSubtitles before, kept in app data. */
+  fetched?: boolean;
 }
 
 /**
