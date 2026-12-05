@@ -76,7 +76,8 @@ test('nothing found says so, and a section chosen from the list ends the search'
   await expect.poll(() => focused(page)).toBe('Library');
   await press(page, 'ArrowDown');
   await press(page, 'Enter');
-  await expect(page.locator('.settings-section h2').first()).toHaveText('Playback');
+  // The second section: Home (round 14, D3).
+  await expect(page.locator('.settings-section h2').first()).toHaveText('Home');
   await expect(page.locator('.settings-search-box input')).toHaveValue('');
 });
 

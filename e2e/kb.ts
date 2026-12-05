@@ -181,7 +181,7 @@ export async function androidSettings(page: Page, section: string): Promise<void
   for (let i = 0; i < 6 && (await focused(page)) !== 'Settings'; i++) await press(page, 'ArrowRight');
   await press(page, 'Enter');
   await press(page, 'ArrowDown');
-  for (let i = 0; i < 8 && (await focused(page)) !== section; i++) await press(page, 'ArrowDown');
+  for (let i = 0; i < 12 && (await focused(page)) !== section; i++) await press(page, 'ArrowDown');
   await press(page, 'Enter');
   await press(page, 'ArrowRight');
 }

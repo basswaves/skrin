@@ -52,6 +52,14 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   { section: 'library', label: 'Run setup again', find: 'Setup', about: 'first run setup pages' },
 
+  // Home
+  {
+    section: 'home',
+    label: 'Home rows',
+    find: 'Home',
+    about: 'arrange order rows rails hide show move up down continue watching my list playlists genres recently added',
+  },
+
   // Playback
   {
     section: 'playback',

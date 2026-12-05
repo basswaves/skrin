@@ -6084,3 +6084,30 @@ kbd {
     visibility 0s linear 260ms;
 }
 
+/* Settings → Home: the rows of Home in order (HomeLayoutSection.tsx). */
+.home-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.home-layout-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.home-layout-name {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.home-layout-row.is-hidden .home-layout-name {
+  opacity: 0.55;
+}
+
+.home-layout-row .at-end {
+  opacity: 0.45;
+}

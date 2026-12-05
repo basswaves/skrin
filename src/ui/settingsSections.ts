@@ -12,6 +12,7 @@
  */
 export type SectionId =
   | 'library'
+  | 'home'
   | 'playback'
   | 'picture'
   | 'subtitles'
@@ -24,6 +25,8 @@ export type SectionId =
 /** The list down the side, in the order someone setting up would need them. */
 export const SECTIONS: [SectionId, string][] = [
   ['library', 'Library'],
+  // The order of Home's rows, and which show (round 14, D3).
+  ['home', 'Home'],
   ['playback', 'Playback'],
   ['picture', 'Picture & sound'],
   ['subtitles', 'Language & subtitles'],

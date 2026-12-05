@@ -7,6 +7,10 @@ makes no stability promises.
 
 ## [Unreleased]
 
+### New
+
+- **Arrange Home.** Settings → Home lists Home's rows (Continue watching, My list, Playlists, your collections, Recently added, TV shows and Movies, the picture and sound collections, genres). Move them up or down, or hide the ones you don't want. **Put back as it was** undoes it all. Works the same with a mouse, a keyboard or a remote.
+
 ### Fixed
 
 - **A Dolby Vision profile 5 episode was marked "SDR".** Profile 5 has no HDR10 picture inside, and in a season of other Dolby Vision episodes its row said "SDR", which it is not. It now says "Profile 5". It always played correctly.

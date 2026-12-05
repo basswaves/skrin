@@ -5,7 +5,8 @@
  * list — an empty genre produces no rail at all, so a small library looks
  * deliberate instead of full of empty shelves.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useHomeLayout, type HomeRowKind } from './homeLayout';
 import Art from './Art';
 import { drawnStyle } from './drawnColour';
 import Rail from './Rail';
@@ -355,6 +356,50 @@ function HomeRows({
       .slice(0, 8);
   }, [titles]);
 
+  const layout = useHomeLayout();
+  const rows: Record<HomeRowKind, () => ReactNode> = {
+    // First by default, as on any streaming service: the thing you were most
+    // recently in the middle of is what you probably want.
+    continue: () => (
+      <ContinueRail items={resumable} onResume={onResume} onRemove={onRemoveResumable} />
+    ),
+    // Hidden while empty, as every rail is (Rail.tsx).
+    mylist: () => <Rail heading="My list" titles={myList} onSelect={onSelect} onSeeAll={onSeeAll} />,
+    playlists: () => <PlaylistsRail onOpen={onOpenPlaylist} />,
+    collections: () =>
+      ownRails.map((c) => (
+        <Rail
+          key={c.id}
+          heading={c.name}
+          titles={c.titles}
+          onSelect={onSelect}
+          onSeeAll={() => onOpenCollection(c.id)}
+          openLabel="Open collection"
+        />
+      )),
+    recent: () => (
+      <Rail heading="Recently added" titles={recentlyAdded} onSelect={onSelect} onSeeAll={onSeeAll} />
+    ),
+    // Only when the library holds both: with one kind, either rail is
+    // Recently added again in another order.
+    shelves: () =>
+      series.length > 0 &&
+      movies.length > 0 && (
+        <>
+          <Rail heading="TV shows" titles={series} onSelect={onSelect} onSeeAll={onSeeAll} />
+          <Rail heading="Movies" titles={movies} onSelect={onSelect} onSeeAll={onSeeAll} />
+        </>
+      ),
+    readymade: () =>
+      readyRails.map((c) => (
+        <Rail key={c.name} heading={c.name} titles={c.titles} onSelect={onSelect} onSeeAll={onSeeAll} />
+      )),
+    genres: () =>
+      genreRails.map(([genre, list]) => (
+        <Rail key={genre} heading={genre} titles={list} onSelect={onSelect} onSeeAll={onSeeAll} />
+      )),
+  };
+
   // Where Home lands: Play, until the person does something.
   useLanding(hero && !setupOpen ? HERO_PLAY_FOCUS_KEY : null);
 
@@ -383,55 +428,9 @@ function HomeRows({
           onDismissFfmpeg={onDismissFfmpeg}
         />
 
-        {/* First rail, as on any streaming service: the thing you were most
-            recently in the middle of is what you probably want. */}
-        <ContinueRail items={resumable} onResume={onResume} onRemove={onRemoveResumable} />
-        {/* Hidden while empty, as every rail is (Rail.tsx). */}
-        <Rail heading="My list" titles={myList} onSelect={onSelect} onSeeAll={onSeeAll} />
-        <PlaylistsRail onOpen={onOpenPlaylist} />
-        {ownRails.map((c) => (
-          <Rail
-            key={c.id}
-            heading={c.name}
-            titles={c.titles}
-            onSelect={onSelect}
-            onSeeAll={() => onOpenCollection(c.id)}
-            openLabel="Open collection"
-          />
-        ))}
-
-        <Rail
-          heading="Recently added"
-          titles={recentlyAdded}
-          onSelect={onSelect}
-          onSeeAll={onSeeAll}
-        />
-        {/* Only when the library holds both: with one kind, either rail is
-            Recently added again in another order. */}
-        {series.length > 0 && movies.length > 0 && (
-          <>
-            <Rail heading="TV shows" titles={series} onSelect={onSelect} onSeeAll={onSeeAll} />
-            <Rail heading="Movies" titles={movies} onSelect={onSelect} onSeeAll={onSeeAll} />
-          </>
-        )}
-        {readyRails.map((c) => (
-          <Rail
-            key={c.name}
-            heading={c.name}
-            titles={c.titles}
-            onSelect={onSelect}
-            onSeeAll={onSeeAll}
-          />
-        ))}
-        {genreRails.map(([genre, list]) => (
-          <Rail
-            key={genre}
-            heading={genre}
-            titles={list}
-            onSelect={onSelect}
-            onSeeAll={onSeeAll}
-          />
-        ))}
+        {/* The rows in the order Settings → Home gives them (homeLayout.ts);
+            as it always was until someone changes it. */}
+        {layout.map(({ kind, hidden }) => (hidden ? null : <Fragment key={kind}>{rows[kind]()}</Fragment>))}
       </div>
     </FocusProvider>
   );
