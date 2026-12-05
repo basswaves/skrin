@@ -25,6 +25,7 @@ import { useFocusLeaf } from '../ui/focusGroups';
 import { navFocus } from '../ui/focusStore';
 import { lineUp, MOTION_MS } from '../ui/focusScroll';
 import { openLink } from '../ui/links';
+import { nfoForGroup } from '../metadata/nfo';
 import { addWithoutMatch, findLocalPictures, listNeedsReview, recordMatch } from '../metadata/api';
 import { readLocalName, shelfOf } from './localTitle';
 import { plainReason } from './plainReason';
@@ -535,6 +536,24 @@ function GroupRow({
   const [localName, setLocalName] = useState(groupName(group));
   const [localYear, setLocalYear] = useState(group.year ? String(group.year) : '');
   const [localError, setLocalError] = useState<string | null>(null);
+  // An NFO beside the files names it better than the file does; what was
+  // typed meanwhile stays.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    nfoForGroup({ ...group, isSeries })
+      .then((nfo) => {
+        if (cancelled || !nfo?.title) return;
+        const fromFile = groupName(group);
+        const fileYear = group.year ? String(group.year) : '';
+        setLocalName((now) => (now === fromFile ? nfo.title! : now));
+        if (nfo.year) setLocalYear((now) => (now === fileYear ? String(nfo.year) : now));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open, group, isSeries]);
   const besidePlaced = group.files.some((f) => f.match_reason === BESIDE_REASON);
   const [beside, setBeside] = useState<Beside | null>(null);
   useEffect(() => {
@@ -626,7 +645,8 @@ function GroupRow({
               the Movie / TV series button above. */}
           <div className="fixmatch-local">
             <p className="muted">
-              Not in any database? Keep it under its own name, with no picture or description.
+              Not in any database? Keep it under its own name. A description and pictures come from
+              files beside it (.nfo, poster, fanart), if there are any.
               Find a match stays on its page.
             </p>
             <FocusGroup kind="row" className="fixmatch-search">

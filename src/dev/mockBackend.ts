@@ -1442,6 +1442,14 @@ const reviewCount = (): number =>
   (flag('kinemaMockReview') === 'items'
     ? reviewItems().length
     : Number(flag('kinemaMockReview') ?? 0) || 0);
+const mockNfo = (kind: string) => {
+  const title = flag('kinemaMockNfo');
+  const ids = { tmdb: null, imdb: null, tvdb: null };
+  return title
+    ? { kind, title, plot: null, year: 1999, season: null, episode: null, ids, source: 'D:/movie.nfo' }
+    : null;
+};
+
 /** Review items kept as titles of their own (`add_without_match`). */
 const keptLocally = new Set<number>();
 const reviewItems = () =>
@@ -2223,6 +2231,9 @@ const handlers: Record<string, Handler> = {
   },
   worth_a_look_next: () => [],
   worth_a_look_save: () => 0,
+  // `kinemaMockNfo`: the title an NFO beside the files gives.
+  read_nfo: () => mockNfo('movie'),
+  read_show_nfo: () => mockNfo('tvshow'),
   add_without_match: (a) =>
     addWithoutMatch(
       a.fileIds as number[],

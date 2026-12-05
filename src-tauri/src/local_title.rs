@@ -23,6 +23,11 @@
 //!   never ask about it;
 //! * no artwork URLs — nothing to download.
 //!
+//! NFO sidecars beside the files (Kodi, MediaElch, tinyMediaManager) supply
+//! what Skrin would otherwise not have for such a title: the description, and
+//! each episode's name and description. Read here only, so a provider's match
+//! is never touched, and nothing already written is replaced.
+//!
 //! The row's `provider_id` is the group's lowest file id, so the watch history
 //! (keyed on provider ids, see `history`) comes back if the same files are
 //! added without a match again after a trip through Find a match.
@@ -166,6 +171,65 @@ pub fn add(
     Ok(title_id)
 }
 
+/// What the NFOs beside a local title's files say about it.
+#[derive(Default, Debug, PartialEq)]
+pub struct Sidecars {
+    overview: Option<String>,
+    /// (file id, name, description) from each episode's own NFO.
+    episodes: Vec<(i64, Option<String>, Option<String>)>,
+}
+
+/// Read them. No database here: the files may be on a slow share.
+pub fn read_sidecars(files: &[(i64, String)], is_series: bool) -> Sidecars {
+    let short = |text: Option<String>, max: usize| {
+        text.map(|t| t.trim().chars().take(max).collect::<String>())
+            .filter(|t| !t.is_empty())
+    };
+    let mut out = Sidecars::default();
+    for (id, path) in files {
+        let path = std::path::Path::new(path);
+        if out.overview.is_none() {
+            let nfo = if is_series { crate::nfo::show_nfo(path) } else { crate::nfo::film_nfo(path) };
+            out.overview = short(nfo.and_then(|n| n.plot), MAX_OVERVIEW);
+        }
+        if is_series {
+            if let Some(nfo) = crate::nfo::episode_nfo(path) {
+                out.episodes.push((*id, short(nfo.title, 200), short(nfo.plot, MAX_OVERVIEW)));
+            }
+        }
+    }
+    out
+}
+
+/// Write them, filling only what is empty. Episodes are placed by the numbers
+/// the file's name gave, which is how the file is listed.
+pub fn apply_sidecars(conn: &Connection, title_id: i64, found: &Sidecars) -> Result<(), String> {
+    if !is_local(conn, title_id)? {
+        return Ok(());
+    }
+    if let Some(text) = &found.overview {
+        conn.execute(
+            "UPDATE titles SET overview = ?2 WHERE id = ?1 AND ifnull(overview, '') = ''",
+            params![title_id, text],
+        )
+        .map_err(to_string_err)?;
+    }
+    for (file_id, name, overview) in &found.episodes {
+        conn.execute(
+            "INSERT INTO episodes (title_id, season, episode, name, overview)
+             SELECT ?1, parsed_season, parsed_episode, ?3, ?4 FROM media_files
+              WHERE id = ?2 AND title_id = ?1
+                AND parsed_season IS NOT NULL AND parsed_episode IS NOT NULL
+             ON CONFLICT(title_id, season, episode) DO UPDATE SET
+                name = ifnull(episodes.name, excluded.name),
+                overview = ifnull(episodes.overview, excluded.overview)",
+            params![title_id, file_id, name, overview],
+        )
+        .map_err(to_string_err)?;
+    }
+    Ok(())
+}
+
 fn is_local(conn: &Connection, title_id: i64) -> Result<bool, String> {
     let provider: Option<String> = conn
         .query_row("SELECT provider FROM titles WHERE id = ?1", [title_id], |r| r.get(0))
@@ -235,17 +299,43 @@ pub fn release(conn: &mut Connection, title_id: i64) -> Result<usize, String> {
 // ---- commands ----------------------------------------------------------------
 
 use crate::library::Db;
+use tauri::Manager;
 
 #[tauri::command]
-pub fn add_without_match(
-    db: tauri::State<Db>,
+pub async fn add_without_match(
+    app: tauri::AppHandle,
     file_ids: Vec<i64>,
     is_series: bool,
     name: String,
     year: Option<i64>,
 ) -> Result<i64, String> {
-    let mut conn = db.0.lock().map_err(to_string_err)?;
-    add(&mut conn, &file_ids, is_series, &name, year)
+    // Off the main thread: it reads beside the media.
+    crate::jobs::off_main(move || {
+        let db = app.state::<Db>();
+        let (title_id, files) = {
+            let mut conn = db.0.lock().map_err(to_string_err)?;
+            let id = add(&mut conn, &file_ids, is_series, &name, year)?;
+            let files = paths_of(&conn, &file_ids)?;
+            (id, files)
+        };
+        let found = read_sidecars(&files, is_series);
+        let conn = db.0.lock().map_err(to_string_err)?;
+        // The title is kept whatever the sidecars do.
+        if let Err(e) = apply_sidecars(&conn, title_id, &found) {
+            crate::log!("local title: nfo not applied: {e}");
+        }
+        Ok(title_id)
+    })
+    .await
+}
+
+fn paths_of(conn: &Connection, ids: &[i64]) -> Result<Vec<(i64, String)>, String> {
+    ids.iter()
+        .map(|&id| {
+            conn.query_row("SELECT path FROM media_files WHERE id = ?1", [id], |r| Ok((id, r.get(0)?)))
+                .map_err(to_string_err)
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -306,6 +396,71 @@ mod tests {
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .expect("row")
+    }
+
+    /// Generated files only: a show folder with `tvshow.nfo` and one episode
+    /// NFO, and a `movie.nfo` that must not speak for an episode.
+    fn nfo_show(tag: &str) -> Vec<(i64, String)> {
+        let show = std::env::temp_dir().join(format!("pn-local-nfo-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&show);
+        let season = show.join("Season 01");
+        std::fs::create_dir_all(&season).expect("dir");
+        let write = |p: std::path::PathBuf, s: &str| std::fs::write(p, s).expect("write");
+        write(show.join("tvshow.nfo"), "<tvshow><title>Made Up</title><plot>About the show.</plot></tvshow>");
+        write(
+            season.join("e11.nfo"),
+            "<episodedetails><title>The first</title><plot>It begins.</plot></episodedetails>",
+        );
+        write(season.join("movie.nfo"), "<movie><title>Stray</title><plot>Not this.</plot></movie>");
+        [11_i64, 12]
+            .iter()
+            .map(|id| {
+                let video = season.join(format!("e{id}.mkv"));
+                write(video.clone(), "");
+                (*id, video.display().to_string())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn nfo_sidecars_fill_a_local_title_and_never_replace() {
+        let mut conn = library();
+        let id = add(&mut conn, &[11, 12], true, "Made Up", None).unwrap();
+        let found = read_sidecars(&nfo_show("fill"), true);
+        assert_eq!(found.overview.as_deref(), Some("About the show."));
+        assert_eq!(found.episodes, vec![(11, Some("The first".into()), Some("It begins.".into()))]);
+        apply_sidecars(&conn, id, &found).unwrap();
+        let read = |conn: &Connection| -> (Option<String>, String, String) {
+            let overview = conn
+                .query_row("SELECT overview FROM titles WHERE id = ?1", [id], |r| r.get(0))
+                .unwrap();
+            let (name, plot) = conn
+                .query_row(
+                    "SELECT name, overview FROM episodes WHERE title_id = ?1 AND season = 1 AND episode = 1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            (overview, name, plot)
+        };
+        let first = read(&conn);
+        assert_eq!(first, (Some("About the show.".into()), "The first".into(), "It begins.".into()));
+        let other = Sidecars {
+            overview: Some("Other".into()),
+            episodes: vec![(11, Some("Other".into()), None)],
+        };
+        apply_sidecars(&conn, id, &other).unwrap();
+        assert_eq!(read(&conn), first);
+    }
+
+    #[test]
+    fn nfo_sidecars_never_touch_a_providers_title() {
+        let conn = library();
+        apply_sidecars(&conn, 7, &read_sidecars(&nfo_show("tmdb"), true)).unwrap();
+        let overview: Option<String> = conn
+            .query_row("SELECT overview FROM titles WHERE id = 7", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(overview, None);
     }
 
     fn needing_attention(conn: &Connection) -> i64 {

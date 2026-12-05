@@ -379,6 +379,23 @@ test('add without a match by mouse, rename it, and send it back', async ({ page 
   await expect(page.locator('.fixmatch-title', { hasText: 'Fixture Movie' })).toHaveCount(1);
 });
 
+test('a name in an NFO beside the files is offered, and typing over it wins', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.removeItem('kinemaMockSystem');
+    localStorage.setItem('kinemaMockReview', 'items');
+    localStorage.setItem('kinemaMockNfo', 'Name From The NFO');
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  await page.locator('.fixmatch-summary', { hasText: 'Fixture Movie' }).click();
+  const row = page.locator('.fixmatch-row.open');
+  await expect(row.getByPlaceholder('Name')).toHaveValue('Name From The NFO');
+  await expect(row.getByPlaceholder('Year')).toHaveValue('1999');
+  await row.getByPlaceholder('Name').fill('My Own');
+  await row.getByRole('button', { name: 'Add without a match' }).click();
+  await expect(page.getByText('Added “My Own” to Movies without a match.')).toBeVisible();
+});
+
 test('right-click: Copy on marked text, a text field keeps its own menu, nothing elsewhere', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.removeItem('kinemaMockSystem');

@@ -74,6 +74,8 @@ impl NfoIds {
 pub struct Nfo {
     pub kind: NfoKind,
     pub title: Option<String>,
+    /// `<plot>`, else `<outline>`: shown only for a title kept without a match.
+    pub plot: Option<String>,
     pub year: Option<i64>,
     pub season: Option<i64>,
     pub episode: Option<i64>,
@@ -156,6 +158,7 @@ fn parse_bare(raw: &str, source: &str) -> Option<Nfo> {
     Some(Nfo {
         kind: NfoKind::Url,
         title: None,
+        plot: None,
         year: None,
         season: None,
         episode: None,
@@ -181,6 +184,8 @@ pub fn parse_nfo(raw: &str, source: &str) -> Option<Nfo> {
     let mut kind: Option<NfoKind> = None;
     let mut ids = NfoIds::default();
     let mut title: Option<String> = None;
+    let mut plot: Option<String> = None;
+    let mut outline: Option<String> = None;
     let mut year: Option<i64> = None;
     let mut season: Option<i64> = None;
     let mut episode: Option<i64> = None;
@@ -262,6 +267,8 @@ pub fn parse_nfo(raw: &str, source: &str) -> Option<Nfo> {
                         "showtitle" if title.is_none() && kind == Some(NfoKind::Episode) => {
                             title = Some(text.to_string())
                         }
+                        "plot" if plot.is_none() => plot = Some(text.to_string()),
+                        "outline" if outline.is_none() => outline = Some(text.to_string()),
                         "year" if year.is_none() => year = parse_year(text),
                         "premiered" | "aired" if year.is_none() => year = parse_year(text),
                         "season" if season.is_none() => season = text.parse().ok(),
@@ -315,6 +322,7 @@ pub fn parse_nfo(raw: &str, source: &str) -> Option<Nfo> {
     Some(Nfo {
         kind,
         title,
+        plot: plot.or(outline),
         year,
         season,
         episode,
@@ -481,6 +489,22 @@ fn first_parsed(paths: Vec<PathBuf>) -> Option<Nfo> {
         }
     }
     None
+}
+
+/// The NFO of a film kept without a match (`local_title.rs`).
+pub(crate) fn film_nfo(video: &Path) -> Option<Nfo> {
+    first_parsed(video_nfo_paths(video)).filter(|n| n.kind == NfoKind::Movie)
+}
+
+/// The `tvshow.nfo` of an episode's show.
+pub(crate) fn show_nfo(video: &Path) -> Option<Nfo> {
+    first_parsed(show_nfo_paths(video)).filter(|n| n.kind == NfoKind::Tvshow)
+}
+
+/// An episode's own NFO: the one carrying its file's name, never `movie.nfo`.
+pub(crate) fn episode_nfo(video: &Path) -> Option<Nfo> {
+    first_parsed(video_nfo_paths(video).into_iter().take(1).collect())
+        .filter(|n| n.kind == NfoKind::Episode)
 }
 
 /// The NFO for one video file — its own, not the show's.

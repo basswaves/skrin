@@ -37,6 +37,7 @@ export interface NfoIds {
 export interface Nfo {
   kind: 'movie' | 'tvshow' | 'episode' | 'url';
   title: string | null;
+  plot: string | null;
   year: number | null;
   season: number | null;
   episode: number | null;
