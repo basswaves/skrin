@@ -19,6 +19,7 @@ makes no stability promises.
 
 - **The Skrin logo in the top bar goes Home** when clicked.
 - **Settings shows Skrin's version at the bottom** of the section list, as other apps do, instead of right under the last section.
+- **Grab and drag the rows with the mouse.** Home's rows and the rows on a title's page (cast, more like this, extras) scroll when you hold the button and drag sideways, and a quick flick carries on a little. A press that moved is not a click, so the card under it does not open. Touch screens scroll as before. Pages of cards (Movies, TV shows, Library) scroll with the wheel and scrollbar as before.
 
 ## [0.23.0] — 2026-11-30
 

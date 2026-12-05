@@ -6,6 +6,7 @@ import { loadCapabilities } from './capabilities';
 import { installBackButton } from './backButton';
 import { installGamepad } from './ui/gamepad';
 import { installContextMenu } from './ui/contextMenu';
+import { installDragScroll } from './ui/dragScroll';
 import { loadLaunchRequest } from './library/opened';
 import { watchPresence } from './library/presence';
 
@@ -27,6 +28,8 @@ function start(): void {
   void installGamepad();
   void watchPresence();
   installContextMenu();
+  // Grab and drag the sideways rows with a mouse (dragScroll.ts).
+  installDragScroll();
   // A video Skrin was started for decides the first view (opened.ts): asked
   // before drawing, so Home never shows for a moment first.
   void loadLaunchRequest().then(() =>

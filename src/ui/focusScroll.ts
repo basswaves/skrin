@@ -36,7 +36,8 @@ const LINE_GAP_REM = 0.75;
 /** The least room left under the ring at the bottom of the window, in rem. */
 const BOTTOM_GAP_REM = 1.5;
 
-function reducedMotion(): boolean {
+/** The system's "reduce motion" or the light look: every scroll lands at once. */
+export function reducedMotion(): boolean {
   if (isLightLook()) return true;
   try {
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;

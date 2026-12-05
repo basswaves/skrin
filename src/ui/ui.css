@@ -645,6 +645,18 @@ button {
   display: none;
 }
 
+/* Grabbed by the mouse and dragged sideways (dragScroll.ts). */
+.row-dragging {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rail-track img,
+.cast-track img {
+  -webkit-user-drag: none;
+}
+
 /* Arrows at a rail's edges for a mouse (RailTrack.tsx): shown while the
    pointer is over the rail, only where there is more. Above the cards, so a
    focused card's zoom (z-index 1) does not cover them. */
@@ -6071,3 +6083,4 @@ kbd {
     opacity 260ms ease,
     visibility 0s linear 260ms;
 }
+
