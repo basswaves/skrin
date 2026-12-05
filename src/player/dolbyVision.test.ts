@@ -3,6 +3,7 @@ import {
   describeDolbyVision,
   describeDynamicToneMapping,
   describeFileMetadata,
+  dolbyVisionProfile,
   mergedEnhancementLayer,
   pqToNits,
   toneMapInput,
@@ -28,6 +29,27 @@ describe('mergedEnhancementLayer', () => {
     expect(mergedEnhancementLayer(passes('color decoding, reshaping'))).toBe(false);
     expect(mergedEnhancementLayer(null)).toBe(false);
     expect(mergedEnhancementLayer('not json')).toBe(false);
+  });
+});
+
+describe('dolbyVisionProfile', () => {
+  it('takes the video track’s own profile first', () => {
+    expect(dolbyVisionProfile(8, 7, true)).toBe(8);
+  });
+
+  it('falls back to the probe for a Blu-ray-style file, whose track says nothing', () => {
+    expect(dolbyVisionProfile(null, 7, false)).toBe(7);
+    expect(dolbyVisionProfile(0, 7, false)).toBe(7);
+  });
+
+  it('reads profile 7 from a merge pass when nothing else knows', () => {
+    expect(dolbyVisionProfile(null, null, true)).toBe(7);
+    expect(dolbyVisionProfile(null, undefined, true)).toBe(7);
+  });
+
+  it('claims nothing without any of them', () => {
+    expect(dolbyVisionProfile(null, null, false)).toBeNull();
+    expect(dolbyVisionProfile(null, 0, false)).toBeNull();
   });
 });
 

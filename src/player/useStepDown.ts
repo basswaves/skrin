@@ -14,7 +14,11 @@
  * Nothing here runs where Media3 plays.
  */
 import { useEffect, type RefObject } from 'react';
-import { enhancementLayerSupported } from './dolbyVision';
+import {
+  dolbyVisionProfile,
+  enhancementLayerSupported,
+  mergedEnhancementLayer,
+} from './dolbyVision';
 import { hasMpv, readProperty } from './engine';
 import type { Session } from './session';
 import { isHdr } from './stats';
@@ -120,9 +124,14 @@ export function useStepDown({
           }
           if (verdict.kind === 'behind' || verdict.kind === 'fine') {
             hdr ??= isHdr(await readProperty<string>('video-params/gamma', 'string'));
+            // A Blu-ray-style file's video track has no profile of its own
+            // (dolbyVisionProfile): the merge pass on screen says it instead.
             el ??=
-              (await readProperty<number>('current-tracks/video/dolby-vision-profile', 'int64')) ===
-                7 && enhancementLayerSupported() === true;
+              dolbyVisionProfile(
+                await readProperty<number>('current-tracks/video/dolby-vision-profile', 'int64'),
+                null,
+                mergedEnhancementLayer(await readProperty<string>('vo-passes', 'string'))
+              ) === 7 && enhancementLayerSupported() === true;
           }
           if (stopped) return;
           const { watch: next, action } = decide(

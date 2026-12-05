@@ -1008,6 +1008,27 @@ slice, and remux; ffprobe then reads it as a Dolby Vision stream.
 
 ---
 
+### A Blu-ray-style Dolby Vision file has no profile on its video track (2026-12-05)
+
+On a UHD Blu-ray M2TS, the profile 7 enhancement layer is its own stream
+(PID 0x1015), and the Dolby Vision descriptor sits on that stream, not on the
+base layer. FFmpeg groups the two and mpv merges them (`el_pair`, and a
+`vo-passes` entry naming "enhancement layer"), but mpv's video track —
+the base layer — has no `dolby-vision-profile`, and `video-params/colormatrix`
+can read `bt.2020-ncl`. Anything that asks the track whether the film is
+Dolby Vision gets "no" for a film that is being merged as Dolby Vision. The
+same frames in an MKV (one track) say profile 7. Read the profile from the
+file's probe (all streams) or from the stream group, not only from the track.
+
+The frame's L1 is missing from `video-params/max-pq-y` the same way, yet
+libplacebo gets it: the merge joins the RPU to the frame after the track's
+parameters are set. With `hdr-compute-peak=no`, `video-out-params/max-pq-y`
+read the same L1 (0.508) as the MKV's `video-params`. With peak detection on,
+`video-out-params` holds a measured peak instead (0.34 there), so it is no
+stand-in for the L1 then.
+
+---
+
 ### HDR10+ may be sent only when it changes
 
 An HDR10+ encode can carry the metadata only at scene changes: x265's

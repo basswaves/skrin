@@ -59,6 +59,28 @@ export function mergedEnhancementLayer(passes: string | null): boolean {
   }
 }
 
+/**
+ * The film's Dolby Vision profile, from whoever knows it.
+ *
+ * mpv's `current-tracks/video/dolby-vision-profile` comes from the video
+ * track's configuration record. A Blu-ray-style file (M2TS, a disc folder or
+ * ISO) carries the enhancement layer as its own stream, and the record sits on
+ * that stream, not on the base layer that is the video track — so mpv says
+ * nothing while it merges the two (GOTCHAS, "A Blu-ray-style Dolby Vision
+ * file has no profile on its video track"). Then the file's probe, which
+ * reads every stream, says it; and an enhancement-layer merge pass on screen
+ * can only be profile 7.
+ */
+export function dolbyVisionProfile(
+  track: number | null,
+  probed: number | null | undefined,
+  mergedEl: boolean
+): number | null {
+  if (track !== null && track > 0) return track;
+  if (probed != null && probed > 0) return probed;
+  return mergedEl ? 7 : null;
+}
+
 /** What the panel knows about a profile 7 film's enhancement layer. */
 export interface LayerFacts {
   /** libplacebo ran the merge pass on the last frame. */

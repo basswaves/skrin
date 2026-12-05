@@ -64,6 +64,7 @@ import { getEquipment, type DisplayMode } from './equipment';
 import { capabilitiesNow, screenOwner } from '../capabilities';
 import {
   describeDolbyVision,
+  dolbyVisionProfile,
   describeDynamicToneMapping,
   describeFileMetadata,
   enhancementLayerSupported,
@@ -1482,7 +1483,9 @@ async function readAll(
   // `max-luma` is the newer name and is in nits; `sig-peak` is the older one and
   // is relative to SDR reference white. Neither exists on every build.
   const maxLuma = await readProperty<number>('video-params/max-luma', 'double');
-  const dolbyVision = await readProperty<number>(
+  // The video track's own word; `dolbyVisionProfile` below adds the probe and
+  // the merge pass for a file whose enhancement layer is a stream of its own.
+  const trackDolbyVision = await readProperty<number>(
     'current-tracks/video/dolby-vision-profile',
     'int64'
   );
@@ -1493,7 +1496,15 @@ async function readAll(
   const maxFall = await readProperty<number>('video-params/max-fall', 'double');
   // The frame's own dynamic metadata as mpv passes it to libplacebo:
   // Dolby Vision L1 (PQ) and HDR10+ scene peaks (nits). Absent without.
-  const maxPqY = await readProperty<number>('video-params/max-pq-y', 'double');
+  // A Blu-ray-style file's L1 is joined to the frame only by the merge
+  // filter, so `video-params` (the base layer) has none; the renderer's
+  // input does, and with peak detection off that is the L1 itself (with it
+  // on, a measured peak — so not used then). Seen 2026-12-05 on an M2TS.
+  const maxPqY =
+    (await readProperty<number>('video-params/max-pq-y', 'double')) ??
+    ((await readProperty<string>('hdr-compute-peak', 'string')) === 'no'
+      ? await readProperty<number>('video-out-params/max-pq-y', 'double')
+      : null);
   const sceneMaxRgb = await Promise.all(
     ['r', 'g', 'b'].map((c) => readProperty<number>(`video-params/scene-max-${c}`, 'double'))
   );
@@ -1583,6 +1594,11 @@ async function readAll(
   const lateRow = describeLateFrames(delayed, mistimed, jitter);
 
   const passes = await readRenderPasses(displayFps);
+  const dolbyVision = dolbyVisionProfile(
+    trackDolbyVision,
+    file?.dolby_vision?.profile,
+    passes.mergedEl
+  );
 
   /**
    * The rate frames actually reach the display.

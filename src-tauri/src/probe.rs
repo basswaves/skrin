@@ -387,6 +387,30 @@ fn dolby_vision_config(stream: &Stream) -> Option<(u8, Option<u8>, Option<u8>)> 
     Some((profile, level, compatibility))
 }
 
+/// A Blu-ray-style file's Dolby Vision enhancement layer, when it is a stream
+/// of its own.
+///
+/// On a UHD Blu-ray (M2TS, a disc folder, an ISO) the profile 7 enhancement
+/// layer and its RPU travel in a second video stream, and the configuration
+/// record is on that stream (enhancement layer present, base layer not) —
+/// the main video stream, the base layer, has none. `None` when the main
+/// stream carries its own record, as every single-track file does.
+fn split_enhancement_layer(streams: &[Stream]) -> Option<&Stream> {
+    let main = main_video(streams)?;
+    if dolby_vision_config(main).is_some() {
+        return None;
+    }
+    streams.iter().find(|s| {
+        s.kind() == "video"
+            && s.index != main.index
+            && s.side_data_list.iter().any(|e| {
+                e.get("dv_profile").is_some()
+                    && int(e, "el_present_flag") == Some(1)
+                    && int(e, "bl_present_flag") == Some(0)
+            })
+    })
+}
+
 /// What one frame's Dolby Vision RPU says: the profile it implies, and for a
 /// file with an enhancement layer, whether that layer is full or minimal.
 ///
@@ -523,7 +547,10 @@ fn details_from(probe: ProbeOutput, frames: Option<FramesOutput>) -> MediaDetail
             .iter()
             .find(|e| side_type(e) == "Dolby Vision Metadata")
             .map(|rpu| read_rpu(rpu));
-        let dolby_vision = match (dolby_vision_config(stream), rpu) {
+        // A Blu-ray-style file: the record is on its enhancement-layer stream.
+        let config = dolby_vision_config(stream)
+            .or_else(|| split_enhancement_layer(&probe.streams).and_then(dolby_vision_config));
+        let dolby_vision = match (config, rpu) {
             (Some((profile, level, compatibility)), rpu) => Some(DolbyVision {
                 profile,
                 level,
@@ -668,13 +695,52 @@ pub fn probe(ffmpeg: &Path, video: &Path) -> Result<MediaDetails, String> {
             .and_then(|text| serde_json::from_str::<FramesOutput>(&text).ok())
     });
 
+    // A Blu-ray-style file keeps its RPU in the enhancement-layer stream:
+    // its first frames' side data join the base layer's.
+    let el_index = split_enhancement_layer(&probe.streams).map(|s| s.index);
+    let frames = match el_index {
+        Some(index) => {
+            let index = index.to_string();
+            let args = [
+                "-select_streams",
+                index.as_str(),
+                "-read_intervals",
+                "%+#2",
+                "-show_frames",
+                "-show_entries",
+                "frame=side_data_list",
+            ];
+            let el_frames = run_ffprobe(ffmpeg, &args, video)
+                .ok()
+                .and_then(|text| serde_json::from_str::<FramesOutput>(&text).ok());
+            match (frames, el_frames) {
+                (Some(mut base), Some(el)) => {
+                    base.frames.extend(el.frames);
+                    Some(base)
+                }
+                (base, el) => base.or(el),
+            }
+        }
+        None => frames,
+    };
+
     let mut details = details_from(probe, frames);
     let duration = details.duration_secs;
     if let Some(v) = details.video.as_mut() {
         if v.codec == "hevc" && (v.dolby_vision.is_some() || v.hdr10_plus) {
             let index = v.stream_index.unwrap_or(0);
-            if let Some(reading) = crate::dynamic_hdr::sample(ffmpeg, video, index, duration) {
+            // The RPU is read where it is: the enhancement layer's own stream
+            // on a Blu-ray-style file. HDR10+ stays in the base layer, read
+            // after it so its reading is the one kept.
+            let rpu_index = el_index.filter(|_| v.dolby_vision.is_some()).unwrap_or(index);
+            if let Some(reading) = crate::dynamic_hdr::sample(ffmpeg, video, rpu_index, duration) {
                 add_dynamic(v, &reading);
+            }
+            if rpu_index != index && v.hdr10_plus {
+                if let Some(reading) = crate::dynamic_hdr::sample(ffmpeg, video, index, duration) {
+                    // HDR10+ only: this stream has no RPU to say anything of.
+                    add_hdr10_plus(v, &reading);
+                }
             }
         }
     }
@@ -695,6 +761,11 @@ fn add_dynamic(video: &mut Video, reading: &crate::dynamic_hdr::Reading) {
             dv.metadata = Some(meta);
         }
     }
+    add_hdr10_plus(video, reading);
+}
+
+/// Put what the film's HDR10+ metadata said beside what ffprobe said.
+fn add_hdr10_plus(video: &mut Video, reading: &crate::dynamic_hdr::Reading) {
     if video.hdr10_plus || reading.has_hdr10_plus() {
         video.hdr10_plus = true;
         video.hdr10_plus_metadata = reading.hdr10_plus();
@@ -1355,6 +1426,38 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(p5.profile, 5);
+    }
+
+    /// A UHD Blu-ray M2TS as ffprobe 9.0.2 reads it: the HDR10 base layer on
+    /// 0x1011 with no record, the profile 7 enhancement layer on 0x1015 with
+    /// the record (enhancement layer present, base layer not).
+    const BLURAY_SPLIT: &str = r#"{ "streams": [
+        { "index": 0, "id": "0x1011", "codec_name": "hevc", "profile": "Main 10",
+          "codec_type": "video", "width": 3840, "height": 2160, "pix_fmt": "yuv420p10le",
+          "color_transfer": "smpte2084", "r_frame_rate": "24000/1001" },
+        { "index": 1, "id": "0x1015", "codec_name": "hevc", "profile": "Main 10",
+          "codec_type": "video", "width": 1920, "height": 1080,
+          "side_data_list": [ { "side_data_type": "DOVI configuration record",
+            "dv_version_major": 1, "dv_version_minor": 0, "dv_profile": 7, "dv_level": 6,
+            "rpu_present_flag": 1, "el_present_flag": 1, "bl_present_flag": 0,
+            "dv_bl_signal_compatibility_id": 0 } ] }
+      ], "format": { "duration": "20.0" } }"#;
+
+    #[test]
+    fn a_blu_ray_style_file_is_dolby_vision_from_its_enhancement_layer_stream() {
+        let v = parse(BLURAY_SPLIT, None).video.unwrap();
+        // The base layer is the picture; the record comes from the other stream.
+        assert_eq!((v.width, v.stream_index), (3840, Some(0)));
+        let dv = v.dolby_vision.expect("profile from the enhancement-layer stream");
+        assert_eq!((dv.profile, dv.level), (7, Some(6)));
+        let streams: ProbeOutput = serde_json::from_str(BLURAY_SPLIT).unwrap();
+        assert_eq!(split_enhancement_layer(&streams.streams).map(|s| s.index), Some(1));
+    }
+
+    #[test]
+    fn a_single_track_film_has_no_split_enhancement_layer() {
+        let streams: ProbeOutput = serde_json::from_str(HDR10_FILM).unwrap();
+        assert!(split_enhancement_layer(&streams.streams).is_none());
     }
 
     #[test]
