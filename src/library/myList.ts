@@ -83,7 +83,8 @@ export const MY_LIST_KEY = 'l';
 
 /** Whether a key press is the My list key, and not typing. */
 export function isMyListKey(e: KeyboardEvent): boolean {
-  if (e.ctrlKey || e.altKey || e.metaKey) return false;
+  // With Ctrl since round 14 (D1): a letter alone narrows the page.
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
   if (e.key.toLowerCase() !== MY_LIST_KEY) return false;
   const target = e.target as HTMLElement | null;
   return !(target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable);

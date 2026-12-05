@@ -23,6 +23,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import AddFolder from './AddFolder';
 import FocusButton from './FocusButton';
+import { FilterBar, FilterButton, NothingMatches, matches, usePageFilter } from './pageFilter';
 import Art from './Art';
 import MediaBadges from './MediaBadges';
 import FocusGroup, { FocusProvider } from './FocusGroup';
@@ -71,7 +72,9 @@ export function LibraryPage({
   onLibraryChanged: () => void;
 }) {
   const { ref, focusKey } = useNavGroup({ kind: 'column' }, { focusKey: LIBRARY_FOCUS_KEY });
-  const folders = videosRoots(roots);
+  // Typing narrows the page (pageFilter.ts, round 14 D1).
+  const filter = usePageFilter();
+  const folders = videosRoots(roots).filter((root) => matches(root.name ?? root.path, filter.text));
   useLanding(folders[0] ? `library:${folders[0].id}` : 'library:folders');
 
   const tv = useTvMode();
@@ -205,7 +208,9 @@ export function LibraryPage({
               Add a folder
             </FocusButton>
           )}
+          {videosRoots(roots).length > 0 && <FilterButton filter={filter} />}
         </FocusGroup>
+        <FilterBar filter={filter} />
         <TileGrid className="library-tiles" count={folders.length}>
           {folders.map((root) => {
             const shown = (pictures.get(root.id) ?? []).filter((p) => p.frame !== null);
@@ -239,7 +244,8 @@ export function LibraryPage({
         {picked && <AddFolder key={picked} path={picked} onAdded={added} onCancel={cancel} />}
         {note && <p className="settings-note">{note}</p>}
         {error && <p className="leave-error">{error}</p>}
-        {folders.length === 0 && (
+        {folders.length === 0 && filter.text.trim() !== '' && <NothingMatches filter={filter} />}
+        {folders.length === 0 && filter.text.trim() === '' && (
           <p className="muted library-empty">
             Home videos, concerts, anything that is not a film or a show: add a Videos folder in
             Settings → Library, and it appears here.
@@ -314,7 +320,16 @@ export function VideosPage({
     };
   }, [tiles]);
 
-  const groups = useMemo(() => groupVideos(videos ?? [], root.path), [videos, root.path]);
+  // Typing narrows the page (pageFilter.ts, round 14 D1): by the name shown.
+  const filter = usePageFilter();
+  const groups = useMemo(
+    () =>
+      groupVideos(
+        (videos ?? []).filter((v) => matches(videoName(v.file_name), filter.text)),
+        root.path
+      ),
+    [videos, root.path, filter.text]
+  );
   /** A group being added to a playlist, and the sentence after. */
   const [adding, setAdding] = useState<{ what: string; items: NewItem[] } | null>(null);
   const [added, setAdded] = useState<string | null>(null);
@@ -333,7 +348,10 @@ export function VideosPage({
           <h2 className="grid-heading">
             {root.name ?? root.path} <span className="muted">{videos?.length ?? ''}</span>
           </h2>
+          {(videos?.length ?? 0) > 0 && <FilterButton filter={filter} />}
         </FocusGroup>
+        <FilterBar filter={filter} />
+        {(videos?.length ?? 0) > 0 && groups.length === 0 && <NothingMatches filter={filter} />}
         {failed && <p className="muted">{failed}</p>}
         {added && <p className="muted videos-added">{added}</p>}
         {adding && (

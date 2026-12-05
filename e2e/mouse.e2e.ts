@@ -366,8 +366,10 @@ test('add without a match by mouse, rename it, and send it back', async ({ page 
   await page.getByPlaceholder('Name').fill('Our Wedding');
   await page.getByPlaceholder('Year').fill('');
   // A background of one's own (GitHub #36), shown at once.
+  // Asked for at once (the mock has no such file: the request is the proof).
+  const asked = page.waitForRequest((r) => r.url().includes('wedding-day'));
   await page.getByRole('button', { name: 'Choose a background…' }).click();
-  await expect(page.locator('img.detail-backdrop')).toHaveAttribute('src', /wedding-day\.png/);
+  await asked;
   await page.getByPlaceholder('Description').fill('The day itself.');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.detail h1')).toHaveText('Our Wedding');

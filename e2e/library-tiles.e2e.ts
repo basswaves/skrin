@@ -27,7 +27,7 @@ test('Playlists and Add a folder sit above the folders, apart from them', async 
   await library(page, 4);
   // Only folders are tiles; the two others are plain buttons in their own row.
   await expect(page.locator('.library-tile')).toHaveCount(1);
-  await expect(page.locator('.library-actions button')).toHaveText(['Playlists', 'Add a folder']);
+  await expect(page.locator('.library-actions button')).toHaveText(['Playlists', 'Add a folder', 'Filter']);
   const tile = page.locator('.library-tile', { hasText: 'Home videos' });
   await expect(tile.locator('.library-tile-pics.pics-4 > *')).toHaveCount(4);
 
@@ -44,7 +44,7 @@ test('Playlists and Add a folder sit above the folders, apart from them', async 
   await press(page, 'Escape');
   await expect(page.locator('.library-page')).toBeVisible();
   await tvMode(page);
-  await expect(page.locator('.library-actions button')).toHaveText(['Playlists', 'Folders']);
+  await expect(page.locator('.library-actions button')).toHaveText(['Playlists', 'Folders', 'Filter']);
   await moveTo(page, 'ArrowUp', 'Playlists');
   await press(page, 'ArrowRight');
   await expect.poll(() => focused(page)).toBe('Folders');

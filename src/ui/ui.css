@@ -6111,3 +6111,21 @@ kbd {
 .home-layout-row .at-end {
   opacity: 0.45;
 }
+
+/* Type to narrow a page (pageFilter.tsx): the bar under the page heading. */
+.page-filter {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 0 1rem;
+}
+
+.page-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.page-filter-clear {
+  flex: none;
+}

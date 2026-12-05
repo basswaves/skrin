@@ -95,11 +95,12 @@ function formatRuntime(mins: number): string {
   return h > 0 ? `${h} h ${m} min` : `${m} min`;
 }
 
-/** The Play something key, on Home and on a genre or collection page. */
+/** The Play something key, with Ctrl, on Home and on a genre or collection
+ *  page. Ctrl since round 14 (D1): a letter alone narrows the page. */
 export const PLAY_SOMETHING_KEY = 's';
 
 export function isPlaySomethingKey(e: KeyboardEvent): boolean {
-  if (e.ctrlKey || e.altKey || e.metaKey) return false;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
   if (e.key.toLowerCase() !== PLAY_SOMETHING_KEY) return false;
   const target = e.target as HTMLElement | null;
   return !(target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable);

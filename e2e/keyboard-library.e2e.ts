@@ -151,8 +151,11 @@ test('add without a match, edit its details, and send it back to find a match', 
   await page.keyboard.type('Two weeks at the coast, filmed on a phone.');
   await press(page, 'ArrowRight');
   await expect.poll(() => focused(page)).toBe('Choose a poster…');
+  // The page asks for the picked file at once (the mock has no such file, so
+  // only the request proves it; the drawn poster then stands in).
+  const asked = page.waitForRequest((r) => r.url().includes('summer-poster'));
   await press(page, 'Enter');
-  await expect(page.locator('img.detail-poster')).toHaveAttribute('src', /summer-poster\.jpg/);
+  await asked;
   await press(page, 'ArrowLeft');
   await expect.poll(placeholder).toBe('Description');
   await press(page, 'Enter');

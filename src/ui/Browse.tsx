@@ -80,6 +80,7 @@ import {
   type GridArrangement,
 } from './gridSort';
 import OnScreenKeyboard from './OnScreenKeyboard';
+import { FilterBar, FilterButton, NothingMatches, filterTitles, typesALetter, typingElsewhere, usePageFilter } from './pageFilter';
 import { isTvMode, useTvMode } from './tv';
 import LeaveDialog from './LeaveDialog';
 import CardMenuHost from './CardMenu';
@@ -831,6 +832,26 @@ export default function Browse() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [somethingPool, something, leaving, setupOpen]);
 
+  // On Home, which is not a list, typing opens Search with the letters in it
+  // (round 14 D1); a letter typed before the box has the ring goes in too.
+  useEffect(() => {
+    if (view.name !== 'home' && view.name !== 'search') return;
+    if (setupOpen || something || leaving) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !typesALetter(e) || e.key === ' ' || typingElsewhere(e.target)) return;
+      e.preventDefault();
+      if (view.name === 'home') {
+        setQuery(e.key);
+        setStack(navigate<View>({ name: 'home' }, { name: 'search' }, false));
+      } else {
+        setQuery((q) => q + e.key);
+        navFocus('search-input');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [view.name, setupOpen, something, leaving]);
+
   // Back navigation, the way a remote expects it.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1359,7 +1380,10 @@ function GridView({
     () => arrangeGrid(titles, arrangement.sort, arrangement.unwatched, arrangement.reversed),
     [titles, arrangement]
   );
-  const entries = useMemo(() => shown.map((title) => ({ title })), [shown]);
+  // Typing narrows the page (pageFilter.ts, round 14 D1).
+  const filter = usePageFilter();
+  const kept = useMemo(() => filterTitles(shown, filter.text), [shown, filter.text]);
+  const entries = useMemo(() => kept.map((title) => ({ title })), [kept]);
 
   // Land on the first title, not on Back or the sort buttons above it.
   const first = shown[0] ? `grid:${shown[0].id}` : GRID_FOCUS_KEY;
@@ -1375,8 +1399,9 @@ function GridView({
             </FocusButton>
           )}
           <h2 className="grid-heading">
-            {heading} <span className="muted">{shown.length}</span>
+            {heading} <span className="muted">{kept.length}</span>
           </h2>
+          {titles.length > 0 && <FilterButton filter={filter} />}
           {/* Within what this page shows: a genre, a collection, a shelf. */}
           {titles.length > 0 && (
             <FocusButton
@@ -1397,6 +1422,7 @@ function GridView({
             </FocusButton>
           )}
         </FocusGroup>
+        <FilterBar filter={filter} />
         {/* A row landing on the order in use (NAV-MAP, agreed 2026-10-11):
             Up from the first row of films is the order you chose. */}
         <FocusGroup
@@ -1436,6 +1462,7 @@ function GridView({
         {titles.length > 0 && shown.length === 0 && (
           <p className="muted">Everything here has been watched. Switch off “Unwatched only” to see it all.</p>
         )}
+        {shown.length > 0 && kept.length === 0 && <NothingMatches filter={filter} />}
         <CardGrid name="grid" entries={entries} onSelect={onSelect} fromAboveFirst />
       </div>
     </FocusProvider>

@@ -80,7 +80,7 @@ test('My list by keyboard: add on the page, see the rail, L takes it off, L adds
   for (let i = 0; i < 6 && !(await inList()); i++) await press(page, 'ArrowUp');
   for (let i = 0; i < 8 && !(await inList()); i++) await press(page, 'ArrowDown');
   expect(await inList()).toBe(true);
-  await press(page, 'l');
+  await press(page, 'Control+l');
   await expect(page.getByRole('heading', { name: 'My list' })).toHaveCount(0);
   await expect.poll(() => visibleFocus(page)).toBe(true);
 
@@ -89,14 +89,14 @@ test('My list by keyboard: add on the page, see the rail, L takes it off, L adds
   for (let i = 0; i < 6 && !(await page.evaluate(() => !!document.querySelector('.card.focused'))); i++)
     await press(page, 'ArrowDown');
   expect(await page.evaluate(() => !!document.querySelector('.card.focused'))).toBe(true);
-  await press(page, 'l');
+  await press(page, 'Control+l');
   await expect(page.getByLabel('On My list').first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'My list' })).toBeVisible();
 });
 
 test('Play something by keyboard: S, Another keeps the ring, Escape returns, hero button plays', async ({ page }) => {
   await open(page);
-  await press(page, 's');
+  await press(page, 'Control+s');
   const dialog = page.getByRole('dialog', { name: 'Play something' });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('h3, .something-name, strong').first()).not.toBeEmpty();
