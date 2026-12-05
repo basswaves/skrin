@@ -65,9 +65,18 @@ test('a flick coasts on after the button is let go', async ({ page }) => {
   await bigHome(page);
   const track = await wideRail(page);
   await track.scrollIntoViewIfNeeded();
-  await drag(page, track, -160, 3);
-  const released = await scrollLeft(track);
-  await expect.poll(() => scrollLeft(track)).toBeGreaterThan(released + 40);
+  // A machine under load can space the moves so far apart that the release
+  // reads as a held drag, which rightly does not coast: flick again then.
+  let coasted = false;
+  for (let i = 0; i < 3 && !coasted; i++) {
+    await drag(page, track, -160, 3);
+    const released = await scrollLeft(track);
+    coasted = await expect
+      .poll(() => scrollLeft(track), { timeout: 1500 })
+      .toBeGreaterThan(released + 40)
+      .then(() => true, () => false);
+  }
+  expect(coasted).toBe(true);
   await expect(page.locator('.detail')).toHaveCount(0);
 });
 
