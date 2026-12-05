@@ -22,6 +22,9 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -454,6 +457,23 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     p.seekTo((d * share).toLong())
   }
 
+  /**
+   * The system's bars out of the way while a film plays (GitHub #41): a
+   * phone's status bar stayed over the picture. A swipe from the edge brings
+   * them back for a moment, as in any video app; on a TV there are none to
+   * hide, and this changes nothing there.
+   */
+  private fun fullScreen(on: Boolean) {
+    val window = activity.window
+    val bars = WindowCompat.getInsetsController(window, window.decorView)
+    if (on) {
+      bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      bars.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+      bars.show(WindowInsetsCompat.Type.systemBars())
+    }
+  }
+
   private fun ensurePlayer(): ExoPlayer {
     player?.let { return it }
     val view = webView ?: throw IllegalStateException("the page is not there yet")
@@ -487,7 +507,7 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     subtitleView = subs
     showOrHideSubtitles()
     return try {
-      buildPlayer(s)
+      buildPlayer(s).also { fullScreen(true) }
     } catch (e: Exception) {
       // The next open would add a second pair beneath the page.
       parent.removeView(frame)
@@ -1214,6 +1234,7 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
       surface = null
       subtitleView?.let { (it.parent as? ViewGroup)?.removeView(it) }
       subtitleView = null
+      fullScreen(false)
       item = null
       if (wasOpen) emit("ended") { put("reason", "other") }
       invoke.resolve()
