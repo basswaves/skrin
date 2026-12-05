@@ -21,6 +21,20 @@ import { pageFromVideo } from './overlay';
 let held = false;
 /** One warning in app.log, not one per mouse move. */
 let warned = false;
+/** Whether the first click's place has been said in app.log. */
+let saidClick = false;
+/**
+ * A release handed on sooner than this after its press waits out the rest. A
+ * touchpad tap reaches mpv as press and release together, the two went to
+ * WebKit in the same moment, and WebKit dropped the whole click: neither
+ * reached the page (GitHub #40, seen in a headless GNOME with mpv 0.40; a
+ * gap of 20 ms was enough).
+ */
+export const RELEASE_AFTER_PRESS_MS = 30;
+/** When the last press was handed on. */
+let pressedAt = -Infinity;
+/** Events go to the page in order, so a waiting release keeps its place. */
+let queue: Promise<unknown> = Promise.resolve();
 
 /**
  * The last event handed to the page (mpvMouse.ts `newEvents`). Kept here, at
@@ -46,21 +60,39 @@ export function handMouseEventsToPage(events: MouseEvent[]): void {
 /** Do on the page what the mouse did at `x`, `y` on mpv's window. */
 export function handMouseToPage(kind: MouseKind, x: number, y: number, time: number): void {
   const at = pageFromVideo(x, y);
+  if (kind === 'down' && !saidClick) {
+    // Once a start: where the first click on mpv's window landed on the page,
+    // the evidence when clicks do the wrong thing on someone's desktop.
+    saidClick = true;
+    const hit = typeof document === 'undefined' ? null : document.elementFromPoint(at.x, at.y);
+    const name = hit ? hit.getAttribute('aria-label') || hit.getAttribute('class') || hit.tagName : 'nothing';
+    console.log(
+      `mouse: first click at ${x},${y} on mpv's window, ${Math.round(at.x)},${Math.round(at.y)} on the page (${String(name).slice(0, 60)})`
+    );
+  }
   // The state before this event, as GDK reports a button's: still held in
   // the release that ends a drag.
   const wasHeld = held;
   if (kind === 'down') held = true;
   if (kind === 'up') held = false;
-  invoke('pointer_event', {
-    kind,
-    x: at.x,
-    y: at.y,
-    // GDK's event clock is 32 bits of milliseconds.
-    time: Math.max(0, Math.round(time)) % 2 ** 32,
-    held: wasHeld,
-  }).catch((e) => {
-    if (!warned) console.warn('mouse: an event could not be handed to the page', e);
-    warned = true;
+  const send = () => {
+    if (kind === 'down') pressedAt = performance.now();
+    // Not awaited: the next event need not wait for this one's round trip.
+    void invoke('pointer_event', {
+      kind,
+      x: at.x,
+      y: at.y,
+      // GDK's event clock is 32 bits of milliseconds.
+      time: Math.max(0, Math.round(time)) % 2 ** 32,
+      held: wasHeld,
+    }).catch((e) => {
+      if (!warned) console.warn('mouse: an event could not be handed to the page', e);
+      warned = true;
+    });
+  };
+  queue = queue.then(() => {
+    const wait = kind === 'up' ? pressedAt + RELEASE_AFTER_PRESS_MS - performance.now() : 0;
+    return wait > 0 ? new Promise((done) => setTimeout(done, wait)).then(send) : send();
   });
 }
 

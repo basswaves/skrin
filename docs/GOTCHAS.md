@@ -3020,6 +3020,21 @@ button but never where the pointer is: mpv then says 0,0, and `mouse-pos`'s
 sits in. The script acts on a click only after a move since the window
 opened; the first move puts it right.
 
+### A press and release handed to WebKit together are no click
+
+A touchpad tap reaches mpv's window as press and release in the same moment
+(mpv's script then reports one "press"), and Skrin handed both GDK events to
+the page back to back. WebKitGTK dropped the pair whole: no mousedown, no
+mouseup, no click, and no error (GitHub #40, GNOME). A gap of 20 ms was
+enough, so a release handed on less than 30 ms after its press now waits out
+the rest (`pageMouse.ts`, `RELEASE_AFTER_PRESS_MS`); events keep their order.
+Found in `scripts/headless-gnome-selftest.sh` — GNOME Shell headless with its
+own virtual pointer, no window on any screen, and an mpv of 0.38 or later
+(WSL's 0.37 cannot scale the page and makes Skrin fill the screen instead,
+which hides GNOME's window layout). At scale 2 its pointer takes the screen's
+pixels, and the player's controls are smaller (icons without words): aim from
+a photo, or a click lands between buttons and rightly pauses.
+
 ### Made-up DOM events cannot drag a slider; GDK events can
 
 `dispatchEvent(new MouseEvent(…))` runs the page's handlers but not the

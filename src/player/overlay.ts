@@ -372,7 +372,7 @@ export function startOverlay(): () => void {
       const box = stageFor(frame.width, frame.height, w / h);
       const whole = Math.abs(box.width - frame.width) <= 1 && Math.abs(box.height - frame.height) <= 1;
       if (scaled) setStage(whole ? null : box);
-      const sizes = `${frame.width}×${frame.height}${whole ? '' : `, drawn ${box.width}×${box.height}`} on mpv's ${w}×${h}`;
+      const sizes = `${frame.width}×${frame.height}${whole ? '' : `, drawn ${box.width}×${box.height}`} on mpv's ${w}×${h}, ${ratio} device pixels a CSS pixel, window ${window.innerWidth}×${window.innerHeight}`;
       if (sizes !== lastSizes) {
         lastSizes = sizes;
         console.log(`overlay: page ${sizes}`);
