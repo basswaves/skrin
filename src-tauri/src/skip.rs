@@ -543,9 +543,9 @@ fn remote_queries(conn: &rusqlite::Connection, file_id: i64) -> RemoteQueries {
         "SELECT t.tmdb_id, t.imdb_id, t.kind, m.parsed_season, m.parsed_episode, p.duration_secs
            FROM media_files m
            JOIN titles t ON t.id = m.title_id
-           LEFT JOIN playback_state p ON p.file_id = m.id
+           LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?2
           WHERE m.id = ?1",
-        params![file_id],
+        params![file_id, crate::profiles::current()],
         |r| {
             Ok((
                 r.get::<_, Option<String>>(0)?.unwrap_or_default(),

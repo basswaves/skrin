@@ -220,7 +220,7 @@ fn carry_dir(conn: &Connection, old_dir: &str, new_dir: &str) -> rusqlite::Resul
     for table in ["video_prefs", "video_dismissed"] {
         conn.execute(
             &format!(
-                "UPDATE OR IGNORE {table} SET dir = ?2 WHERE dir = ?1
+                "UPDATE OR IGNORE {table} /* every profile: the folder moved for all */ SET dir = ?2 WHERE dir = ?1
                    AND NOT EXISTS (SELECT 1 FROM media_files
                                     WHERE parent_dir = ?1 AND missing = 0)"
             ),

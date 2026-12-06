@@ -106,6 +106,11 @@ const CHOSEN: [(&str, &[&str]); 3] = [
     ("poster_choice", &["kind", "provider", "provider_id", "imdb_id", "tmdb_id", "url", "updated_at"]),
 ];
 
+/// Whether one of [`CHOSEN`] is kept per profile.
+fn is_per_profile(table: &str) -> bool {
+    crate::profiles::TABLES.contains(&table)
+}
+
 /// Whether a setting goes with the person to a new computer. Sign-ins, keys
 /// and passwords never do; nor does what describes this machine — its sound
 /// and screen devices, its paths, what it was found to manage, its first run.
@@ -193,12 +198,19 @@ const HISTORY_COLS: [&str; 12] = [
 
 /// Everything that moves, read from this library.
 pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
-    let history = rows(conn, &format!("SELECT {} FROM watch_history", HISTORY_COLS.join(", ")), &HISTORY_COLS)?;
+    // The current profile's own: a FORMAT 1 file is one person's.
+    let profile = crate::profiles::current();
+    let history = rows(
+        conn,
+        &format!("SELECT {} FROM watch_history WHERE profile_id = {profile}", HISTORY_COLS.join(", ")),
+        &HISTORY_COLS,
+    )?;
     let mut chosen = Map::new();
     for (table, cols) in CHOSEN {
+        let own = if is_per_profile(table) { format!(" WHERE profile_id = {profile}") } else { String::new() };
         chosen.insert(
             table.to_string(),
-            Value::Array(rows(conn, &format!("SELECT {} FROM {table}", cols.join(", ")), cols)?),
+            Value::Array(rows(conn, &format!("SELECT {} FROM {table}{own}", cols.join(", ")), cols)?),
         );
     }
     let mut stmt = conn.prepare(
@@ -229,9 +241,10 @@ pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut playlists = Vec::new();
-    let mut stmt = conn.prepare("SELECT id, name, shuffle, repeat_all FROM playlists ORDER BY id")?;
+    let mut stmt =
+        conn.prepare("SELECT id, name, shuffle, repeat_all FROM playlists WHERE profile_id = ?1 ORDER BY id")?;
     let lists = stmt
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .query_map([profile], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<rusqlite::Result<Vec<(i64, String, i64, i64)>>>()?;
     for (id, name, shuffle, repeat_all) in lists {
         let mut items = conn.prepare(
@@ -253,8 +266,14 @@ pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
         playlists.push(Playlist { name, shuffle, repeat_all, items });
     }
     let mut settings = Map::new();
-    let mut stmt = conn.prepare("SELECT key, value FROM settings ORDER BY key")?;
-    for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+    // The household's, then the profile's own over them.
+    let mut stmt = conn.prepare(
+        "SELECT key, value FROM settings
+         UNION ALL
+         SELECT key, value FROM profile_settings WHERE profile_id = ?1
+         ORDER BY key",
+    )?;
+    for row in stmt.query_map([profile], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (k, v) = row?;
         if carried_setting(&k) {
             let v = if k == "subtitle_style" {
@@ -334,13 +353,20 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
     }
 
     for (table, cols) in CHOSEN {
+        // Into the current profile, where the table is a person's.
+        let own = is_per_profile(table);
         let sql = format!(
-            "INSERT OR IGNORE INTO {table} ({}) VALUES ({})",
+            "INSERT OR IGNORE INTO {table} ({}{}) VALUES ({}{})",
             cols.join(", "),
-            vec!["?"; cols.len()].join(", ")
+            if own { ", profile_id" } else { "" },
+            vec!["?"; cols.len()].join(", "),
+            if own { ", ?" } else { "" },
         );
         for row in file.chosen.get(table).and_then(Value::as_array).into_iter().flatten() {
-            let values: Vec<Sql> = cols.iter().map(|c| sql_of(&row[*c])).collect();
+            let mut values: Vec<Sql> = cols.iter().map(|c| sql_of(&row[*c])).collect();
+            if own {
+                values.push(Sql::Integer(crate::profiles::current()));
+            }
             report.chosen += tx
                 .execute(&sql, rusqlite::params_from_iter(values))
                 .map_err(to_string_err)?;
@@ -384,15 +410,20 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
 
     for list in &file.playlists {
         let exists: bool = tx
-            .query_row("SELECT EXISTS (SELECT 1 FROM playlists WHERE name = ?1)", [&list.name], |r| r.get(0))
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM playlists WHERE name = ?1 AND profile_id = ?2)",
+                params![list.name, crate::profiles::current()],
+                |r| r.get(0),
+            )
             .map_err(to_string_err)?;
         if exists {
             continue;
         }
         let now = now_secs();
         tx.execute(
-            "INSERT INTO playlists (name, shuffle, repeat_all, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)",
-            params![list.name, list.shuffle, list.repeat_all, now],
+            "INSERT INTO playlists (name, shuffle, repeat_all, created_at, updated_at, profile_id)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
+            params![list.name, list.shuffle, list.repeat_all, now, crate::profiles::current()],
         )
         .map_err(to_string_err)?;
         let id = tx.last_insert_rowid();
@@ -422,13 +453,8 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
             } else {
                 v.to_string()
             };
-            let v = v.as_str();
-            tx.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![k, v],
-            )
-            .map_err(to_string_err)?;
+            // A person's setting into the current profile (`settings.rs`).
+            crate::settings::write_stored(&tx, k, &v).map_err(to_string_err)?;
             report.settings += 1;
         }
     }

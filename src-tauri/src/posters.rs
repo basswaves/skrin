@@ -142,7 +142,7 @@ mod tests {
     fn shown(conn: &rusqlite::Connection) -> Option<String> {
         conn.query_row(
             &format!("{} WHERE t.id = 1", crate::metadata::TITLE_SELECT),
-            rusqlite::named_params! { ":art": "" },
+            rusqlite::named_params! { ":art": "", ":profile": 1 },
             |r| r.get::<_, Option<String>>(13),
         )
         .unwrap()

@@ -155,7 +155,7 @@ fn copies(conn: &Connection, p: &Paused) -> rusqlite::Result<Vec<Copy>> {
                 (SELECT q.details FROM media_probe q WHERE q.file_id = m.id)
            FROM media_files m
            JOIN titles t ON t.id = m.title_id
-           LEFT JOIN playback_state p ON p.file_id = m.id
+           LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?6
           WHERE m.missing = 0
             AND t.kind = ?1
             AND ((?2 IS NOT NULL AND t.imdb_id = ?2) OR (?3 IS NOT NULL AND t.tmdb_id = ?3))
@@ -164,7 +164,7 @@ fn copies(conn: &Connection, p: &Paused) -> rusqlite::Result<Vec<Copy>> {
                      AND COALESCE(m.parsed_episode_last, m.parsed_episode) = m.parsed_episode))",
     )?;
     let kind = if p.film { "movie" } else { "series" };
-    let rows = stmt.query_map(params![kind, p.imdb, p.tmdb, p.season, p.episode], |r| {
+    let rows = stmt.query_map(params![kind, p.imdb, p.tmdb, p.season, p.episode, crate::profiles::current()], |r| {
         let played: Option<f64> = r.get(1)?;
         let probed = r
             .get::<_, Option<String>>(4)?
@@ -213,14 +213,14 @@ fn apply(conn: &Connection, items: &[Value]) -> rusqlite::Result<usize> {
             }
             conn.execute(
                 "INSERT INTO playback_state
-                    (file_id, position_secs, duration_secs, completed, updated_at, fraction)
-                 VALUES (?1, ?2, NULL, 0, ?3, ?4)
-                 ON CONFLICT(file_id) DO UPDATE SET
+                    (file_id, position_secs, duration_secs, completed, updated_at, fraction, profile_id)
+                 VALUES (?1, ?2, NULL, 0, ?3, ?4, ?5)
+                 ON CONFLICT(profile_id, file_id) DO UPDATE SET
                     position_secs = excluded.position_secs,
                     completed     = 0,
                     updated_at    = excluded.updated_at,
                     fraction      = excluded.fraction",
-                params![copy.file_id, position, p.paused_at, fraction],
+                params![copy.file_id, position, p.paused_at, fraction, crate::profiles::current()],
             )?;
             changed += 1;
         }
@@ -279,9 +279,9 @@ fn leave(conn: &Connection, file_id: i64) -> rusqlite::Result<Leave> {
                     p.position_secs, p.duration_secs, p.completed
                FROM media_files m
                JOIN titles t ON t.id = m.title_id
-               JOIN playback_state p ON p.file_id = m.id
+               JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?2
               WHERE m.id = ?1",
-            [file_id],
+            [file_id, crate::profiles::current()],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,

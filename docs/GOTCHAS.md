@@ -739,6 +739,20 @@ No error, just fewer rows; found by the folder-kind test (GitHub #26).
 **Do:** in a condition that is negated, make each part two-valued:
 `IFNULL(col, '') LIKE …`, `IFNULL(flag, 0) = 1`.
 
+### Rebuilding a table that another table refers to empties the other (2026-12-06)
+
+SQLite cannot change a key, so a new key means the standard rebuild: create
+`x_new`, copy, `DROP TABLE x`, rename. With `foreign_keys=ON` (always, here)
+the `DROP` is a `DELETE` of every row first, and every `ON DELETE CASCADE`
+pointing at `x` fires: rebuilding `playlists` would have emptied every
+`playlist_items` row, inside a migration that then succeeds. `PRAGMA
+foreign_keys=OFF` does nothing inside the migration's transaction. And the
+other route, `ALTER TABLE … ADD COLUMN … REFERENCES …` with a non-NULL
+default, is refused while foreign keys are on. **Do:** rebuild only tables
+nothing refers to; give a referred-to table its column by `ADD COLUMN`
+without `REFERENCES`, and delete its rows by hand where a cascade was
+wanted (schema v42: `playlists`, `watch_history`; `profiles::delete`).
+
 ## Library and intro detection
 
 ### A graceful fallback with nothing to show for it is a silent bug

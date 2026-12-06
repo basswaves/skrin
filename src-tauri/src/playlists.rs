@@ -134,19 +134,20 @@ const ENTRY_SELECT: &str = "
              ON m.id = COALESCE(i.file_id, (SELECT f.id FROM media_files f WHERE f.path = i.path PATH_CMP))
       LEFT JOIN library_roots r ON r.id = m.root_id
       LEFT JOIN titles t ON t.id = m.title_id
-      LEFT JOIN playback_state p ON p.file_id = m.id
+      LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?3
       LEFT JOIN episodes e ON e.title_id = m.title_id
                           AND e.season  = m.parsed_season
                           AND e.episode = m.parsed_episode
      WHERE i.playlist_id = ?1
+       AND EXISTS (SELECT 1 FROM playlists pl WHERE pl.id = ?1 AND pl.profile_id = ?3)
      ORDER BY i.position, i.id";
 
-fn entries(conn: &Connection, playlist_id: i64, art: &str, frames: &Path) -> Result<Vec<PlaylistEntry>, String> {
+pub(crate) fn entries(conn: &Connection, playlist_id: i64, art: &str, frames: &Path) -> Result<Vec<PlaylistEntry>, String> {
     // A path compared as the system compares names, as `library_file` does.
     let sql = ENTRY_SELECT.replace("PATH_CMP", if cfg!(windows) { "COLLATE NOCASE" } else { "" });
     let mut stmt = conn.prepare_cached(&sql).map_err(to_string_err)?;
     let rows = stmt
-        .query_map(params![playlist_id, art], |r| {
+        .query_map(params![playlist_id, art, crate::profiles::current()], |r| {
             let file_id: Option<i64> = r.get(2)?;
             let root_kind: Option<String> = r.get(3)?;
             let title_kind: Option<String> = r.get(6)?;
@@ -183,17 +184,17 @@ fn entries(conn: &Connection, playlist_id: i64, art: &str, frames: &Path) -> Res
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(to_string_err)
 }
 
-fn summaries(conn: &Connection, art: &str, frames: &Path) -> Result<Vec<PlaylistSummary>, String> {
+pub(crate) fn summaries(conn: &Connection, art: &str, frames: &Path) -> Result<Vec<PlaylistSummary>, String> {
     type Row = (i64, String, Option<i64>, i64, PlayMode);
     let lists: Vec<Row> = {
         let mut stmt = conn
             .prepare(
                 "SELECT id, name, current_item, updated_at, shuffle, repeat_all FROM playlists
-                  ORDER BY updated_at DESC, id DESC",
+                  WHERE profile_id = ?1 ORDER BY updated_at DESC, id DESC",
             )
             .map_err(to_string_err)?;
         let rows = stmt
-            .query_map([], |r| {
+            .query_map([crate::profiles::current()], |r| {
                 let mode = PlayMode { shuffle: r.get::<_, i64>(4)? != 0, repeat: r.get::<_, i64>(5)? != 0 };
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, mode))
             })
@@ -242,8 +243,8 @@ fn step(
 fn play_mode(conn: &Connection, playlist_id: i64) -> Result<(PlayMode, Vec<i64>), String> {
     let row = conn
         .query_row(
-            "SELECT shuffle, repeat_all, shuffle_order FROM playlists WHERE id = ?1",
-            params![playlist_id],
+            "SELECT shuffle, repeat_all, shuffle_order FROM playlists WHERE id = ?1 AND profile_id = ?2",
+            params![playlist_id, crate::profiles::current()],
             |r| {
                 let mode = PlayMode { shuffle: r.get::<_, i64>(0)? != 0, repeat: r.get::<_, i64>(1)? != 0 };
                 Ok((mode, parse_order(&r.get::<_, String>(2)?)))
@@ -260,7 +261,10 @@ fn parse_order(text: &str) -> Vec<i64> {
 
 fn save_order(conn: &Connection, playlist_id: i64, order: &[i64]) -> Result<(), String> {
     let text = order.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-    conn.execute("UPDATE playlists SET shuffle_order = ?2 WHERE id = ?1", params![playlist_id, text])
+    conn.execute(
+        "UPDATE playlists SET shuffle_order = ?2 WHERE id = ?1 AND profile_id = ?3",
+        params![playlist_id, text, crate::profiles::current()],
+    )
         .map_err(to_string_err)?;
     Ok(())
 }
@@ -347,18 +351,32 @@ fn step_in_mode(
 // ---- changing ---------------------------------------------------------------
 
 fn touch(conn: &Connection, playlist_id: i64) -> Result<(), String> {
-    conn.execute("UPDATE playlists SET updated_at = ?2 WHERE id = ?1", params![playlist_id, now_secs()])
-        .map_err(to_string_err)?;
+    conn.execute(
+        "UPDATE playlists SET updated_at = ?2 WHERE id = ?1 AND profile_id = ?3",
+        params![playlist_id, now_secs(), crate::profiles::current()],
+    )
+    .map_err(to_string_err)?;
     Ok(())
 }
 
-fn create(conn: &Connection, name: &str) -> Result<i64, String> {
+/// Whether the playlist is the current profile's: items are reached by their
+/// playlist's id, so every change to them asks this first.
+fn owned(conn: &Connection, playlist_id: i64) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM playlists WHERE id = ?1 AND profile_id = ?2)",
+        params![playlist_id, crate::profiles::current()],
+        |r| r.get(0),
+    )
+    .map_err(to_string_err)
+}
+
+pub(crate) fn create(conn: &Connection, name: &str) -> Result<i64, String> {
     let name = name.trim();
     let name = if name.is_empty() { "Playlist" } else { name };
     let now = now_secs();
     conn.execute(
-        "INSERT INTO playlists (name, created_at, updated_at) VALUES (?1, ?2, ?2)",
-        params![name, now],
+        "INSERT INTO playlists (name, created_at, updated_at, profile_id) VALUES (?1, ?2, ?2, ?3)",
+        params![name, now, crate::profiles::current()],
     )
     .map_err(to_string_err)?;
     Ok(conn.last_insert_rowid())
@@ -368,7 +386,11 @@ fn create(conn: &Connection, name: &str) -> Result<i64, String> {
 /// imported list named like one there was a second with the same name.
 fn free_name(conn: &Connection, name: &str) -> Result<String, String> {
     let taken = |n: &str| -> Result<bool, String> {
-        conn.query_row("SELECT EXISTS(SELECT 1 FROM playlists WHERE name = ?1)", params![n], |r| r.get(0))
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM playlists WHERE name = ?1 AND profile_id = ?2)",
+            params![n, crate::profiles::current()],
+            |r| r.get(0),
+        )
             .map_err(to_string_err)
     };
     let name = name.trim();
@@ -385,7 +407,7 @@ fn free_name(conn: &Connection, name: &str) -> Result<String, String> {
     }
 }
 
-fn add(conn: &Connection, playlist_id: i64, items: &[NewItem]) -> Result<Added, String> {
+pub(crate) fn add(conn: &Connection, playlist_id: i64, items: &[NewItem]) -> Result<Added, String> {
     let tx = conn.unchecked_transaction().map_err(to_string_err)?;
     let result = add_rows(&tx, playlist_id, items)?;
     tx.commit().map_err(to_string_err)?;
@@ -394,6 +416,9 @@ fn add(conn: &Connection, playlist_id: i64, items: &[NewItem]) -> Result<Added, 
 
 /// [`add`] inside a transaction the caller holds.
 fn add_rows(tx: &Connection, playlist_id: i64, items: &[NewItem]) -> Result<Added, String> {
+    if !owned(tx, playlist_id)? {
+        return Err("No such playlist".into());
+    }
     // The same file twice is the same name as the system compares names.
     let same_path = if cfg!(windows) {
         "SELECT EXISTS (SELECT 1 FROM playlist_items WHERE playlist_id = ?1 AND path = ?2 COLLATE NOCASE)"
@@ -429,11 +454,13 @@ fn add_rows(tx: &Connection, playlist_id: i64, items: &[NewItem]) -> Result<Adde
 }
 
 /// Swap an item with the one before (`up`) or after it. At either end, nothing.
-fn shift(conn: &Connection, item_id: i64, up: bool) -> Result<(), String> {
+pub(crate) fn shift(conn: &Connection, item_id: i64, up: bool) -> Result<(), String> {
     let Some((playlist_id, position)) = conn
         .query_row(
-            "SELECT playlist_id, position FROM playlist_items WHERE id = ?1",
-            params![item_id],
+            "SELECT i.playlist_id, i.position FROM playlist_items i
+               JOIN playlists p ON p.id = i.playlist_id
+              WHERE i.id = ?1 AND p.profile_id = ?2",
+            params![item_id, crate::profiles::current()],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
         )
         .optional()
@@ -464,17 +491,23 @@ fn shift(conn: &Connection, item_id: i64, up: bool) -> Result<(), String> {
     tx.commit().map_err(to_string_err)
 }
 
-fn remove(conn: &Connection, item_id: i64) -> Result<(), String> {
+pub(crate) fn remove(conn: &Connection, item_id: i64) -> Result<(), String> {
     let playlist_id: Option<i64> = conn
-        .query_row("SELECT playlist_id FROM playlist_items WHERE id = ?1", params![item_id], |r| r.get(0))
+        .query_row(
+            "SELECT i.playlist_id FROM playlist_items i
+               JOIN playlists p ON p.id = i.playlist_id
+              WHERE i.id = ?1 AND p.profile_id = ?2",
+            params![item_id, crate::profiles::current()],
+            |r| r.get(0),
+        )
         .optional()
         .map_err(to_string_err)?;
     let Some(playlist_id) = playlist_id else { return Ok(()) };
     conn.execute("DELETE FROM playlist_items WHERE id = ?1", params![item_id])
         .map_err(to_string_err)?;
     conn.execute(
-        "UPDATE playlists SET current_item = NULL WHERE id = ?1 AND current_item = ?2",
-        params![playlist_id, item_id],
+        "UPDATE playlists SET current_item = NULL WHERE id = ?1 AND current_item = ?2 AND profile_id = ?3",
+        params![playlist_id, item_id, crate::profiles::current()],
     )
     .map_err(to_string_err)?;
     touch(conn, playlist_id)
@@ -649,7 +682,10 @@ pub fn rename_playlist(db: tauri::State<Db>, playlist_id: i64, name: String) -> 
         return Err("A playlist needs a name.".into());
     }
     let conn = db.0.lock().map_err(to_string_err)?;
-    conn.execute("UPDATE playlists SET name = ?2 WHERE id = ?1", params![playlist_id, name])
+    conn.execute(
+        "UPDATE playlists SET name = ?2 WHERE id = ?1 AND profile_id = ?3",
+        params![playlist_id, name, crate::profiles::current()],
+    )
         .map_err(to_string_err)?;
     Ok(())
 }
@@ -657,7 +693,10 @@ pub fn rename_playlist(db: tauri::State<Db>, playlist_id: i64, name: String) -> 
 #[tauri::command]
 pub fn delete_playlist(db: tauri::State<Db>, playlist_id: i64) -> Result<(), String> {
     let conn = db.0.lock().map_err(to_string_err)?;
-    conn.execute("DELETE FROM playlists WHERE id = ?1", params![playlist_id])
+    conn.execute(
+        "DELETE FROM playlists WHERE id = ?1 AND profile_id = ?2",
+        params![playlist_id, crate::profiles::current()],
+    )
         .map_err(to_string_err)?;
     Ok(())
 }
@@ -685,8 +724,8 @@ pub fn move_playlist_item(db: tauri::State<Db>, item_id: i64, up: bool) -> Resul
 pub fn set_playlist_current(db: tauri::State<Db>, playlist_id: i64, item_id: i64) -> Result<(), String> {
     let conn = db.0.lock().map_err(to_string_err)?;
     conn.execute(
-        "UPDATE playlists SET current_item = ?2, updated_at = ?3 WHERE id = ?1",
-        params![playlist_id, item_id, now_secs()],
+        "UPDATE playlists SET current_item = ?2, updated_at = ?3 WHERE id = ?1 AND profile_id = ?4",
+        params![playlist_id, item_id, now_secs(), crate::profiles::current()],
     )
     .map_err(to_string_err)?;
     Ok(())
@@ -729,8 +768,8 @@ pub fn set_playlist_mode(db: tauri::State<Db>, playlist_id: i64, mode: PlayMode)
     conn.execute(
         "UPDATE playlists SET shuffle_order = CASE WHEN shuffle = ?2 THEN shuffle_order ELSE '' END,
                               shuffle = ?2, repeat_all = ?3
-          WHERE id = ?1",
-        params![playlist_id, mode.shuffle as i64, mode.repeat as i64],
+          WHERE id = ?1 AND profile_id = ?4",
+        params![playlist_id, mode.shuffle as i64, mode.repeat as i64, crate::profiles::current()],
     )
     .map_err(to_string_err)?;
     Ok(())

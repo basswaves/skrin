@@ -194,7 +194,7 @@ pub fn save_progress(
 /// (so it can be resumed, `resume.ts`) but never takes the ✓ away — only
 /// un-watching by hand does (owner, 2026-10-24; it used to go after seconds of
 /// a re-watch).
-fn store_progress(
+pub(crate) fn store_progress(
     conn: &rusqlite::Connection,
     file_id: i64,
     position_secs: f64,
@@ -211,9 +211,9 @@ fn store_progress(
         crate::history::settle_old_copy(conn, file_id, length)?;
     }
     conn.execute(
-        "INSERT INTO playback_state (file_id, position_secs, duration_secs, completed, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(file_id) DO UPDATE SET
+        "INSERT INTO playback_state (file_id, position_secs, duration_secs, completed, updated_at, profile_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(profile_id, file_id) DO UPDATE SET
             position_secs = excluded.position_secs,
             duration_secs = excluded.duration_secs,
             completed     = MAX(playback_state.completed, excluded.completed),
@@ -221,7 +221,7 @@ fn store_progress(
             old_copy_secs = CASE WHEN excluded.completed = 1 THEN NULL ELSE old_copy_secs END,
             updated_at    = excluded.updated_at,
             fraction      = NULL",
-        params![file_id, position_secs, duration_secs, completed as i64, now],
+        params![file_id, position_secs, duration_secs, completed as i64, now, crate::profiles::current()],
     )
 }
 
@@ -248,9 +248,9 @@ pub fn set_watched(
     if watched {
         conn.execute(
             "INSERT INTO playback_state
-                (file_id, position_secs, duration_secs, completed, updated_at)
-             VALUES (?1, 0, NULL, 1, ?2)
-             ON CONFLICT(file_id) DO UPDATE SET
+                (file_id, position_secs, duration_secs, completed, updated_at, profile_id)
+             VALUES (?1, 0, NULL, 1, ?2, ?3)
+             ON CONFLICT(profile_id, file_id) DO UPDATE SET
                 completed  = 1,
                 -- The person says so of these bytes.
                 old_copy_secs = NULL,
@@ -258,12 +258,12 @@ pub fn set_watched(
                 position_secs = 0,
                 updated_at = excluded.updated_at,
                 fraction   = NULL",
-            params![file_id, now_secs()],
+            params![file_id, now_secs(), crate::profiles::current()],
         )
     } else {
         conn.execute(
-            "DELETE FROM playback_state WHERE file_id = ?1",
-            params![file_id],
+            "DELETE FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
+            params![file_id, crate::profiles::current()],
         )
     }
     .map_err(to_string_err)?;
@@ -280,8 +280,8 @@ pub fn get_progress(db: tauri::State<Db>, file_id: i64) -> Result<Option<Progres
     let conn = db.0.lock().map_err(to_string_err)?;
     conn.query_row(
         "SELECT position_secs, duration_secs, completed, fraction
-           FROM playback_state WHERE file_id = ?1",
-        params![file_id],
+           FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
+        params![file_id, crate::profiles::current()],
         |r| {
             Ok(Progress {
                 position_secs: r.get(0)?,
@@ -359,15 +359,15 @@ pub async fn get_loose_progress(
     .await
 }
 
-fn loose_progress(
+pub(crate) fn loose_progress(
     conn: &rusqlite::Connection,
     path: &str,
     size: i64,
 ) -> rusqlite::Result<Option<Progress>> {
     conn.query_row(
         "SELECT position_secs, duration_secs, completed FROM loose_playback
-          WHERE path = ?1 AND size = ?2",
-        params![path, size],
+          WHERE path = ?1 AND size = ?2 AND profile_id = ?3",
+        params![path, size, crate::profiles::current()],
         |r| {
             Ok(Progress {
                 position_secs: r.get(0)?,
@@ -411,7 +411,7 @@ pub async fn save_loose_progress(
     .await
 }
 
-fn store_loose(
+pub(crate) fn store_loose(
     conn: &rusqlite::Connection,
     path: &str,
     size: i64,
@@ -424,29 +424,30 @@ fn store_loose(
     // table past its size, so only then is it pruned.
     let known = conn
         .query_row(
-            "SELECT 1 FROM loose_playback WHERE path = ?1 AND size = ?2",
-            params![path, size],
+            "SELECT 1 FROM loose_playback WHERE path = ?1 AND size = ?2 AND profile_id = ?3",
+            params![path, size, crate::profiles::current()],
             |_| Ok(()),
         )
         .optional()?
         .is_some();
     conn.execute(
-        "INSERT INTO loose_playback (path, size, position_secs, duration_secs, completed, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(path, size) DO UPDATE SET
+        "INSERT INTO loose_playback (path, size, position_secs, duration_secs, completed, updated_at, profile_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(profile_id, path, size) DO UPDATE SET
             position_secs = excluded.position_secs,
             duration_secs = excluded.duration_secs,
             completed     = excluded.completed,
             updated_at    = excluded.updated_at",
-        params![path, size, position_secs, duration_secs, completed as i64, now],
+        params![path, size, position_secs, duration_secs, completed as i64, now, crate::profiles::current()],
     )?;
     if known {
         return Ok(());
     }
     conn.execute(
-        "DELETE FROM loose_playback WHERE rowid NOT IN
-            (SELECT rowid FROM loose_playback ORDER BY updated_at DESC, rowid DESC LIMIT ?1)",
-        params![LOOSE_KEEP],
+        "DELETE FROM loose_playback WHERE profile_id = ?2 AND rowid NOT IN
+            (SELECT rowid FROM loose_playback WHERE profile_id = ?2
+              ORDER BY updated_at DESC, rowid DESC LIMIT ?1)",
+        params![LOOSE_KEEP, crate::profiles::current()],
     )?;
     Ok(())
 }
@@ -481,7 +482,7 @@ const CONTINUE_SELECT: &str = "
            p.fraction
       FROM media_files m
       JOIN titles t ON t.id = m.title_id
-      LEFT JOIN playback_state p ON p.file_id = m.id
+      LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
       LEFT JOIN episodes e ON e.title_id = m.title_id
                           AND e.season  = m.parsed_season
                           AND e.episode = m.parsed_episode";
@@ -531,7 +532,7 @@ fn encode_episode_key(season: i64, episode: i64) -> i64 {
 /// `MAX(updated_at)` is deliberately the most recent activity on the *show*
 /// rather than the timestamp of the furthest episode. It is only used to order
 /// the rail, and "what did I last watch" is the question the rail answers.
-fn last_watched_per_series(conn: &rusqlite::Connection) -> Result<Vec<(i64, i64, i64)>, String> {
+pub(crate) fn last_watched_per_series(conn: &rusqlite::Connection) -> Result<Vec<(i64, i64, i64)>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT m.title_id,
@@ -541,7 +542,8 @@ fn last_watched_per_series(conn: &rusqlite::Connection) -> Result<Vec<(i64, i64,
                     MAX(p.updated_at)
                FROM playback_state p
                JOIN media_files m ON m.id = p.file_id
-              WHERE p.completed = 1
+              WHERE p.profile_id = :profile
+                AND p.completed = 1
                 AND m.missing = 0
                 AND m.title_id IS NOT NULL
                 AND m.parsed_season  IS NOT NULL
@@ -551,7 +553,7 @@ fn last_watched_per_series(conn: &rusqlite::Connection) -> Result<Vec<(i64, i64,
         .map_err(to_string_err)?;
 
     let rows = stmt
-        .query_map(named_params! { ":base": EPISODE_KEY_BASE }, |r| {
+        .query_map(named_params! { ":base": EPISODE_KEY_BASE, ":profile": crate::profiles::current() }, |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })
         .map_err(to_string_err)?;
@@ -585,7 +587,8 @@ pub fn continue_watching(
     let mut items: Vec<ContinueItem> = {
         let sql = format!(
             "{CONTINUE_SELECT}
-              WHERE p.completed = 0
+              WHERE p.profile_id = :profile
+                AND p.completed = 0
                 AND (p.position_secs >= :min OR p.fraction IS NOT NULL)
                 AND m.missing = 0
               -- Copies of one episode share a timestamp (see `history`); the
@@ -595,7 +598,7 @@ pub fn continue_watching(
         let mut stmt = conn.prepare(&sql).map_err(to_string_err)?;
         let rows = stmt
             .query_map(
-                named_params! { ":art": &art, ":min": MIN_RESUME_SECS },
+                named_params! { ":art": &art, ":min": MIN_RESUME_SECS, ":profile": crate::profiles::current() },
                 map_continue,
             )
             .map_err(to_string_err)?;
@@ -631,7 +634,7 @@ pub fn continue_watching(
 
         let mut item = hydrate
             .query_row(
-                named_params! { ":art": &art, ":file_id": next.file_id },
+                named_params! { ":art": &art, ":file_id": next.file_id, ":profile": crate::profiles::current() },
                 map_continue,
             )
             .map_err(to_string_err)?;
@@ -659,17 +662,17 @@ pub fn continue_watching(
 /// Compared against the card's own activity time, which for a "Next episode"
 /// card is the show's latest activity — so playing any episode of the show
 /// again brings it back, and nothing else does.
-fn hide_dismissed(
+pub(crate) fn hide_dismissed(
     conn: &rusqlite::Connection,
     items: &mut Vec<ContinueItem>,
 ) -> Result<(), String> {
     let mut stmt = conn
-        .prepare("SELECT dismissed_at FROM continue_dismissed WHERE title_id = ?1")
+        .prepare("SELECT dismissed_at FROM continue_dismissed WHERE title_id = ?1 AND profile_id = ?2")
         .map_err(to_string_err)?;
     let mut keep = Vec::with_capacity(items.len());
     for item in items.drain(..) {
         let dismissed: Option<i64> = stmt
-            .query_row(params![item.title_id], |r| r.get(0))
+            .query_row(params![item.title_id, crate::profiles::current()], |r| r.get(0))
             .map(Some)
             .or_else(|e| match e {
                 rusqlite::Error::QueryReturnedNoRows => Ok(None),
@@ -695,11 +698,11 @@ pub fn dismiss_continue(db: tauri::State<Db>, title_id: i64) -> Result<(), Strin
     dismiss(&conn, title_id, now_secs())
 }
 
-fn dismiss(conn: &rusqlite::Connection, title_id: i64, at: i64) -> Result<(), String> {
+pub(crate) fn dismiss(conn: &rusqlite::Connection, title_id: i64, at: i64) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO continue_dismissed (title_id, dismissed_at) VALUES (?1, ?2)
-         ON CONFLICT(title_id) DO UPDATE SET dismissed_at = excluded.dismissed_at",
-        params![title_id, at],
+        "INSERT INTO continue_dismissed (title_id, dismissed_at, profile_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT(profile_id, title_id) DO UPDATE SET dismissed_at = excluded.dismissed_at",
+        params![title_id, at, crate::profiles::current()],
     )
     .map_err(to_string_err)?;
     Ok(())
@@ -733,7 +736,7 @@ fn adjacent_from(
     let (cmp, order) = if forward { (">", "ASC") } else { ("<", "DESC") };
     let unwatched = if unwatched_only {
         "AND NOT EXISTS (SELECT 1 FROM playback_state ps
-                          WHERE ps.file_id = m.id AND ps.completed = 1)"
+                          WHERE ps.file_id = m.id AND ps.profile_id = ?4 AND ps.completed = 1)"
     } else {
         ""
     };
@@ -754,7 +757,8 @@ fn adjacent_from(
               ORDER BY m.parsed_season {order}, m.parsed_episode {order}
               LIMIT 1"
         ),
-        params![title_id, season, episode],
+        // ?4, the profile, is in the SQL only when asking for unwatched ones.
+        &params![title_id, season, episode, crate::profiles::current()][..if unwatched_only { 4 } else { 3 }],
         |r| {
             Ok(EpisodeRef {
                 file_id: r.get(0)?,
@@ -846,9 +850,13 @@ pub fn previous_episode(db: tauri::State<Db>, file_id: i64) -> Result<Option<Epi
 #[tauri::command]
 pub fn get_title_prefs(db: tauri::State<Db>, title_id: i64) -> Result<TitlePrefs, String> {
     let conn = db.0.lock().map_err(to_string_err)?;
+    title_prefs_of(&conn, title_id)
+}
+
+pub(crate) fn title_prefs_of(conn: &rusqlite::Connection, title_id: i64) -> Result<TitlePrefs, String> {
     conn.query_row(
-        "SELECT audio_lang, sub_lang, sub_enabled, sub2_lang FROM title_prefs WHERE title_id = ?1",
-        params![title_id],
+        "SELECT audio_lang, sub_lang, sub_enabled, sub2_lang FROM title_prefs WHERE title_id = ?1 AND profile_id = ?2",
+        params![title_id, crate::profiles::current()],
         |r| {
             Ok(TitlePrefs {
                 audio_lang: r.get(0)?,
@@ -878,10 +886,14 @@ pub fn set_title_prefs(
     prefs: TitlePrefs,
 ) -> Result<(), String> {
     let conn = db.0.lock().map_err(to_string_err)?;
+    store_title_prefs(&conn, title_id, &prefs)
+}
+
+pub(crate) fn store_title_prefs(conn: &rusqlite::Connection, title_id: i64, prefs: &TitlePrefs) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO title_prefs (title_id, audio_lang, sub_lang, sub_enabled, sub2_lang, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(title_id) DO UPDATE SET
+        "INSERT INTO title_prefs (title_id, audio_lang, sub_lang, sub_enabled, sub2_lang, updated_at, profile_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(profile_id, title_id) DO UPDATE SET
             audio_lang  = excluded.audio_lang,
             sub_lang    = excluded.sub_lang,
             sub_enabled = excluded.sub_enabled,
@@ -893,7 +905,8 @@ pub fn set_title_prefs(
             prefs.sub_lang,
             prefs.sub_enabled as i64,
             prefs.sub2_lang,
-            now_secs()
+            now_secs(),
+            crate::profiles::current()
         ],
     )
     .map_err(to_string_err)?;
@@ -1033,7 +1046,8 @@ mod tests {
     fn library() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
-            "CREATE TABLE continue_dismissed (title_id INTEGER PRIMARY KEY, dismissed_at INTEGER NOT NULL);",
+            "CREATE TABLE continue_dismissed (title_id INTEGER NOT NULL, dismissed_at INTEGER NOT NULL,
+                 profile_id INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (profile_id, title_id));",
         )
         .unwrap();
         conn

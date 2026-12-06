@@ -8,36 +8,82 @@ use crate::util::to_string_err;
 use crate::library::Db;
 use rusqlite::params;
 
+/// The settings that are a person's, not the household's or the computer's:
+/// kept per profile in `profile_settings` (schema v42 moved them there),
+/// with every `simkl_*` and `trakt_*` key but the app's own ids
+/// ([`APP_IDS`]): a watch-tracking account is the person's whose it is. The
+/// frontend's copy is `src/settings/profileKeys.ts`; a test holds the two and
+/// the migration equal.
+pub const PROFILE_KEYS: [&str; 19] = [
+    "lang_audio",
+    "lang_subs",
+    "subtitle_style",
+    "subtitles_sdh",
+    "forced_subs",
+    "opensubtitles_forced",
+    "audio_description",
+    "dialogue_boost",
+    "sound_levelling",
+    "sound_by_title",
+    "volume",
+    "theme_music",
+    "skip_mode",
+    "still_watching",
+    "credits_tail_secs",
+    "home_layout",
+    "mini_player",
+    "high_contrast",
+    "discord_presence",
+];
+
+/// Skrin's own ids at SIMKL and Trakt: the household's, not a person's.
+pub const APP_IDS: [&str; 3] = ["simkl_client_id", "trakt_client_id", "trakt_client_secret"];
+
+/// Whether `key` is kept per profile.
+pub fn is_profile_key(key: &str) -> bool {
+    PROFILE_KEYS.contains(&key)
+        || ((key.starts_with("simkl_") || key.starts_with("trakt_")) && !APP_IDS.contains(&key))
+}
+
+/// The stored value as it is, the current profile's first, then the
+/// household's: the one read path for every setting.
+fn stored(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    if is_profile_key(key) {
+        let own = conn
+            .query_row(
+                "SELECT value FROM profile_settings WHERE profile_id = ?2 AND key = ?1",
+                params![key, crate::profiles::current()],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?;
+        if own.is_some() {
+            return Ok(own);
+        }
+    }
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| {
+        r.get::<_, String>(0)
+    })
+    .optional()
+}
+
 /// Read one setting from an already-held connection.
 ///
 /// A blank value is treated as unset, so clearing a text field in Settings and
 /// never having filled it in mean the same thing — which is what a user who
 /// just emptied a box expects, and it saves every caller a `trim`.
 pub fn setting(conn: &rusqlite::Connection, key: &str) -> Option<String> {
-    conn.query_row(
-        "SELECT value FROM settings WHERE key = ?1",
-        params![key],
-        |r| r.get::<_, String>(0),
-    )
-    .ok()
-    .filter(|v| !v.trim().is_empty())
-    .and_then(|v| crate::secrets::from_storage(conn, key, v))
+    stored(conn, key)
+        .ok()
+        .flatten()
+        .filter(|v| !v.trim().is_empty())
+        .and_then(|v| crate::secrets::from_storage(conn, key, v))
 }
 
 #[tauri::command]
 pub fn get_setting(db: tauri::State<Db>, key: String) -> Result<Option<String>, String> {
     let conn = db.0.lock().map_err(to_string_err)?;
-    let stored = conn
-        .query_row(
-            "SELECT value FROM settings WHERE key = ?1",
-            params![&key],
-            |r| r.get::<_, String>(0),
-        )
-        .map(Some)
-        .or_else(|e| match e {
-            rusqlite::Error::QueryReturnedNoRows => Ok(None),
-            other => Err(to_string_err(other)),
-        })?;
+    let stored = stored(&conn, &key).map_err(to_string_err)?;
     // Sealed secrets are opened here; a blank one stays blank, as before.
     Ok(stored.and_then(|v| {
         if v.trim().is_empty() {
@@ -46,6 +92,38 @@ pub fn get_setting(db: tauri::State<Db>, key: String) -> Result<Option<String>, 
             crate::secrets::from_storage(&conn, &key, v)
         }
     }))
+}
+
+/// Write a value as stored (already sealed where it is a secret): a person's
+/// setting into the current profile, anything else into the household's.
+pub(crate) fn write_stored(conn: &rusqlite::Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+    if is_profile_key(key) {
+        conn.execute(
+            "INSERT INTO profile_settings (profile_id, key, value) VALUES (?3, ?1, ?2)
+             ON CONFLICT(profile_id, key) DO UPDATE SET value = excluded.value",
+            params![key, value, crate::profiles::current()],
+        )?;
+    } else {
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+    }
+    Ok(())
+}
+
+/// Remove a setting: the current profile's own, or the household's.
+pub fn clear(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<()> {
+    if is_profile_key(key) {
+        conn.execute(
+            "DELETE FROM profile_settings WHERE profile_id = ?2 AND key = ?1",
+            params![key, crate::profiles::current()],
+        )?;
+    } else {
+        conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -62,12 +140,7 @@ const PROVIDER_KEYS: [&str; 3] = ["tmdb_api_key", "omdb_api_key", "tmdb_builtin_
 pub(crate) fn store(conn: &rusqlite::Connection, key: &str, value: &str) -> Result<(), String> {
     let before = setting(conn, key);
     let kept = crate::secrets::for_storage(key, value);
-    conn.execute(
-        "INSERT INTO settings (key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![key, kept],
-    )
-    .map_err(to_string_err)?;
+    write_stored(conn, key, &kept).map_err(to_string_err)?;
 
     // Refused matches are not re-asked at every launch any more — the same
     // question gets the same answer. A new or changed provider key is the one

@@ -21,6 +21,7 @@ import * as fakeMedia3 from './fakeMedia3';
 import * as fakeMpv from './fakeMpv';
 import type { ContinueItem, EpisodeRef, Progress, SkipMarkers, TitlePrefs } from '../player/api';
 import type { About, CastMember, Episode, Studio, Title, TitleDetail } from '../ui/api';
+import { isProfileKey } from '../settings/profileKeys';
 
 // The setup this is ultimately for: a 4K HDR TV behind a receiver that takes
 // everything, next to this dev machine's SDR monitor and onboard sound — plus a
@@ -676,11 +677,76 @@ function filmFacts(fileId: number) {
 /** Episodes the provider lists that the library does not hold. */
 const MISSING = [{ titleId: SAGA_ID, season: 0, episode: 1, name: 'Behind the scenes' }];
 
+// ---- profiles (profiles.rs) -----------------------------------------------------
+// Each person's state is kept per profile, as the database keeps it by
+// `profile_id`. One unnamed profile is today's Skrin.
+
+interface MockProfile {
+  id: number;
+  uid: string;
+  name: string;
+  colour: number | null;
+  is_child: boolean;
+  rating_ceiling: string | null;
+  daily_minutes: number | null;
+  sort: number;
+  created_at: number;
+}
+const mockProfiles: MockProfile[] = [
+  { id: 1, uid: 'p1', name: '', colour: null, is_child: false, rating_ceiling: null, daily_minutes: null, sort: 0, created_at: 0 },
+];
+let mockProfile = 1;
+
+/**
+ * A Map whose contents are the current profile's: every read and write goes
+ * to `mockProfile`'s own, as every Rust query binds `profile_id`.
+ */
+class PerProfile<K, V> extends Map<K, V> {
+  private readonly own = new Map<number, Map<K, V>>();
+  private mine(): Map<K, V> {
+    let m = this.own.get(mockProfile);
+    if (!m) this.own.set(mockProfile, (m = new Map<K, V>()));
+    return m;
+  }
+  forget(profile: number) {
+    this.own.delete(profile);
+  }
+  override get(k: K) { return this.mine().get(k); }
+  override set(k: K, v: V) { this.mine().set(k, v); return this; }
+  override has(k: K) { return this.mine().has(k); }
+  override delete(k: K) { return this.mine().delete(k); }
+  override clear() { this.mine().clear(); }
+  override get size() { return this.mine().size; }
+  override entries() { return this.mine().entries(); }
+  override keys() { return this.mine().keys(); }
+  override values() { return this.mine().values(); }
+  override forEach(f: (v: V, k: K, m: Map<K, V>) => void) { this.mine().forEach(f); }
+  override [Symbol.iterator]() { return this.mine().entries(); }
+}
+
+/** Settings: a person's keys per profile, then the household's (settings.rs `stored`). */
+class ProfiledSettings extends Map<string, string> {
+  private readonly people = new PerProfile<string, string>();
+  forget(profile: number) {
+    this.people.forget(profile);
+  }
+  override get(k: string) {
+    return (isProfileKey(k) ? this.people.get(k) : undefined) ?? super.get(k);
+  }
+  override set(k: string, v: string) {
+    if (isProfileKey(k)) this.people.set(k, v);
+    else super.set(k, v);
+    return this;
+  }
+  override has(k: string) { return this.get(k) !== undefined; }
+  override delete(k: string) { return isProfileKey(k) ? this.people.delete(k) : super.delete(k); }
+}
+
 /** My list: title id → when it was added (a counter, so the order is exact). */
-const myList = new Map<number, number>();
+const myList = new PerProfile<number, number>();
 let myListClock = 0;
 
-const playback = new Map<
+const playback = new PerProfile<
   number,
   { position: number; duration: number | null; completed: boolean; updated: number; fraction?: number }
 >();
@@ -708,11 +774,11 @@ function traktResumeSync(): number {
   });
   return 1;
 }
-const prefs = new Map<number, TitlePrefs>();
-const dismissed = new Map<number, number>();
+const prefs = new PerProfile<number, TitlePrefs>();
+const dismissed = new PerProfile<number, number>();
 // `kinemaMockLook` ('full' | 'light'): the Look setting from the start, for the
 // screenshot flows (e2e/screens.e2e.ts), which compare both looks.
-const settings = new Map<string, string>([['tmdb_api_key', 'fixture']]);
+const settings = new ProfiledSettings([['tmdb_api_key', 'fixture']]);
 {
   const look = typeof localStorage !== 'undefined' ? localStorage.getItem('kinemaMockLook') : null;
   if (look) settings.set('look', look);
@@ -796,7 +862,7 @@ function shownVideos() {
   const listed = mockVideos.filter((v) => !mockRemoved.has(v.id));
   return only ? listed.filter((v) => v.dir === VIDEOS_ROOT.path) : listed;
 }
-const videoPrefs = new Map<string, TitlePrefs>();
+const videoPrefs = new PerProfile<string, TitlePrefs>();
 /** Files found or picked for a missing one (`relink_file`): there from then on. */
 const mockFound = new Set<string>();
 /** Library files taken out (`remove_missing_file`): no longer listed. */
@@ -1054,7 +1120,7 @@ const addedRoots: { id: number; path: string; kind: string; name: string | null;
 /** The video "started for" has been taken (opened_at_launch). */
 let openedTaken = false;
 /** Resume points of videos outside the library, by path. */
-const looseProgress = new Map<string, { position: number; duration: number | null }>();
+const looseProgress = new PerProfile<string, { position: number; duration: number | null }>();
 let playerOffered = false;
 /** Seek preview pictures "kept" (Settings → Advanced → Storage). */
 let mockPreviewFiles = 1440;
@@ -1711,7 +1777,13 @@ interface MockPlaylist {
   shuffle?: boolean;
   repeat?: boolean;
 }
-const playlists: MockPlaylist[] = [];
+/** Each profile's playlists (playlists.rs: per person, owner's answer 4). */
+const playlistsOf = new Map<number, MockPlaylist[]>();
+function playlistsNow(): MockPlaylist[] {
+  let lists = playlistsOf.get(mockProfile);
+  if (!lists) playlistsOf.set(mockProfile, (lists = []));
+  return lists;
+}
 let playlistSeq = 0;
 let playlistTick = 0;
 function mockPlaylistAdd(list: MockPlaylist, items: { path: string; file_id: number | null }[]) {
@@ -1729,7 +1801,7 @@ function mockPlaylistAdd(list: MockPlaylist, items: { path: string; file_id: num
 }
 function mockPlaylistMake(name: string): MockPlaylist {
   const list: MockPlaylist = { id: ++playlistSeq, name, current: null, updated: ++playlistTick, items: [] };
-  playlists.push(list);
+  playlistsNow().push(list);
   return list;
 }
 if (flag('kinemaMockPlaylists') === '1') {
@@ -1796,8 +1868,9 @@ function mockSummary(list: MockPlaylist) {
     repeat: list.repeat ?? false,
   };
 }
-const playlistOf = (id: number) => playlists.find((p) => p.id === id);
-const playlistHolding = (itemId: number) => playlists.find((p) => p.items.some((i) => i.item_id === itemId));
+const playlistOf = (id: number) => playlistsNow().find((p) => p.id === id);
+const playlistHolding = (itemId: number) =>
+  playlistsNow().find((p) => p.items.some((i) => i.item_id === itemId));
 
 type Handler = (args: Args) => unknown;
 
@@ -1853,7 +1926,7 @@ const handlers: Record<string, Handler> = {
           ...addedRoots,
         ]
       : [],
-  list_playlists: () => [...playlists].sort((a, b) => b.updated - a.updated).map(mockSummary),
+  list_playlists: () => [...playlistsNow()].sort((a, b) => b.updated - a.updated).map(mockSummary),
   playlist_entries: (a) => playlistOf(num(a, 'playlistId'))?.items.map(mockEntry) ?? [],
   create_playlist: (a) => mockPlaylistMake(String(a.name).trim() || 'Playlist').id,
   rename_playlist: (a) => {
@@ -1862,8 +1935,9 @@ const handlers: Record<string, Handler> = {
     return null;
   },
   delete_playlist: (a) => {
-    const at = playlists.findIndex((p) => p.id === num(a, 'playlistId'));
-    if (at >= 0) playlists.splice(at, 1);
+    const lists = playlistsNow();
+    const at = lists.findIndex((p) => p.id === num(a, 'playlistId'));
+    if (at >= 0) lists.splice(at, 1);
     return null;
   },
   add_to_playlist: (a) => {
@@ -1944,6 +2018,54 @@ const handlers: Record<string, Handler> = {
         ]
       : [],
   // My list (my_list.rs), newest first; kept for the mock's life.
+  // Profiles (profiles.rs), as the Rust commands answer.
+  list_profiles: () => [...mockProfiles].sort((x, y) => x.sort - y.sort || x.id - y.id),
+  current_profile: () => mockProfile,
+  set_current_profile: (a) => {
+    const id = num(a, 'id');
+    if (!mockProfiles.some((p) => p.id === id)) throw new Error(`No profile ${id}`);
+    mockProfile = id;
+    settings.set('profiles_last', String(id));
+    return null;
+  },
+  add_profile: (a) => {
+    const name = String(a.name ?? '').trim();
+    if (!name) throw new Error('A profile needs a name');
+    if (mockProfiles.some((p) => p.name.toLowerCase() === name.toLowerCase()))
+      throw new Error(`There is already a profile called ${name}`);
+    const profile: MockProfile = {
+      id: Math.max(...mockProfiles.map((p) => p.id)) + 1,
+      uid: `p${mockProfiles.length + 1}`,
+      name,
+      colour: a.colour == null ? null : Number(a.colour),
+      is_child: a.isChild === true,
+      rating_ceiling: null,
+      daily_minutes: null,
+      sort: Math.max(...mockProfiles.map((p) => p.sort)) + 1,
+      created_at: Math.floor(Date.now() / 1000),
+    };
+    mockProfiles.push(profile);
+    return profile;
+  },
+  rename_profile: (a) => {
+    const name = String(a.name ?? '').trim();
+    const profile = mockProfiles.find((p) => p.id === num(a, 'id'));
+    if (!name) throw new Error('A profile needs a name');
+    if (!profile) throw new Error(`No profile ${num(a, 'id')}`);
+    profile.name = name;
+    return null;
+  },
+  delete_profile: (a) => {
+    const id = num(a, 'id');
+    const at = mockProfiles.findIndex((p) => p.id === id);
+    if (at < 0) throw new Error(`No profile ${id}`);
+    if (mockProfiles.length <= 1) throw new Error('The last profile cannot be deleted');
+    mockProfiles.splice(at, 1);
+    for (const store of [myList, playback, prefs, dismissed, videoPrefs, looseProgress, settings]) store.forget(id);
+    playlistsOf.delete(id);
+    if (mockProfile === id) mockProfile = Math.min(...mockProfiles.map((p) => p.id));
+    return null;
+  },
   my_list: () => [...myList.entries()].sort((a, b) => b[1] - a[1]).map(([title_id, added_at]) => ({ title_id, added_at })),
   set_in_my_list: (a) => {
     const id = num(a, 'titleId');
@@ -3193,6 +3315,9 @@ const handlers: Record<string, Handler> = {
  * Install the mock. Must run before anything calls `invoke`, which in
  * practice means before the first render.
  */
+/** The handlers themselves, for unit tests of the mock's own rules. */
+export const mockHandlersForTests: Readonly<Record<string, Handler>> = handlers;
+
 export function installMockBackend(): void {
   mockWindows('main');
   mockIPC(

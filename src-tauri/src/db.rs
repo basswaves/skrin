@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use std::path::Path;
 
 /// The schema this build understands. Bump it with every new `SCHEMA_V*`.
-pub const SCHEMA_VERSION: i64 = 41;
+pub const SCHEMA_VERSION: i64 = 42;
 
 /// What can go wrong opening the library.
 ///
@@ -995,6 +995,201 @@ CREATE TABLE season_art (
 );
 "#;
 
+/// Schema version 42: profiles (DESIGN.md "Profiles"). One shared library,
+/// each person's own state on top. Every existing row becomes profile 1's,
+/// and profile 1 has no name: one unnamed profile is today's Skrin.
+///
+/// Eight per-profile tables change their key to start with `profile_id`;
+/// SQLite cannot alter a key, so each is rebuilt (new table, copy, drop,
+/// rename, indexes again) inside this one migration's transaction. Nothing
+/// refers to them, so dropping one cascades nowhere. `watch_history` and
+/// `playlists` only gain the column: `playlist_items` refers to `playlists`,
+/// and dropping it would empty every playlist through the cascade.
+///
+/// The per-person settings are moved, not copied, so nothing reads a stale
+/// one; `settings::is_profile_key` is the same rule (a test holds them equal).
+const SCHEMA_V42: &str = r#"
+CREATE TABLE profiles (
+    id             INTEGER PRIMARY KEY,
+    uid            TEXT    UNIQUE,
+    name           TEXT    NOT NULL DEFAULT '',
+    colour         INTEGER,
+    is_child       INTEGER NOT NULL DEFAULT 0,
+    rating_ceiling TEXT,
+    daily_minutes  INTEGER,
+    sort           INTEGER NOT NULL DEFAULT 0,
+    created_at     INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO profiles (id, uid, name, sort, created_at)
+VALUES (1, lower(hex(randomblob(16))), '', 0, CAST(strftime('%s', 'now') AS INTEGER));
+
+CREATE TABLE profile_roots (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    root_id    INTEGER NOT NULL REFERENCES library_roots(id) ON DELETE CASCADE,
+    PRIMARY KEY (profile_id, root_id)
+);
+CREATE TABLE profile_settings (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    key        TEXT    NOT NULL,
+    value      TEXT    NOT NULL,
+    PRIMARY KEY (profile_id, key)
+);
+CREATE TABLE watch_time (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    day        TEXT    NOT NULL,
+    secs       REAL    NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_id, day)
+);
+
+INSERT INTO profile_settings (profile_id, key, value)
+SELECT 1, key, value FROM settings WHERE key IN (
+    'lang_audio', 'lang_subs', 'subtitle_style', 'subtitles_sdh', 'forced_subs',
+    'opensubtitles_forced', 'audio_description', 'dialogue_boost', 'sound_levelling',
+    'sound_by_title', 'volume', 'theme_music', 'skip_mode', 'still_watching',
+    'credits_tail_secs', 'home_layout', 'mini_player', 'high_contrast', 'discord_presence'
+) OR ((key LIKE 'simkl\_%' ESCAPE '\' OR key LIKE 'trakt\_%' ESCAPE '\')
+      AND key NOT IN ('simkl_client_id', 'trakt_client_id', 'trakt_client_secret'));
+DELETE FROM settings WHERE key IN (
+    'lang_audio', 'lang_subs', 'subtitle_style', 'subtitles_sdh', 'forced_subs',
+    'opensubtitles_forced', 'audio_description', 'dialogue_boost', 'sound_levelling',
+    'sound_by_title', 'volume', 'theme_music', 'skip_mode', 'still_watching',
+    'credits_tail_secs', 'home_layout', 'mini_player', 'high_contrast', 'discord_presence'
+) OR ((key LIKE 'simkl\_%' ESCAPE '\' OR key LIKE 'trakt\_%' ESCAPE '\')
+      AND key NOT IN ('simkl_client_id', 'trakt_client_id', 'trakt_client_secret'));
+
+CREATE TABLE playback_state_new (
+    file_id       INTEGER NOT NULL REFERENCES media_files(id) ON DELETE CASCADE,
+    position_secs REAL    NOT NULL,
+    duration_secs REAL,
+    completed     INTEGER NOT NULL DEFAULT 0,
+    updated_at    INTEGER NOT NULL,
+    fraction      REAL,
+    old_copy_secs REAL,
+    profile_id    INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    PRIMARY KEY (profile_id, file_id)
+);
+INSERT INTO playback_state_new
+    (file_id, position_secs, duration_secs, completed, updated_at, fraction, old_copy_secs, profile_id)
+SELECT file_id, position_secs, duration_secs, completed, updated_at, fraction, old_copy_secs, 1
+  FROM playback_state;
+DROP TABLE playback_state;
+ALTER TABLE playback_state_new RENAME TO playback_state;
+CREATE INDEX idx_playback_updated ON playback_state(profile_id, updated_at DESC);
+CREATE INDEX idx_playback_file ON playback_state(file_id);
+
+CREATE TABLE title_prefs_new (
+    title_id    INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+    audio_lang  TEXT,
+    sub_lang    TEXT,
+    sub_enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at  INTEGER NOT NULL,
+    sub2_lang   TEXT,
+    profile_id  INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    PRIMARY KEY (profile_id, title_id)
+);
+INSERT INTO title_prefs_new (title_id, audio_lang, sub_lang, sub_enabled, updated_at, sub2_lang, profile_id)
+SELECT title_id, audio_lang, sub_lang, sub_enabled, updated_at, sub2_lang, 1 FROM title_prefs;
+DROP TABLE title_prefs;
+ALTER TABLE title_prefs_new RENAME TO title_prefs;
+CREATE INDEX idx_title_prefs_title ON title_prefs(title_id);
+
+CREATE TABLE continue_dismissed_new (
+    title_id     INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
+    dismissed_at INTEGER NOT NULL,
+    profile_id   INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    PRIMARY KEY (profile_id, title_id)
+);
+INSERT INTO continue_dismissed_new (title_id, dismissed_at, profile_id)
+SELECT title_id, dismissed_at, 1 FROM continue_dismissed;
+DROP TABLE continue_dismissed;
+ALTER TABLE continue_dismissed_new RENAME TO continue_dismissed;
+CREATE INDEX idx_continue_dismissed_title ON continue_dismissed(title_id);
+
+CREATE TABLE video_prefs_new (
+    dir         TEXT    NOT NULL,
+    audio_lang  TEXT,
+    sub_lang    TEXT,
+    sub_enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at  INTEGER NOT NULL,
+    sub2_lang   TEXT,
+    profile_id  INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    PRIMARY KEY (profile_id, dir)
+);
+INSERT INTO video_prefs_new (dir, audio_lang, sub_lang, sub_enabled, updated_at, sub2_lang, profile_id)
+SELECT dir, audio_lang, sub_lang, sub_enabled, updated_at, sub2_lang, 1 FROM video_prefs;
+DROP TABLE video_prefs;
+ALTER TABLE video_prefs_new RENAME TO video_prefs;
+
+CREATE TABLE video_dismissed_new (
+    dir          TEXT    NOT NULL,
+    dismissed_at INTEGER NOT NULL,
+    profile_id   INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    PRIMARY KEY (profile_id, dir)
+);
+INSERT INTO video_dismissed_new (dir, dismissed_at, profile_id)
+SELECT dir, dismissed_at, 1 FROM video_dismissed;
+DROP TABLE video_dismissed;
+ALTER TABLE video_dismissed_new RENAME TO video_dismissed;
+
+CREATE TABLE my_list_new (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT    NOT NULL,
+    provider    TEXT    NOT NULL,
+    provider_id TEXT    NOT NULL,
+    imdb_id     TEXT,
+    tmdb_id     TEXT,
+    added_at    INTEGER NOT NULL,
+    profile_id  INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    UNIQUE (profile_id, kind, provider, provider_id)
+);
+INSERT INTO my_list_new (id, kind, provider, provider_id, imdb_id, tmdb_id, added_at, profile_id)
+SELECT id, kind, provider, provider_id, imdb_id, tmdb_id, added_at, 1 FROM my_list;
+DROP TABLE my_list;
+ALTER TABLE my_list_new RENAME TO my_list;
+
+CREATE TABLE watch_outbox_new (
+    id          INTEGER PRIMARY KEY,
+    service     TEXT    NOT NULL,
+    key         TEXT    NOT NULL,
+    kind        TEXT    NOT NULL,
+    imdb_id     TEXT,
+    tmdb_id     TEXT,
+    season      INTEGER,
+    episode     INTEGER,
+    watched_at  INTEGER NOT NULL,
+    queued_at   INTEGER NOT NULL,
+    profile_id  INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    UNIQUE (profile_id, service, key)
+);
+INSERT INTO watch_outbox_new
+    (id, service, key, kind, imdb_id, tmdb_id, season, episode, watched_at, queued_at, profile_id)
+SELECT id, service, key, kind, imdb_id, tmdb_id, season, episode, watched_at, queued_at, 1
+  FROM watch_outbox;
+DROP TABLE watch_outbox;
+ALTER TABLE watch_outbox_new RENAME TO watch_outbox;
+
+CREATE TABLE loose_playback_new (
+    path          TEXT    NOT NULL,
+    size          INTEGER NOT NULL,
+    position_secs REAL    NOT NULL,
+    duration_secs REAL,
+    completed     INTEGER NOT NULL DEFAULT 0,
+    updated_at    INTEGER NOT NULL,
+    profile_id    INTEGER NOT NULL DEFAULT 1 REFERENCES profiles(id) ON DELETE CASCADE,
+    PRIMARY KEY (profile_id, path, size)
+);
+INSERT INTO loose_playback_new (path, size, position_secs, duration_secs, completed, updated_at, profile_id)
+SELECT path, size, position_secs, duration_secs, completed, updated_at, 1 FROM loose_playback;
+DROP TABLE loose_playback;
+ALTER TABLE loose_playback_new RENAME TO loose_playback;
+CREATE INDEX idx_loose_updated ON loose_playback(profile_id, updated_at DESC);
+
+ALTER TABLE watch_history ADD COLUMN profile_id INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX idx_history_profile ON watch_history(profile_id, provider, provider_id, season, episode);
+ALTER TABLE playlists ADD COLUMN profile_id INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX idx_playlists_profile ON playlists(profile_id);
+"#;
+
 /// How long a statement waits for the write lock before giving up.
 ///
 /// Load-bearing from the moment there is more than one connection. SQLite
@@ -1089,8 +1284,8 @@ pub fn open(path: &Path) -> Result<Connection, DbError> {
 fn clamp_future_times(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
     let limit = now + 86_400;
     let mut n = 0;
-    n += conn.execute("UPDATE playback_state SET updated_at = ?1 WHERE updated_at > ?2", [now, limit])?;
-    n += conn.execute("UPDATE loose_playback SET updated_at = ?1 WHERE updated_at > ?2", [now, limit])?;
+    n += conn.execute("UPDATE playback_state /* every profile: a clock fix */ SET updated_at = ?1 WHERE updated_at > ?2", [now, limit])?;
+    n += conn.execute("UPDATE loose_playback /* every profile: a clock fix */ SET updated_at = ?1 WHERE updated_at > ?2", [now, limit])?;
     n += conn.execute("UPDATE titles SET fetched_at = ?1 WHERE fetched_at > ?2", [now, limit])?;
     if n > 0 {
         crate::log!("library: {n} time(s) written while the clock ran ahead set back to now");
@@ -1167,8 +1362,20 @@ pub(crate) const SECRET_SETTINGS: [&str; 9] = [
 fn leave_secrets_out(copy: &Path) -> Result<(), DbError> {
     let clean = || -> rusqlite::Result<()> {
         let conn = Connection::open(copy)?;
+        // A copy made before an upgrade to v42 has no `profile_settings`.
+        let profiled: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'profile_settings')",
+            [],
+            |r| r.get(0),
+        )?;
         for key in SECRET_SETTINGS {
             conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+            if profiled {
+                conn.execute(
+                    "DELETE FROM profile_settings /* every profile: no copy keeps a sign-in */ WHERE key = ?1",
+                    [key],
+                )?;
+            }
         }
         Ok(())
     };
@@ -1380,7 +1587,7 @@ pub(crate) const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
     SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25,
     SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31,
     SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37, SCHEMA_V38,
-    SCHEMA_V39, SCHEMA_V40, SCHEMA_V41,
+    SCHEMA_V39, SCHEMA_V40, SCHEMA_V41, SCHEMA_V42,
 ];
 
 /// Bring the database up to [`SCHEMA_VERSION`].
@@ -2074,7 +2281,7 @@ mod tests {
             .prepare(&format!("EXPLAIN QUERY PLAN {}", crate::metadata::TITLE_SELECT))
             .unwrap();
         let rows = stmt
-            .query_map(rusqlite::named_params! { ":art": "" }, |r| r.get::<_, String>(3))
+            .query_map(rusqlite::named_params! { ":art": "", ":profile": 1 }, |r| r.get::<_, String>(3))
             .unwrap();
         rows.map(Result::unwrap).collect::<Vec<_>>().join("\n")
     }
@@ -2152,7 +2359,7 @@ mod tests {
             let start = std::time::Instant::now();
             let mut stmt = conn.prepare(crate::metadata::TITLE_SELECT).unwrap();
             let rows = stmt
-                .query_map(rusqlite::named_params! { ":art": "" }, crate::metadata::map_title)
+                .query_map(rusqlite::named_params! { ":art": "", ":profile": 1 }, crate::metadata::map_title)
                 .unwrap()
                 .count();
             eprintln!("A7-01 {label}: {rows} titles, {} ms", start.elapsed().as_millis());

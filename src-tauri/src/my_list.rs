@@ -28,13 +28,14 @@ const SAME_TITLE: &str = "e.kind = t.kind
           OR (e.tmdb_id IS NOT NULL AND e.tmdb_id = t.tmdb_id)
           OR (e.imdb_id IS NOT NULL AND e.imdb_id = t.imdb_id))";
 
-fn read(conn: &Connection) -> rusqlite::Result<Vec<ListEntry>> {
+pub(crate) fn read(conn: &Connection) -> rusqlite::Result<Vec<ListEntry>> {
     // Newest first: the rail starts with what was added last.
     let mut stmt = conn.prepare(&format!(
         "SELECT t.id, MIN(e.added_at) AS added FROM titles t JOIN my_list e ON {SAME_TITLE}
+          WHERE e.profile_id = ?1
           GROUP BY t.id ORDER BY added DESC, t.id DESC"
     ))?;
-    let rows = stmt.query_map([], |row| {
+    let rows = stmt.query_map([crate::profiles::current()], |row| {
         Ok(ListEntry {
             title_id: row.get(0)?,
             added_at: row.get(1)?,
@@ -43,26 +44,27 @@ fn read(conn: &Connection) -> rusqlite::Result<Vec<ListEntry>> {
     rows.collect()
 }
 
-fn set(conn: &Connection, title_id: i64, on: bool, now: i64) -> rusqlite::Result<()> {
+pub(crate) fn set(conn: &Connection, title_id: i64, on: bool, now: i64) -> rusqlite::Result<()> {
     if on {
         // Adding again keeps the first date: the place on the rail is when it
         // was first put there.
         conn.execute(
             &format!(
-                "INSERT OR IGNORE INTO my_list (kind, provider, provider_id, imdb_id, tmdb_id, added_at)
-                 SELECT t.kind, t.provider, t.provider_id, t.imdb_id, t.tmdb_id, ?2 FROM titles t
+                "INSERT OR IGNORE INTO my_list (kind, provider, provider_id, imdb_id, tmdb_id, added_at, profile_id)
+                 SELECT t.kind, t.provider, t.provider_id, t.imdb_id, t.tmdb_id, ?2, ?3 FROM titles t
                   WHERE t.id = ?1
-                    AND NOT EXISTS (SELECT 1 FROM my_list e WHERE {SAME_TITLE})"
+                    AND NOT EXISTS (SELECT 1 FROM my_list e WHERE e.profile_id = ?3 AND {SAME_TITLE})"
             ),
-            params![title_id, now],
+            params![title_id, now, crate::profiles::current()],
         )?;
     } else {
         conn.execute(
             &format!(
-                "DELETE FROM my_list WHERE id IN
-                   (SELECT e.id FROM my_list e JOIN titles t ON {SAME_TITLE} WHERE t.id = ?1)"
+                "DELETE FROM my_list WHERE profile_id = ?2 AND id IN
+                   (SELECT e.id FROM my_list e JOIN titles t ON {SAME_TITLE}
+                     WHERE t.id = ?1 AND e.profile_id = ?2)"
             ),
-            params![title_id],
+            params![title_id, crate::profiles::current()],
         )?;
     }
     Ok(())

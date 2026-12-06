@@ -84,7 +84,7 @@ pub fn from_storage(conn: &Connection, key: &str, stored: String) -> Option<Stri
     if !stored.trim().is_empty() {
         match seal(&stored) {
             Some(sealed) => {
-                let _ = conn.execute("UPDATE settings SET value = ?2 WHERE key = ?1", [key, sealed.as_str()]);
+                let _ = crate::settings::write_stored(conn, key, &sealed);
             }
             None => say_once(),
         }
@@ -162,13 +162,23 @@ mod tests {
 
     fn conn() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);").unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE profile_settings (profile_id INTEGER NOT NULL, key TEXT NOT NULL,
+                 value TEXT NOT NULL, PRIMARY KEY (profile_id, key));",
+        )
+        .unwrap();
         conn
     }
 
     #[cfg(windows)]
     fn raw(conn: &Connection, key: &str) -> String {
-        conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).unwrap()
+        conn.query_row(
+            "SELECT value FROM profile_settings WHERE key = ?1 UNION ALL SELECT value FROM settings WHERE key = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .unwrap()
     }
 
     #[test]

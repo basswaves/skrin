@@ -125,7 +125,7 @@ fn items_of(conn: &Connection, file_id: i64) -> rusqlite::Result<Vec<Item>> {
 /// through TMDB is still one show.
 const FIND: &str = "
     SELECT id, position_secs, completed, updated_at FROM watch_history
-     WHERE kind = :kind AND season IS :season AND episode IS :episode
+     WHERE profile_id = :profile AND kind = :kind AND season IS :season AND episode IS :episode
        AND ((:imdb IS NOT NULL AND imdb_id = :imdb)
          OR (:tmdb IS NOT NULL AND tmdb_id = :tmdb)
          OR (provider = :provider AND provider_id = :provider_id))
@@ -139,6 +139,7 @@ fn find(conn: &Connection, item: &Item) -> rusqlite::Result<Option<(i64, State)>
             ":kind": item.kind, ":season": item.season, ":episode": item.episode,
             ":imdb": item.imdb_id, ":tmdb": item.tmdb_id,
             ":provider": item.provider, ":provider_id": item.provider_id,
+            ":profile": crate::profiles::current(),
         },
         |r| {
             Ok((
@@ -156,8 +157,9 @@ fn find(conn: &Connection, item: &Item) -> rusqlite::Result<Option<(i64, State)>
 
 fn own_state(conn: &Connection, file_id: i64) -> rusqlite::Result<Option<State>> {
     conn.query_row(
-        "SELECT position_secs, completed, updated_at FROM playback_state WHERE file_id = ?1",
-        [file_id],
+        "SELECT position_secs, completed, updated_at FROM playback_state
+          WHERE file_id = ?1 AND profile_id = ?2",
+        [file_id, crate::profiles::current()],
         |r| {
             Ok(State {
                 position_secs: r.get(0)?,
@@ -172,14 +174,14 @@ fn own_state(conn: &Connection, file_id: i64) -> rusqlite::Result<Option<State>>
 /// Write a copy's state, keeping its own duration.
 fn set_own_state(conn: &Connection, file_id: i64, state: State) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO playback_state (file_id, position_secs, duration_secs, completed, updated_at)
-         VALUES (?1, ?2, NULL, ?3, ?4)
-         ON CONFLICT(file_id) DO UPDATE SET
+        "INSERT INTO playback_state (file_id, position_secs, duration_secs, completed, updated_at, profile_id)
+         VALUES (?1, ?2, NULL, ?3, ?4, ?5)
+         ON CONFLICT(profile_id, file_id) DO UPDATE SET
             position_secs = excluded.position_secs,
             completed     = excluded.completed,
             updated_at    = excluded.updated_at,
             fraction      = NULL",
-        params![file_id, state.position_secs, state.completed as i64, state.updated_at],
+        params![file_id, state.position_secs, state.completed as i64, state.updated_at, crate::profiles::current()],
     )?;
     Ok(())
 }
@@ -263,13 +265,13 @@ pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
                     "UPDATE watch_history
                         SET position_secs = ?2, completed = ?3, updated_at = ?4,
                             duration_secs = (SELECT duration_secs FROM playback_state
-                                              WHERE file_id = ?5),
+                                              WHERE file_id = ?5 AND profile_id = ?9),
                             imdb_id = COALESCE(imdb_id, ?6), tmdb_id = COALESCE(tmdb_id, ?7),
                             label = ?8
-                      WHERE id = ?1",
+                      WHERE id = ?1 AND profile_id = ?9",
                     params![
                         id, s.position_secs, s.completed as i64, s.updated_at, file_id,
-                        item.imdb_id, item.tmdb_id, item.label
+                        item.imdb_id, item.tmdb_id, item.label, crate::profiles::current()
                     ],
                 )?;
             }
@@ -277,19 +279,23 @@ pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
                 conn.execute(
                     "INSERT INTO watch_history
                         (kind, provider, provider_id, imdb_id, tmdb_id, season, episode, label,
-                         position_secs, duration_secs, completed, updated_at)
+                         position_secs, duration_secs, completed, updated_at, profile_id)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-                             (SELECT duration_secs FROM playback_state WHERE file_id = ?12),
-                             ?10, ?11)",
+                             (SELECT duration_secs FROM playback_state
+                               WHERE file_id = ?12 AND profile_id = ?13),
+                             ?10, ?11, ?13)",
                     params![
                         item.kind, item.provider, item.provider_id, item.imdb_id, item.tmdb_id,
                         item.season, item.episode, item.label, s.position_secs,
-                        s.completed as i64, s.updated_at, file_id
+                        s.completed as i64, s.updated_at, file_id, crate::profiles::current()
                     ],
                 )?;
             }
             (None, Some((id, _))) => {
-                conn.execute("DELETE FROM watch_history WHERE id = ?1", [id])?;
+                conn.execute(
+                    "DELETE FROM watch_history WHERE id = ?1 AND profile_id = ?2",
+                    [id, crate::profiles::current()],
+                )?;
             }
             (None, None) => {}
         }
@@ -299,7 +305,10 @@ pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
         match state {
             Some(s) => set_own_state(conn, copy, s)?,
             None => {
-                conn.execute("DELETE FROM playback_state WHERE file_id = ?1", [copy])?;
+                conn.execute(
+                    "DELETE FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
+                    [copy, crate::profiles::current()],
+                )?;
             }
         }
     }
@@ -312,7 +321,19 @@ pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
 /// Newer, not merely present: a file re-linked to the title it already had
 /// must not have a fresher resume point of its own overwritten by an older
 /// one.
+///
+/// For every profile: matching is the household's, each person's history is
+/// their own.
 pub fn restore(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<usize> {
+    let mut restored = 0;
+    for profile in crate::profiles::ids(conn)? {
+        restored += crate::profiles::with(profile, || restore_here(conn, file_ids))?;
+    }
+    Ok(restored)
+}
+
+/// [`restore`] for the current profile only.
+fn restore_here(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<usize> {
     let mut restored = 0;
     for &file_id in file_ids {
         let items = items_of(conn, file_id)?;
@@ -408,27 +429,27 @@ pub fn merge(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
                     SET position_secs = ?2, completed = ?3, updated_at = ?4,
                         duration_secs = COALESCE(?5, duration_secs),
                         imdb_id = COALESCE(imdb_id, ?6), tmdb_id = COALESCE(tmdb_id, ?7)
-                  WHERE id = ?1",
-                params![id, position, c.completed as i64, at, c.duration_secs, item.imdb_id, item.tmdb_id],
+                  WHERE id = ?1 AND profile_id = ?8",
+                params![id, position, c.completed as i64, at, c.duration_secs, item.imdb_id, item.tmdb_id, crate::profiles::current()],
             )?;
         }
         None => {
             conn.execute(
                 "INSERT INTO watch_history
                     (kind, provider, provider_id, imdb_id, tmdb_id, season, episode, label,
-                     position_secs, duration_secs, completed, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     position_secs, duration_secs, completed, updated_at, profile_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     item.kind, item.provider, item.provider_id, item.imdb_id, item.tmdb_id,
                     item.season, item.episode, item.label, position, c.duration_secs,
-                    c.completed as i64, at
+                    c.completed as i64, at, crate::profiles::current()
                 ],
             )?;
         }
     }
     // Every copy in the library; file ids start at 1, so 0 excludes none.
     let copies = copies_of(conn, 0, std::slice::from_ref(&item))?;
-    restore(conn, &copies)?;
+    restore_here(conn, &copies)?;
     Ok(outcome)
 }
 
@@ -456,7 +477,7 @@ const PARTIAL_OF_RUNTIME: f64 = 0.5;
 /// the old copy's would fetch another release's markers.
 pub fn file_changed_size(conn: &Connection, file_id: i64) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE playback_state
+        "UPDATE playback_state /* every profile: the file changed, for everyone's tick */
             SET old_copy_secs = CASE WHEN completed = 1
                                      THEN COALESCE(old_copy_secs, duration_secs) END,
                 duration_secs = NULL
@@ -466,31 +487,53 @@ pub fn file_changed_size(conn: &Connection, file_id: i64) -> rusqlite::Result<()
     // Without ffprobe, and with the film not played again, the metadata is the
     // only length there is.
     if let Some(runtime) = runtime_secs(conn, file_id)? {
-        if old_copy_secs(conn, file_id)?.is_some_and(|old| old < runtime * PARTIAL_OF_RUNTIME) {
-            crate::log!("history: file {file_id} changed size; its old copy was partial");
-            forget_tick(conn, file_id)?;
+        for profile in profiles_holding(conn, file_id)? {
+            crate::profiles::with(profile, || -> rusqlite::Result<()> {
+                if old_copy_secs(conn, file_id)?.is_some_and(|old| old < runtime * PARTIAL_OF_RUNTIME) {
+                    crate::log!("history: file {file_id} changed size; its old copy was partial");
+                    forget_tick(conn, file_id)?;
+                }
+                Ok(())
+            })?;
         }
     }
     Ok(())
+}
+
+/// Every profile with a state for this file: what a file's own change (its
+/// size, its length) is checked against, for each person's tick.
+fn profiles_holding(conn: &Connection, file_id: i64) -> rusqlite::Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT profile_id FROM playback_state /* every profile: lists them */ WHERE file_id = ?1",
+    )?;
+    let rows = stmt.query_map([file_id], |r| r.get(0))?;
+    rows.collect()
 }
 
 /// The file's new length has become known, from reading the file or from the
 /// player. If it shows the old copy was partial, the tick was never real.
 /// Otherwise the old length stays: a file still arriving may be longer next time.
 pub fn settle_old_copy(conn: &Connection, file_id: i64, new_secs: f64) -> rusqlite::Result<()> {
-    if new_secs > 0.0
-        && old_copy_secs(conn, file_id)?.is_some_and(|old| old < new_secs * PARTIAL_OF_NEW)
-    {
-        crate::log!("history: file {file_id} is longer than the copy marked watched; tick cleared");
-        forget_tick(conn, file_id)?;
+    if new_secs <= 0.0 {
+        return Ok(());
+    }
+    for profile in profiles_holding(conn, file_id)? {
+        crate::profiles::with(profile, || -> rusqlite::Result<()> {
+            if old_copy_secs(conn, file_id)?.is_some_and(|old| old < new_secs * PARTIAL_OF_NEW) {
+                crate::log!("history: file {file_id} is longer than the copy marked watched; tick cleared");
+                forget_tick(conn, file_id)?;
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
 
 fn old_copy_secs(conn: &Connection, file_id: i64) -> rusqlite::Result<Option<f64>> {
     conn.query_row(
-        "SELECT old_copy_secs FROM playback_state WHERE file_id = ?1 AND completed = 1",
-        [file_id],
+        "SELECT old_copy_secs FROM playback_state
+          WHERE file_id = ?1 AND profile_id = ?2 AND completed = 1",
+        [file_id, crate::profiles::current()],
         |r| r.get(0),
     )
     .optional()
@@ -518,8 +561,9 @@ fn runtime_secs(conn: &Connection, file_id: i64) -> rusqlite::Result<Option<f64>
 /// Forget a tick that was never real, in the history too. The position is kept.
 fn forget_tick(conn: &Connection, file_id: i64) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE playback_state SET completed = 0, old_copy_secs = NULL WHERE file_id = ?1",
-        [file_id],
+        "UPDATE playback_state SET completed = 0, old_copy_secs = NULL
+          WHERE file_id = ?1 AND profile_id = ?2",
+        [file_id, crate::profiles::current()],
     )?;
     forget_completion(conn, file_id)
 }
@@ -528,8 +572,9 @@ fn forget_completion(conn: &Connection, file_id: i64) -> rusqlite::Result<()> {
     for item in items_of(conn, file_id)? {
         if let Some((id, _)) = find(conn, &item)? {
             conn.execute(
-                "UPDATE watch_history SET completed = 0, duration_secs = NULL WHERE id = ?1",
-                [id],
+                "UPDATE watch_history SET completed = 0, duration_secs = NULL
+                  WHERE id = ?1 AND profile_id = ?2",
+                [id, crate::profiles::current()],
             )?;
         }
     }
@@ -576,7 +621,7 @@ mod tests {
         conn.execute(
             "INSERT INTO playback_state (file_id, position_secs, duration_secs, completed, updated_at)
              VALUES (?1, ?2, 1800, ?3, ?4)
-             ON CONFLICT(file_id) DO UPDATE SET position_secs = excluded.position_secs,
+             ON CONFLICT(profile_id, file_id) DO UPDATE SET position_secs = excluded.position_secs,
                  completed = excluded.completed, updated_at = excluded.updated_at",
             params![file_id, position, completed as i64, at],
         )

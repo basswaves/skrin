@@ -63,6 +63,7 @@ mod opened;
 mod opensubtitles;
 mod places;
 mod playlists;
+mod profiles;
 mod playback;
 mod power;
 mod dynamic_hdr;
@@ -246,6 +247,7 @@ fn open_library(app: &tauri::AppHandle) -> Result<(), String> {
 
     // Before anything can ask the internet for something.
     net::reload(&primary);
+    profiles::load(&primary);
     app.manage(Db(Mutex::new(primary)));
     app.manage(ScanDb(Mutex::new(scanner)));
     app.manage(jobs::Jobs::default());
@@ -636,6 +638,12 @@ pub fn run() {
             moving::moved_match_done,
             my_list::my_list,
             my_list::set_in_my_list,
+            profiles::list_profiles,
+            profiles::current_profile,
+            profiles::set_current_profile,
+            profiles::add_profile,
+            profiles::rename_profile,
+            profiles::delete_profile,
             versions::title_versions,
             versions::version_choice,
             versions::choose_version,

@@ -140,13 +140,13 @@ fn videos_of(conn: &Connection, root_id: Option<i64>, frames: &Path) -> Result<V
                     COALESCE(p.position_secs, 0), p.duration_secs, COALESCE(p.completed, 0)
                FROM media_files m
                JOIN library_roots r ON r.id = m.root_id
-               LEFT JOIN playback_state p ON p.file_id = m.id
+               LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?2
               WHERE r.kind = 'videos' AND m.missing = 0
                 AND (?1 IS NULL OR m.root_id = ?1)",
         )
         .map_err(to_string_err)?;
     let rows = stmt
-        .query_map(params![root_id], |r| {
+        .query_map(params![root_id, crate::profiles::current()], |r| {
             let id: i64 = r.get(0)?;
             Ok(VideoItem {
                 id,
@@ -245,11 +245,11 @@ pub fn get_video_prefs(db: tauri::State<Db>, file_id: i64) -> Result<TitlePrefs,
     prefs_for(&conn, file_id)
 }
 
-fn prefs_for(conn: &Connection, file_id: i64) -> Result<TitlePrefs, String> {
+pub(crate) fn prefs_for(conn: &Connection, file_id: i64) -> Result<TitlePrefs, String> {
     let Some(dir) = dir_of(conn, file_id)? else { return Ok(no_prefs()) };
     conn.query_row(
-        "SELECT audio_lang, sub_lang, sub_enabled, sub2_lang FROM video_prefs WHERE dir = ?1",
-        params![dir],
+        "SELECT audio_lang, sub_lang, sub_enabled, sub2_lang FROM video_prefs WHERE dir = ?1 AND profile_id = ?2",
+        params![dir, crate::profiles::current()],
         |r| {
             Ok(TitlePrefs {
                 audio_lang: r.get(0)?,
@@ -275,12 +275,12 @@ pub fn set_video_prefs(db: tauri::State<Db>, file_id: i64, prefs: TitlePrefs) ->
     store_prefs(&conn, file_id, &prefs)
 }
 
-fn store_prefs(conn: &Connection, file_id: i64, prefs: &TitlePrefs) -> Result<(), String> {
+pub(crate) fn store_prefs(conn: &Connection, file_id: i64, prefs: &TitlePrefs) -> Result<(), String> {
     let Some(dir) = dir_of(conn, file_id)? else { return Ok(()) };
     conn.execute(
-        "INSERT INTO video_prefs (dir, audio_lang, sub_lang, sub_enabled, sub2_lang, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(dir) DO UPDATE SET
+        "INSERT INTO video_prefs (dir, audio_lang, sub_lang, sub_enabled, sub2_lang, updated_at, profile_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(profile_id, dir) DO UPDATE SET
             audio_lang  = excluded.audio_lang,
             sub_lang    = excluded.sub_lang,
             sub_enabled = excluded.sub_enabled,
@@ -292,7 +292,8 @@ fn store_prefs(conn: &Connection, file_id: i64, prefs: &TitlePrefs) -> Result<()
             prefs.sub_lang,
             prefs.sub_enabled as i64,
             prefs.sub2_lang,
-            now_secs()
+            now_secs(),
+            crate::profiles::current()
         ],
     )
     .map_err(to_string_err)?;
@@ -316,15 +317,16 @@ pub fn continue_items(
                FROM playback_state p
                JOIN media_files m ON m.id = p.file_id
                JOIN library_roots r ON r.id = m.root_id
-              WHERE r.kind = 'videos' AND m.missing = 0
+              WHERE p.profile_id = ?2 AND r.kind = 'videos' AND m.missing = 0
                 AND p.completed = 0 AND p.position_secs >= ?1
                 AND NOT EXISTS (SELECT 1 FROM video_dismissed d
-                                 WHERE d.dir = m.parent_dir AND d.dismissed_at >= p.updated_at)
+                                 WHERE d.profile_id = ?2 AND d.dir = m.parent_dir
+                                   AND d.dismissed_at >= p.updated_at)
               ORDER BY p.updated_at DESC",
         )
         .map_err(to_string_err)?;
     let rows = stmt
-        .query_map(params![min_secs], |r| {
+        .query_map(params![min_secs, crate::profiles::current()], |r| {
             let id: i64 = r.get(0)?;
             let dir: String = r.get(2)?;
             Ok(crate::playback::ContinueItem {
@@ -358,11 +360,15 @@ pub fn continue_items(
 #[tauri::command]
 pub fn dismiss_continue_video(db: tauri::State<Db>, file_id: i64) -> Result<(), String> {
     let conn = db.0.lock().map_err(to_string_err)?;
-    let Some(dir) = dir_of(&conn, file_id)? else { return Ok(()) };
+    dismiss_dir(&conn, file_id)
+}
+
+pub(crate) fn dismiss_dir(conn: &Connection, file_id: i64) -> Result<(), String> {
+    let Some(dir) = dir_of(conn, file_id)? else { return Ok(()) };
     conn.execute(
-        "INSERT INTO video_dismissed (dir, dismissed_at) VALUES (?1, ?2)
-         ON CONFLICT(dir) DO UPDATE SET dismissed_at = excluded.dismissed_at",
-        params![dir, now_secs()],
+        "INSERT INTO video_dismissed (dir, dismissed_at, profile_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT(profile_id, dir) DO UPDATE SET dismissed_at = excluded.dismissed_at",
+        params![dir, now_secs(), crate::profiles::current()],
     )
     .map_err(to_string_err)?;
     Ok(())

@@ -210,6 +210,30 @@ Each stage is independently re-runnable. Re-parsing never re-reads the filesyste
 re-matching never re-parses. This matters when iterating on rules against a library on
 a NAS.
 
+### Profiles (schema v42)
+
+One shared library (files, matches, artwork, badges, folders) with each
+person's state on top. `profiles` holds the people (`uid` names one on other
+devices; profile 1 is created with no name, and one unnamed profile is
+Skrin as it always was). Ten tables carry `profile_id`: `playback_state`,
+`watch_history`, `loose_playback`, `continue_dismissed`, `video_dismissed`,
+`title_prefs`, `video_prefs`, `my_list`, `playlists` (with `playlist_items`
+through it) and `watch_outbox`; with them `profile_settings`, `watch_time`
+and `profile_roots` (a child's folders). The v42 migration rebuilt the eight
+whose key changed inside its one transaction, after the usual safety copy,
+and gave every existing row to profile 1.
+
+The current profile is one value in Rust (`profiles.rs`, default 1, the last
+used at start), and every query on those tables binds it as `profile_id = ?`
+— never through a view, which would break their UPSERTs. A test reads every
+SQL string in `src-tauri/src` and fails when one naming a per-profile table
+leaves `profile_id` out; the few that rightly touch every profile (a folder
+moved, a title matched again, a clock fix) say so in their SQL and are listed
+in the test. A person's settings (languages, subtitle look, sound, Home's
+layout, SIMKL and Trakt sign-ins) are read through one helper, the profile's
+own first and the household's after (`settings.rs`); the frontend keeps the
+same list in `src/settings/profileKeys.ts`.
+
 ### Platforms
 
 Windows, Linux and Android (an early version since 0.10.0) ship from the same

@@ -346,9 +346,7 @@ fn wanted(
     duration: Option<f64>,
     paused: bool,
 ) -> rusqlite::Result<Option<Value>> {
-    let on: Option<String> = conn
-        .query_row("SELECT value FROM settings WHERE key = ?1", params![SETTING], |r| r.get(0))
-        .optional()?;
+    let on = crate::settings::setting(conn, SETTING);
     if offline || on.as_deref() != Some("on") {
         return Ok(None);
     }
@@ -387,6 +385,8 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+             CREATE TABLE profile_settings (profile_id INTEGER, key TEXT, value TEXT,
+                                            PRIMARY KEY (profile_id, key));
              CREATE TABLE titles (id INTEGER PRIMARY KEY, kind TEXT, provider TEXT,
                                   title TEXT, poster_url TEXT);
              CREATE TABLE episodes (title_id INTEGER, season INTEGER, episode INTEGER, name TEXT);

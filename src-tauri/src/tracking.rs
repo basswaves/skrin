@@ -93,9 +93,7 @@ pub fn store(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
 }
 
 pub fn clear(conn: &Connection, key: &str) -> Result<(), String> {
-    conn.execute("DELETE FROM settings WHERE key = ?1", [key])
-        .map(|_| ())
-        .map_err(to_string_err)
+    crate::settings::clear(conn, key).map_err(to_string_err)
 }
 
 /// Keep a sign-in, and with it forget any earlier refusal.
@@ -309,8 +307,8 @@ pub fn queue(
     let key = item_key(kind, imdb_id, tmdb_id, season, episode);
     let added = conn.execute(
         "INSERT OR IGNORE INTO watch_outbox
-            (service, key, kind, imdb_id, tmdb_id, season, episode, watched_at, queued_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            (service, key, kind, imdb_id, tmdb_id, season, episode, watched_at, queued_at, profile_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             service,
             key,
@@ -320,7 +318,8 @@ pub fn queue(
             if is_film { None } else { season },
             if is_film { None } else { episode },
             watched_at,
-            now_secs()
+            now_secs(),
+            crate::profiles::current()
         ],
     )?;
     Ok(added > 0)
@@ -359,9 +358,9 @@ pub fn finished_history(conn: &Connection) -> rusqlite::Result<Vec<Finished>> {
     let mut stmt = conn.prepare(
         "SELECT kind, imdb_id, tmdb_id, season, episode, updated_at
            FROM watch_history
-          WHERE completed = 1",
+          WHERE completed = 1 AND profile_id = ?1",
     )?;
-    let rows = stmt.query_map([], |r| {
+    let rows = stmt.query_map([crate::profiles::current()], |r| {
         Ok(Finished {
             kind: r.get(0)?,
             imdb_id: r.get(1)?,
@@ -409,9 +408,9 @@ pub struct Waiting {
 pub fn waiting(conn: &Connection, service: &str, limit: usize) -> rusqlite::Result<Vec<Waiting>> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, imdb_id, tmdb_id, season, episode, watched_at
-           FROM watch_outbox WHERE service = ?1 ORDER BY id LIMIT ?2",
+           FROM watch_outbox WHERE service = ?1 AND profile_id = ?3 ORDER BY id LIMIT ?2",
     )?;
-    let rows = stmt.query_map(params![service, limit as i64], |r| {
+    let rows = stmt.query_map(params![service, limit as i64, crate::profiles::current()], |r| {
         Ok(Waiting {
             id: r.get(0)?,
             is_film: r.get::<_, String>(1)? == "movie",
@@ -427,8 +426,8 @@ pub fn waiting(conn: &Connection, service: &str, limit: usize) -> rusqlite::Resu
 
 pub fn waiting_count(conn: &Connection, service: &str) -> i64 {
     conn.query_row(
-        "SELECT COUNT(*) FROM watch_outbox WHERE service = ?1",
-        params![service],
+        "SELECT COUNT(*) FROM watch_outbox WHERE service = ?1 AND profile_id = ?2",
+        params![service, crate::profiles::current()],
         |r| r.get(0),
     )
     .unwrap_or(0)
@@ -436,14 +435,20 @@ pub fn waiting_count(conn: &Connection, service: &str) -> i64 {
 
 pub fn forget_sent(conn: &Connection, sent: &[Waiting]) -> rusqlite::Result<()> {
     for row in sent {
-        conn.execute("DELETE FROM watch_outbox WHERE id = ?1", params![row.id])?;
+        conn.execute(
+            "DELETE FROM watch_outbox WHERE id = ?1 AND profile_id = ?2",
+            params![row.id, crate::profiles::current()],
+        )?;
     }
     Ok(())
 }
 
 /// Everything waiting for one service — on disconnecting it.
 pub fn forget_all(conn: &Connection, service: &str) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM watch_outbox WHERE service = ?1", params![service])?;
+    conn.execute(
+        "DELETE FROM watch_outbox WHERE service = ?1 AND profile_id = ?2",
+        params![service, crate::profiles::current()],
+    )?;
     Ok(())
 }
 

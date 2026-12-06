@@ -301,7 +301,7 @@ pub(crate) fn about_for(conn: &rusqlite::Connection, art: &str, title_id: i64) -
                    AND EXISTS (SELECT 1 FROM media_files m WHERE m.title_id = t.id AND m.missing = 0)
                  ORDER BY t.year IS NULL, t.year, t.title"
             ))?;
-            let rows = stmt.query_map(named_params! { ":art": art, ":c": id }, map_title)?;
+            let rows = stmt.query_map(named_params! { ":art": art, ":c": id, ":profile": crate::profiles::current() }, map_title)?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         }
         None => Vec::new(),
@@ -346,7 +346,7 @@ fn similar_held(
            AND EXISTS (SELECT 1 FROM media_files m WHERE m.title_id = t.id AND m.missing = 0)"
     ))?;
     for t in again.query_map(
-        named_params! { ":art": art, ":k": kind, ":id": title_id, ":ids": ids },
+        named_params! { ":art": art, ":k": kind, ":id": title_id, ":ids": ids, ":profile": crate::profiles::current() },
         map_title,
     )? {
         found.push(t?);
@@ -583,14 +583,14 @@ pub(crate) const TITLE_SELECT: &str = "
              WHERE m.title_id = t.id AND m.missing = 0
                AND m.parsed_season IS NOT NULL AND m.parsed_episode IS NOT NULL),
            (SELECT COUNT(DISTINCT m.parsed_season || 'x' || m.parsed_episode)
-              FROM media_files m JOIN playback_state p ON p.file_id = m.id
+              FROM media_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
              WHERE m.title_id = t.id AND m.missing = 0 AND p.completed = 1
                AND m.parsed_season IS NOT NULL AND m.parsed_episode IS NOT NULL),
            (SELECT COALESCE(MAX(p.completed), 0)
-              FROM media_files m JOIN playback_state p ON p.file_id = m.id
+              FROM media_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
              WHERE m.title_id = t.id AND m.missing = 0),
            (SELECT p.position_secs / p.duration_secs
-              FROM media_files m JOIN playback_state p ON p.file_id = m.id
+              FROM media_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
              WHERE m.title_id = t.id AND m.missing = 0 AND p.completed = 0
                AND p.duration_secs > 0
              ORDER BY p.updated_at DESC LIMIT 1),
@@ -666,7 +666,7 @@ pub fn get_title_detail(
     let title = conn
         .query_row(
             &format!("{TITLE_SELECT} WHERE t.id = :id"),
-            named_params! { ":art": &art, ":id": title_id },
+            named_params! { ":art": &art, ":id": title_id, ":profile": crate::profiles::current() },
             map_title,
         )
         .map_err(to_string_err)?;
@@ -677,10 +677,10 @@ pub fn get_title_detail(
         .query_row(
             "SELECT m.path, m.id, COALESCE(p.completed, 0)
                FROM media_files m
-               LEFT JOIN playback_state p ON p.file_id = m.id
+               LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?2
               WHERE m.title_id = ?1 AND m.missing = 0
               ORDER BY m.size_bytes DESC LIMIT 1",
-            params![title_id],
+            params![title_id, crate::profiles::current()],
             |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)),
         )
         .ok();
@@ -791,7 +791,7 @@ pub(crate) fn episodes_for(
                             ORDER BY p.updated_at IS NULL, p.updated_at DESC, m.size_bytes DESC, m.id
                         ) AS pick
                    FROM media_files m
-                   LEFT JOIN playback_state p ON p.file_id = m.id
+                   LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
                   WHERE m.title_id = :id AND m.missing = 0
                     AND m.parsed_season IS NOT NULL AND m.parsed_episode IS NOT NULL
              ),
@@ -827,7 +827,7 @@ pub(crate) fn episodes_for(
         .map_err(to_string_err)?;
 
     let rows = stmt
-        .query_map(named_params! { ":art": art, ":id": title_id }, |r| {
+        .query_map(named_params! { ":art": art, ":id": title_id, ":profile": crate::profiles::current() }, |r| {
             Ok(Episode {
                 id: r.get(0)?,
                 season: r.get(1)?,
@@ -857,7 +857,7 @@ pub fn list_titles(app: tauri::AppHandle, db: tauri::State<Db>) -> Result<Vec<Ti
     let conn = db.0.lock().map_err(to_string_err)?;
     let mut stmt = conn.prepare(TITLE_SELECT).map_err(to_string_err)?;
     let rows = stmt
-        .query_map(named_params! { ":art": &art }, map_title)
+        .query_map(named_params! { ":art": &art, ":profile": crate::profiles::current() }, map_title)
         .map_err(to_string_err)?;
 
     rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -1067,7 +1067,7 @@ fn adopt(conn: &rusqlite::Connection, id: i64, provider: &str, provider_id: &str
     // OR IGNORE: an entry already kept under the new ids stays as it is, and
     // the old one is still found by its IMDb or TMDB id.
     tx.execute(
-        "UPDATE OR IGNORE watch_history
+        "UPDATE OR IGNORE watch_history /* every profile: a title matched again is matched for all */
             SET provider = ?3, provider_id = ?4, tmdb_id = COALESCE(tmdb_id, ?5)
           WHERE provider = ?1 AND provider_id = ?2",
         params![old_provider, old_id, provider, provider_id, tmdb],
@@ -1081,14 +1081,14 @@ fn adopt(conn: &rusqlite::Connection, id: i64, provider: &str, provider_id: &str
             AND id NOT IN (
                 SELECT id FROM (
                     SELECT id, ROW_NUMBER() OVER (
-                               PARTITION BY kind, season, episode
+                               PARTITION BY profile_id, kind, season, episode
                                ORDER BY updated_at DESC, id DESC) AS n
                       FROM watch_history WHERE provider = ?1 AND provider_id = ?2)
                  WHERE n = 1)",
         params![provider, provider_id],
     )?;
     tx.execute(
-        "UPDATE OR IGNORE my_list
+        "UPDATE OR IGNORE my_list /* every profile: a title matched again is matched for all */
             SET provider = ?3, provider_id = ?4, tmdb_id = COALESCE(tmdb_id, ?5)
           WHERE provider = ?1 AND provider_id = ?2",
         params![old_provider, old_id, provider, provider_id, tmdb],
@@ -1230,7 +1230,7 @@ mod tests {
     fn title(conn: &rusqlite::Connection, id: i64) -> Title {
         conn.query_row(
             &format!("{TITLE_SELECT} WHERE t.id = :id"),
-            named_params! { ":art": "", ":id": id },
+            named_params! { ":art": "", ":id": id, ":profile": 1 },
             map_title,
         )
         .unwrap()
