@@ -2031,16 +2031,16 @@ back: PipeWire had just been playing on that card and still held it. Only
 exclusive plans reserved the card. **Do:** reserve for every `alsa/` device
 (`holdDevice`, audioOutput.ts).
 
-### WebKitGTK on the graphics card: no reflection masks, and a layer or no second eye
+### The 3D page is broken in WebKitGTK on a real Linux PC (open)
 
-The nested-reflection 3D page passed its pixel check in Edge and in
-Playwright's Linux WebKit, and on a real Linux PC drew the second eye's
-controls mirrored over the picture, or not at all — no error. WebKitGTK with
-GPU drawing does not lay the reflection's mask where the others do, and in a
-bare page leaves the second eye empty unless the reflected box has a layer of
-its own. **Do:** no mask (`stereoLayout.ts` puts every unwanted copy off
-screen), `will-change: transform` on the eye, and prove 3D changes with a
-picture from the Linux test PC: headless WebKit does not show this.
+The nested-reflection page passes its pixel check in Edge and in headless
+Linux WebKit. In the app on a real Linux PC (WebKitGTK 2.54, GPU drawing, side
+by side) the second eye shows the controls and subtitles mirrored and not
+squeezed, and the first eye is a little wider than its half — no error. A bare
+WebKitGTK page showed no mask-free variant is enough: putting every unwanted
+copy off screen plus `will-change: transform` on the eye drew correctly there,
+but in the app the second eye was then empty. **Do:** prove 3D page changes
+with a picture from the Linux test PC; headless WebKit does not show this.
 
 ### A `-webkit-box-reflect` mask is laid on before the reflection is turned over
 

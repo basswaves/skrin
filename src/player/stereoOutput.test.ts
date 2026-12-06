@@ -178,20 +178,19 @@ describe('the page once per eye', () => {
     expect(s.heightShare).toBeCloseTo(eye, 6);
     expect(s.eye.height).toBe(`${Number((eye * 100).toFixed(4))}vh`);
     expect(s.eye.transform).toBe('translate(0, 0)');
-    // The pair reflected back so the copy starts at line 1125.
-    const off = Number((((1125 - 2160 - 2205) / 2205) * 100).toFixed(4));
-    expect(s.outer.WebkitBoxReflect).toBe(`below ${off}vh`);
-    expect(s.eye.WebkitBoxReflect).toBe('below 100vh');
+    // The copy lands at 1125/2205: offset = 1125/2205 − 2 × 1080/2205.
+    const off = Number((((1125 - 2160) / 2205) * 100).toFixed(4));
+    expect(s.outer.WebkitBoxReflect).toBe(
+      `below ${off}vh linear-gradient(to bottom, #000 50%, transparent 50%)`
+    );
   });
 
   it('side by side: the whole page squeezed into the left half, copied to the right', () => {
     const s = eyeStyles({ kind: 'sbs' })!;
     expect(s.eye.transform).toBe('scaleX(0.5)');
     expect(s.eye.width).toBe('100vw');
-    expect(s.outer.left).toBe(0);
-    expect(s.outer.WebkitBoxReflect).toBe('right -150vw');
-    // Before the squeeze: a whole screen on it.
-    expect(s.eye.WebkitBoxReflect).toBe('right 200vw');
+    expect(s.outer.left).toBe('-50vw');
+    expect(s.outer.WebkitBoxReflect).toBe('right -50vw linear-gradient(to right, #000 50%, transparent 50%)');
     expect(s.heightShare).toBe(1);
   });
 });
