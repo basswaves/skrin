@@ -48,6 +48,7 @@ import SeekPreviewSection from './SeekPreviewSection';
 import StepDownSection from './StepDownSection';
 import VideoPlayerSection from './VideoPlayerSection';
 import AccountSection, { AccountAppFields } from './AccountSection';
+import DiscordSection from './DiscordSection';
 import {
   AccessibleTrackRows,
   ForcedSubtitleRows,
@@ -1718,6 +1719,8 @@ export default function Settings({
                 <AccountSection service="simkl" />
                 <AccountSection service="trakt" />
                 <ImportWatchedSection />
+                {/* Needs the Discord program on this device. */}
+                {can && can.engine !== 'media3' && <DiscordSection onError={setError} />}
               </>
             )}
 

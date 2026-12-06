@@ -97,6 +97,17 @@
       "state": "trakt"
     },
     {
+      "id": "discord",
+      "name": "Discord",
+      "hosts": [],
+      "sends": "To the Discord program on this computer, which passes it on to Discord and shows it on your profile: the title of the film or show playing, an episode's number and name, whether it is paused, when it will end, and the address of its TMDB poster. Never for your own videos or files Skrin has not matched. Discord sends it itself, so Skrin's proxy does not apply to it.",
+      "when": "Only while something plays and “Show what I am watching on Discord” is on; it is off unless you switch it on.",
+      "stop": "Show what I am watching on Discord, in Settings, Keep track of what I watch.",
+      "section": "tracking",
+      "state": "discord",
+      "only": "windowed"
+    },
+    {
       "id": "own_server",
       "name": "Your own Jellyfin, Emby or Plex server",
       "hosts": [],

@@ -684,6 +684,9 @@ const playback = new Map<
   { position: number; duration: number | null; completed: boolean; updated: number; fraction?: number }
 >();
 
+/** What the page told Discord's side (discord.rs), in order. */
+const discordSaid: unknown[] = [];
+
 /**
  * The stand-in Trakt's one resume point (trakt_resume.rs): the film, paused
  * 40 % in on "another device", taken once Trakt is connected unless the film
@@ -2870,6 +2873,16 @@ const handlers: Record<string, Handler> = {
       ? { cues: 200, first_secs: 30, last_secs: 900 }
       : null,
 
+  // The Discord status (discord.rs): what was said is kept for the tests.
+  discord_presence: (a) => {
+    discordSaid.push(a);
+    return null;
+  },
+  discord_clear: () => {
+    discordSaid.push('clear');
+    return null;
+  },
+
   // SIMKL and Trakt (simkl.rs, trakt.rs), with the stand-ins above
   ...Object.fromEntries(
     (['simkl', 'trakt'] as const).flatMap((service) => {
@@ -3210,6 +3223,7 @@ export function installMockBackend(): void {
     listenerCounts,
     storage,
     looseProgress,
+    discordSaid,
     /** A second Skrin passing a video on (opened.rs `EVENT`). */
     openVideo: (path: string) => emitEvent('open-video', { path, launched: false }),
     /** Files dropped on the window, as Tauri reports them. */

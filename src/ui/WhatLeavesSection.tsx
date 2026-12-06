@@ -17,6 +17,7 @@ import { subtitleStatus } from '../player/onlineSubtitles';
 import { INTRODB_APP_ENABLED_KEY, INTRODB_ENABLED_KEY } from '../library/api';
 import { UPDATE_CHECK_KEY } from './updates';
 import { useCapabilities, type Capabilities } from '../capabilities';
+import { DISCORD_KEY } from '../player/useDiscordPresence';
 import { useOfflineState } from '../net/offline';
 
 type Service = (typeof page.services)[number] & {
@@ -35,7 +36,7 @@ type States = Record<string, boolean>;
 
 async function readStates(): Promise<States> {
   const on = (key: string) => getSetting(key).then((v) => v !== 'off').catch(() => null);
-  const [omdb, introDb, introDbApp, updates, subtitles, simkl, trakt] = await Promise.all([
+  const [omdb, introDb, introDbApp, updates, subtitles, simkl, trakt, discord] = await Promise.all([
     getSetting('omdb_api_key').then((v) => Boolean(v?.trim())).catch(() => null),
     on(INTRODB_ENABLED_KEY),
     on(INTRODB_APP_ENABLED_KEY),
@@ -43,6 +44,7 @@ async function readStates(): Promise<States> {
     subtitleStatus().then((s) => s.auto_forced).catch(() => null),
     accountApi('simkl').status().then((s) => s.connected).catch(() => null),
     accountApi('trakt').status().then((s) => s.connected).catch(() => null),
+    getSetting(DISCORD_KEY).then((v) => v === 'on').catch(() => null),
   ]);
   const states: Record<string, boolean | null> = {
     omdb,
@@ -52,6 +54,7 @@ async function readStates(): Promise<States> {
     opensubtitles: subtitles,
     simkl,
     trakt,
+    discord,
   };
   return Object.fromEntries(
     Object.entries(states).filter((e): e is [string, boolean] => e[1] !== null)

@@ -62,6 +62,7 @@ import { atNormal } from './speed';
 import { usePlaybackEngine } from './usePlaybackEngine';
 import { usePlaybackSession } from './usePlaybackSession';
 import { useProgressSave } from './useProgressSave';
+import { useDiscordPresence } from './useDiscordPresence';
 import { TV_FULLSCREEN_NOTICE, useScreen } from './useScreen';
 import { useScrub } from './useScrub';
 import { useSkipMarkers } from './useSkipMarkers';
@@ -309,6 +310,8 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     dismissed,
     hasNext: neighbours.next !== null,
   });
+
+  useDiscordPresence(target.fileId, sessionRef);
 
   // ---- the file itself ----------------------------------------------------
   // The progress save before the engine: leaving the player, the position is

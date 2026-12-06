@@ -94,7 +94,7 @@ test('Settings → Privacy: on says every service is off, the IMDb files have th
   const offRows = page.locator('.what-leaves-state', {
     hasText: 'Off: Keep everything on this computer is on.',
   });
-  await expect(offRows).toHaveCount(12);
+  await expect(offRows).toHaveCount(13);
   await expect(page.locator('.what-leaves-state', { hasText: 'On: list of titles and ratings' })).toHaveCount(1);
 
   // IMDb's list: its own switch; off removes it.

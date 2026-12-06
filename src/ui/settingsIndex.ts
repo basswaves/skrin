@@ -325,6 +325,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     label: 'Bring in what you watched elsewhere',
     about: 'import watched history resume points Kodi Jellyfin Emby Plex Trakt export',
   },
+  {
+    section: 'tracking',
+    label: 'Show what I am watching on Discord',
+    about: 'discord status rich presence profile',
+    when: (can) => can.engine !== 'media3',
+  },
 
   // Posters & ratings
   {
