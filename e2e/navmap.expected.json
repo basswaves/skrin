@@ -476,8 +476,9 @@
       "Go to Keep track of what I watch, for SIMKL": { "U": "Go to Language & subtitles, for OpenSubtitles", "D": "Go to Keep track of what I watch, for Trakt", "L": "Privacy", "R": "·" },
       "Go to Keep track of what I watch, for Trakt": { "U": "Go to Keep track of what I watch, for SIMKL", "D": "Go to Keep track of what I watch, for Discord", "L": "Privacy", "R": "·" },
       "Go to Keep track of what I watch, for Discord": { "U": "Go to Keep track of what I watch, for Trakt", "D": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "L": "Privacy", "R": "·" },
-      "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server": { "U": "Go to Keep track of what I watch, for Discord", "D": "Go to Advanced, for GitHub (new versions)", "L": "Privacy", "R": "·" },
-      "Go to Advanced, for GitHub (new versions)": { "U": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "D": "·", "L": "Privacy", "R": "·" }
+      "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server": { "U": "Go to Keep track of what I watch, for Discord", "D": "Go to Advanced, for Another Skrin on your home network (Copy a library)", "L": "Privacy", "R": "·" },
+      "Go to Advanced, for Another Skrin on your home network (Copy a library)": { "U": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "D": "Go to Advanced, for GitHub (new versions)", "L": "Privacy", "R": "·" },
+      "Go to Advanced, for GitHub (new versions)": { "U": "Go to Advanced, for Another Skrin on your home network (Copy a library)", "D": "·", "L": "Privacy", "R": "·" }
     },
     "settings-subtitles": {
       "Search settings": { "U": "Settings", "D": "Library #2", "L": "·", "R": "✓As the file sets it" },
@@ -1103,8 +1104,9 @@
       "Go to Keep track of what I watch, for SIMKL": { "U": "Go to Language & subtitles, for OpenSubtitles", "D": "Go to Keep track of what I watch, for Trakt", "L": "Privacy", "R": "·" },
       "Go to Keep track of what I watch, for Trakt": { "U": "Go to Keep track of what I watch, for SIMKL", "D": "Go to Keep track of what I watch, for Discord", "L": "Privacy", "R": "·" },
       "Go to Keep track of what I watch, for Discord": { "U": "Go to Keep track of what I watch, for Trakt", "D": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "L": "Privacy", "R": "·" },
-      "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server": { "U": "Go to Keep track of what I watch, for Discord", "D": "Go to Advanced, for GitHub (new versions)", "L": "Privacy", "R": "·" },
-      "Go to Advanced, for GitHub (new versions)": { "U": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "D": "·", "L": "Privacy", "R": "·" }
+      "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server": { "U": "Go to Keep track of what I watch, for Discord", "D": "Go to Advanced, for Another Skrin on your home network (Copy a library)", "L": "Privacy", "R": "·" },
+      "Go to Advanced, for Another Skrin on your home network (Copy a library)": { "U": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "D": "Go to Advanced, for GitHub (new versions)", "L": "Privacy", "R": "·" },
+      "Go to Advanced, for GitHub (new versions)": { "U": "Go to Advanced, for Another Skrin on your home network (Copy a library)", "D": "·", "L": "Privacy", "R": "·" }
     },
     "settings-subtitles": {
       "Search settings": { "U": "Settings", "D": "Library #2", "L": "·", "R": "✓As the file sets it" },
@@ -1686,8 +1688,9 @@
       "Go to Language & subtitles, for OpenSubtitles": { "U": "Go to Skipping intros, for IntroDB", "D": "Go to Keep track of what I watch, for SIMKL", "L": "Privacy", "R": "·" },
       "Go to Keep track of what I watch, for SIMKL": { "U": "Go to Language & subtitles, for OpenSubtitles", "D": "Go to Keep track of what I watch, for Trakt", "L": "Privacy", "R": "·" },
       "Go to Keep track of what I watch, for Trakt": { "U": "Go to Keep track of what I watch, for SIMKL", "D": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "L": "Privacy", "R": "·" },
-      "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server": { "U": "Go to Keep track of what I watch, for Trakt", "D": "Go to Advanced, for GitHub (new versions)", "L": "Privacy", "R": "·" },
-      "Go to Advanced, for GitHub (new versions)": { "U": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "D": "·", "L": "Privacy", "R": "·" }
+      "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server": { "U": "Go to Keep track of what I watch, for Trakt", "D": "Go to Advanced, for Another Skrin on your home network (Copy a library)", "L": "Privacy", "R": "·" },
+      "Go to Advanced, for Another Skrin on your home network (Copy a library)": { "U": "Go to Keep track of what I watch, for Your own Jellyfin, Emby or Plex server", "D": "Go to Advanced, for GitHub (new versions)", "L": "Privacy", "R": "·" },
+      "Go to Advanced, for GitHub (new versions)": { "U": "Go to Advanced, for Another Skrin on your home network (Copy a library)", "D": "·", "L": "Privacy", "R": "·" }
     },
     "files-and-title": {
       "Season 1 2 files · Season 1 · C:\\fixture": { "U": "Unlink all, decide later", "D": "Season 2 2 files · Season 2 · C:\\fixture", "L": "·", "R": "·" },
