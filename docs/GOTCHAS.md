@@ -2024,6 +2024,13 @@ screen is kept: the window was not full screen, and returns to that. Any new
 full-screen content in a page meets the same rule. e2e: `trailer.e2e.ts`, a
 50 ms poll that the window never leaves full screen.
 
+### Linux: any `alsa/` device is the card itself, also when not "straight to the receiver"
+
+Choosing a named device mid-film failed with "Device or resource busy" and fell
+back: PipeWire had just been playing on that card and still held it. Only
+exclusive plans reserved the card. **Do:** reserve for every `alsa/` device
+(`holdDevice`, audioOutput.ts).
+
 ### A `-webkit-box-reflect` mask is laid on before the reflection is turned over
 
 The 3D output shows the player's page once per eye by a reflection of a

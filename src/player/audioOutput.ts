@@ -281,13 +281,15 @@ export async function soundDeviceNow(): Promise<SoundDevice | null> {
 }
 
 /**
- * Straight to an ALSA device (Linux): ask the sound server to let go of its
- * card first, or mpv finds it busy (audio_reserve.rs). Every file, not only
- * when the plan changes — leaving the player gives the card back. Anything
- * else gives back a card still held.
+ * An ALSA device (Linux), straight to the receiver or not, is the card itself:
+ * ask the sound server to let go of it first, or mpv finds it busy — always so
+ * when the device is chosen mid-film, since the server has just been playing
+ * there (audio_reserve.rs). Every file, not only when the plan changes —
+ * leaving the player gives the card back. Anything else gives back a card still
+ * held.
  */
 async function holdDevice(plan: AudioPlan): Promise<void> {
-  if (!plan.exclusive || !plan.device.startsWith('alsa/')) {
+  if (!plan.device.startsWith('alsa/')) {
     await releaseAudioDevice();
     return;
   }
