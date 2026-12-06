@@ -2031,6 +2031,17 @@ back: PipeWire had just been playing on that card and still held it. Only
 exclusive plans reserved the card. **Do:** reserve for every `alsa/` device
 (`holdDevice`, audioOutput.ts).
 
+### WebKitGTK on the graphics card: no reflection masks, and a layer or no second eye
+
+The nested-reflection 3D page passed its pixel check in Edge and in
+Playwright's Linux WebKit, and on a real Linux PC drew the second eye's
+controls mirrored over the picture, or not at all — no error. WebKitGTK with
+GPU drawing does not lay the reflection's mask where the others do, and in a
+bare page leaves the second eye empty unless the reflected box has a layer of
+its own. **Do:** no mask (`stereoLayout.ts` puts every unwanted copy off
+screen), `will-change: transform` on the eye, and prove 3D changes with a
+picture from the Linux test PC: headless WebKit does not show this.
+
 ### A `-webkit-box-reflect` mask is laid on before the reflection is turned over
 
 The 3D output shows the player's page once per eye by a reflection of a

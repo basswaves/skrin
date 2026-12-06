@@ -10,11 +10,10 @@
  * shows exactly what the first does, the focus ring included.
  *
  * A reflection is a mirror image, so the copy is a reflection of a
- * reflection: the eye's box (`.stereo-eye`) reflects itself off screen, on the
- * far side from the second eye; the box round both (`.stereo-out`) reflects
- * the pair onto the second eye, with a mask showing only the half that is the
- * right way round. The mask is laid on the reflection before it is turned
- * over (both engines), so it names the near half.
+ * reflection: the eye's box (`.stereo-eye`) reflects itself a whole screen
+ * further on; the box round both (`.stereo-out`) reflects that pair back, so
+ * the right-way copy lands on the second eye and everything else off screen.
+ * No mask: WebKitGTK lays one elsewhere than Edge does (GOTCHAS).
  *
  *  - Frame packing: the eye is the top 1080 (720) lines of the 2205 (1470),
  *    laid out at that size, unscaled; the copy starts 45 (30) lines below it.
@@ -45,28 +44,32 @@ export function eyeStyles(output: StereoOutput): EyeStyles | null {
   const unit = second === 'x' ? 'vw' : 'vh';
   const along = second === 'x' ? { start: 'left', length: 'width' } : { start: 'top', length: 'height' };
   const across = second === 'x' ? { start: 'top', length: 'height' } : { start: 'left', length: 'width' };
-  // Where the copy goes, from the outer box's far edge (see above).
-  const reflectOffset = `${pc(offset - 2 * size)}${unit}`;
-  const toward = second === 'x' ? 'to right' : 'to bottom';
+  // A whole screen between the eye and its mirror image, and the pair
+  // reflected back so that image's image starts where the second eye does.
+  const reflectOffset = `${pc(offset - 2 * size - 1)}${unit}`;
+  // The inner offset is measured before the squeeze.
+  const innerOffset = `${pc(squeezed ? 1 / size : 1)}${unit}`;
   const outer: CSSProperties = {
     position: 'fixed',
-    [along.start]: `${pc(-size)}${unit}`,
-    [along.length]: `${pc(2 * size)}${unit}`,
+    [along.start]: 0,
+    [along.length]: `${pc(2 * size + 1)}${unit}`,
     [across.start]: 0,
     [across.length]: second === 'x' ? '100vh' : '100vw',
-    WebkitBoxReflect: `${second === 'x' ? 'right' : 'below'} ${reflectOffset} linear-gradient(${toward}, #000 50%, transparent 50%)`,
+    WebkitBoxReflect: `${second === 'x' ? 'right' : 'below'} ${reflectOffset}`,
     pointerEvents: 'none',
   };
   const eye: CSSProperties = {
     position: 'absolute',
-    [along.start]: `${pc(size)}${unit}`,
+    [along.start]: 0,
     [along.length]: squeezed ? `100${unit}` : `${pc(size)}${unit}`,
     [across.start]: 0,
     [across.length]: '100%',
     transformOrigin: '0 0',
     // Also what makes the page's fixed and absolute boxes the eye's own.
     transform: squeezed ? `scale${second === 'x' ? 'X' : 'Y'}(${size})` : 'translate(0, 0)',
-    WebkitBoxReflect: second === 'x' ? 'left' : 'above',
+    WebkitBoxReflect: `${second === 'x' ? 'right' : 'below'} ${innerOffset}`,
+    // A layer of its own: without one WebKitGTK leaves the second eye empty.
+    willChange: 'transform',
     pointerEvents: 'auto',
     // Never `overflow: hidden` here: WebKit then clips the eye's own
     // reflection away, and the second eye is empty (GOTCHAS).
