@@ -85,7 +85,9 @@ export async function press(page: Page, key: string, times = 1): Promise<void> {
  * after a delay.
  */
 export function focusKey(page: Page): Promise<string | null> {
-  return page.evaluate(() => (window as unknown as { __nav: { current(): string | null } }).__nav.current());
+  // The probe is imported after the first render, so under load a screen can be
+  // up before it: no probe yet is no ring yet, and a poll asks again.
+  return page.evaluate(() => (window as unknown as { __nav?: { current(): string | null } }).__nav?.current() ?? null);
 }
 
 /** The ring is on the control with this focus key: waits for it, never a time. */
