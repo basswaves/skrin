@@ -370,6 +370,11 @@ impl crate::audio_source::AudioSource for Ts {
         self.streams.iter().find_map(|&(pid, kind)| Some((pid as u64, codec_of(kind)?)))
     }
 
+    fn track_by_pid(&self, pid: u16) -> Option<(u64, Codec)> {
+        let &(p, kind) = self.streams.iter().find(|&&(p, _)| p == pid)?;
+        Some((p as u64, codec_of(kind)?))
+    }
+
     fn duration(&self) -> Option<f64> {
         self.duration
     }

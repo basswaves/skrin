@@ -371,7 +371,8 @@ fn read_eac3(src: &mut dyn AudioSource, track: u64, from: f64, to: f64) -> Resul
 
 /// Tauri command: the sound objects of a track in `from..from+seconds`.
 /// `stream` is the track's place among the file's tracks (mpv's
-/// `current-tracks/audio/ff-index`). Nothing (`None`) when the file is not
+/// `current-tracks/audio/ff-index`); for a disc played as `bd://`, which
+/// has none, `pid` names it instead (`current-tracks/audio/src-id`). Nothing (`None`) when the file is not
 /// a film file (Matroska, MP4, M2TS) or a Blu-ray disc folder on a local or
 /// mapped disk or a share, or the track is neither TrueHD nor
 /// Dolby Digital Plus — the tab
@@ -379,7 +380,8 @@ fn read_eac3(src: &mut dyn AudioSource, track: u64, from: f64, to: f64) -> Resul
 #[tauri::command]
 pub async fn sound_objects(
     path: String,
-    stream: usize,
+    stream: Option<usize>,
+    pid: Option<u16>,
     from: f64,
     seconds: f64,
 ) -> Result<Option<ObjectWindow>, String> {
@@ -404,7 +406,12 @@ pub async fn sound_objects(
             }
         }
         let Some((_, src)) = open.as_mut() else { return Ok(None) };
-        let Some((track, codec)) = src.track(stream) else {
+        let found = match (pid, stream) {
+            (Some(pid), _) => src.track_by_pid(pid),
+            (None, Some(stream)) => src.track(stream),
+            (None, None) => None,
+        };
+        let Some((track, codec)) = found else {
             return Ok(None);
         };
         let from = from.max(0.0);

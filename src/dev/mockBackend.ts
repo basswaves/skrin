@@ -2912,6 +2912,8 @@ const handlers: Record<string, Handler> = {
   sound_objects: (a) => {
     // As sound_objects.rs: an address (a disc's `bd://`) has no file to read.
     if (String(a.path).includes('://')) return null;
+    // Neither the track's place nor its PID: nothing to read it by.
+    if (a.stream == null && a.pid == null) return null;
     const from = Number(a.from);
     const to = from + Number(a.seconds);
     const moments = [];

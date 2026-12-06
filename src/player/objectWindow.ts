@@ -232,8 +232,14 @@ export function dotRadius(gainDb: number, full = 4): number {
   return full * (0.35 + 0.65 * linear);
 }
 
-export const readObjects = (path: string, stream: number, from: number, seconds = WINDOW_SECONDS) =>
-  invoke<ObjectWindow | null>('sound_objects', { path, stream, from, seconds });
+/** `stream`: the track's ff-index; `pid`: its `src-id`, for a disc played as `bd://`, which has no ff-index. */
+export const readObjects = (
+  path: string,
+  stream: number | null,
+  pid: number | null,
+  from: number,
+  seconds = WINDOW_SECONDS
+) => invoke<ObjectWindow | null>('sound_objects', { path, stream, pid, from, seconds });
 
 /** The tab is gone: the film's file is let go (Windows would keep it from being moved). */
 export const closeObjects = () => invoke<void>('sound_objects_close').catch(() => {});

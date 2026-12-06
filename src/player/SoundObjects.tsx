@@ -78,19 +78,21 @@ export default function SoundObjects() {
     let clock = { t: 0, at: performance.now(), paused: true };
 
     const ask = async () => {
-      const [path, stream, t, paused] = await Promise.all([
+      const [path, stream, pid, t, paused] = await Promise.all([
         // A disc plays as `bd://`; the disc's own folder is what can be read.
         openPath(),
         readProperty<number>('current-tracks/audio/ff-index', 'int64'),
+        // A disc (`bd://`) has no ff-index; its track is named by its PID.
+        readProperty<number>('current-tracks/audio/src-id', 'int64'),
         readProperty<number>('time-pos', 'double'),
         readProperty<boolean>('pause', 'flag'),
       ]);
       if (gone || t === null) return;
       clock = { t, at: performance.now(), paused: paused ?? false };
-      const which = `${path}|${stream}`;
+      const which = `${path}|${stream}|${pid}`;
       if (which !== readingFor) have.current = null;
       if (reading || which === givenUp || !needsRead(have.current, t)) return;
-      if (!path || stream === null) {
+      if (!path || (stream === null && pid === null)) {
         givenUp = which;
         setState({ kind: 'cannot' });
         return;
@@ -98,7 +100,9 @@ export default function SoundObjects() {
       reading = true;
       readingFor = which;
       try {
-        const got = await readObjects(path, stream, Math.max(0, t - 0.5));
+        // The PID only where there is no place to name it by: a file's
+        // src-id is not a PID in every container.
+        const got = await readObjects(path, stream, stream === null ? pid : null, Math.max(0, t - 0.5));
         if (gone) return;
         if (!got) {
           givenUp = which;

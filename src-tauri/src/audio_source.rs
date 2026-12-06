@@ -15,6 +15,13 @@ pub trait AudioSource: Send {
     /// objects can be read.
     fn track(&self, stream: usize) -> Option<(u64, Codec)>;
 
+    /// The track whose PID is `pid` (mpv's `src-id` for a transport
+    /// stream), for a disc played as `bd://`, where mpv gives no ff-index.
+    /// `None` where the container has no PIDs.
+    fn track_by_pid(&self, _pid: u16) -> Option<(u64, Codec)> {
+        None
+    }
+
     /// The first track whose objects can be read (for the tests).
     #[cfg_attr(not(test), allow(dead_code))]
     fn first_track(&self) -> Option<(u64, Codec)>;
@@ -84,6 +91,10 @@ impl AudioSource for Disc {
     // A film's clips share one stream layout: the first one's names the tracks.
     fn track(&self, stream: usize) -> Option<(u64, Codec)> {
         self.open.1.track(stream)
+    }
+
+    fn track_by_pid(&self, pid: u16) -> Option<(u64, Codec)> {
+        self.open.1.track_by_pid(pid)
     }
 
     fn first_track(&self) -> Option<(u64, Codec)> {
@@ -184,6 +195,9 @@ mod tests {
         let dir = disc();
         let mut src = open(&dir).unwrap().expect("a disc folder is read");
         assert_eq!(src.track(1), Some((0x1100, Codec::TrueHd)));
+        // Played as `bd://`, mpv names the track only by its PID (`src-id`).
+        assert_eq!(src.track_by_pid(0x1100), Some((0x1100, Codec::TrueHd)));
+        assert_eq!(src.track_by_pid(0x1011), None);
         assert_eq!(src.duration().map(|d| d.round()), Some(20.0));
         let mut got = Vec::new();
         src.blocks(0x1100, 9.75, 10.25, &mut |t, b| {
