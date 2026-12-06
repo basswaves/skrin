@@ -19,6 +19,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const SETTING: &str = "discord_presence";
 /// Skrin's Discord application. A public number, not a secret.
 const CLIENT_ID: &str = "1578914355364241578";
+/// The picture shown for a title with no TMDB poster: the name of an art asset
+/// uploaded to that application (developer portal, Rich Presence).
+const APP_ART: &str = "skrin";
 
 const OP_HANDSHAKE: u32 = 0;
 const OP_FRAME: u32 = 1;
@@ -92,8 +95,7 @@ fn line(text: &str) -> String {
     out
 }
 
-/// Discord's "activity". With no poster, no picture is named and Discord shows
-/// the application's own icon.
+/// Discord's "activity".
 fn activity(p: &Playing, position: f64, duration: Option<f64>, paused: bool, now: i64) -> Value {
     // 3 is "Watching".
     let mut a = json!({ "type": 3, "details": line(&p.title) });
@@ -110,9 +112,8 @@ fn activity(p: &Playing, position: f64, duration: Option<f64>, paused: bool, now
     if let Some(total) = duration.filter(|d| !paused && *d > position) {
         a["timestamps"] = json!({ "end": now + (total - position).round() as i64 });
     }
-    if let Some(poster) = &p.poster {
-        a["assets"] = json!({ "large_image": poster, "large_text": line(&p.title) });
-    }
+    let picture = p.poster.as_deref().unwrap_or(APP_ART);
+    a["assets"] = json!({ "large_image": picture, "large_text": line(&p.title) });
     a
 }
 
@@ -423,12 +424,13 @@ mod tests {
     }
 
     #[test]
-    fn an_episode_is_numbered_and_named_and_a_foreign_poster_is_left_out() {
+    fn an_episode_is_numbered_and_named_and_a_foreign_poster_is_not_sent() {
         let p = lookup(&db(), 20).unwrap().unwrap();
         assert_eq!(
             activity(&p, 0.0, Some(100.0), false, 0),
             json!({ "type": 3, "details": "A Show", "state": "S1 E2 · The Second",
-                    "timestamps": { "end": 100 } })
+                    "timestamps": { "end": 100 },
+                    "assets": { "large_image": "skrin", "large_text": "A Show" } })
         );
     }
 
