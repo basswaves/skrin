@@ -204,8 +204,10 @@ function useMoreToScroll(body: RefObject<HTMLDivElement | null>, tab: TabId) {
     for (const child of Array.from(el.children)) sized.observe(child);
     // Instant, not smooth: a starved page stretches an animated scroll (GOTCHAS).
     const page = () => {
-      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-      el.scrollTop = atEnd ? 0 : el.scrollTop + Math.round(el.clientHeight * 0.85);
+      // At the end — or within a pixel or two of it, where a press would not
+      // move it — back to the top.
+      const end = el.scrollHeight - el.clientHeight;
+      el.scrollTop = el.scrollTop >= end - 2 ? 0 : Math.min(end, el.scrollTop + Math.round(el.clientHeight * 0.85));
     };
     window.addEventListener(STATS_PAGE_EVENT, page);
     return () => {

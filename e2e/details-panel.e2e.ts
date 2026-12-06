@@ -34,7 +34,18 @@ async function allBesideTheFilm(page: Page): Promise<Locator> {
     await press(page, await allNumber(page));
     await expect(tab).toHaveClass(/current/, { timeout: 1000 });
   }).toPass({ timeout: 15000 });
-  return page.locator('.sw-body[data-tab="all"]');
+  const body = page.locator('.sw-body[data-tab="all"]');
+  // The first readings still add rows: wait for the body's length to settle.
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const now = await body.evaluate((b) => b.scrollHeight);
+      const same = now === last;
+      last = now;
+      return same;
+    }, { intervals: [1500] })
+    .toBe(true);
+  return body;
 }
 
 async function allNumber(page: Page): Promise<string> {
@@ -110,17 +121,19 @@ for (const way of WAYS) {
       await body.hover();
       for (let i = 0; i < 20 && !(await atEnd(body)); i++) await page.mouse.wheel(0, 200);
     } else {
-      const n = await allNumber(page);
-      await saysMoreBelow(page, body, new RegExp(`More below.*${n} again`));
-      // Its number again: a page down each time, then back to the top.
-      const start = await scrolled(body);
-      await press(page, n);
-      await expect.poll(() => scrolled(body)).toBeGreaterThan(start);
-      // Each press waited for, or a press checked before it landed is
-      // followed by one that wraps to the top.
+      // The number read at each press: a tab that appears once the film's
+      // sound is read (Sound objects) moves All along by one.
+      await expect(body).toHaveClass(/more-below/);
+      await expect(async () => {
+        const n = await allNumber(page);
+        await expect(hint(page)).toContainText(new RegExp(`More below.*${n} again`), { timeout: 1000 });
+      }).toPass({ timeout: 10000 });
+      await saysMoreBelow(page, body, /More below/);
+      // Its number again: a page down each time (each press waited for, or a
+      // press checked before it landed is followed by one that wraps to the top).
       for (let i = 0; i < 20 && !(await atEnd(body)); i++) {
         const was = await scrolled(body);
-        await press(page, n);
+        await press(page, await allNumber(page));
         await expect.poll(() => scrolled(body)).not.toBe(was);
       }
     }
@@ -145,7 +158,13 @@ test('#24 the pointer in the details panel holds the play bar and the panel stil
   await page.mouse.move(box.x + box.width / 2, box.y + 10);
   await page.mouse.move(box.x + box.width / 2 + 5, box.y + 20, { steps: 3 });
   await expect(player).not.toHaveClass(/osd-hidden/);
-  const top = (await panel.boundingBox())!.y;
+  // Its bottom edge is what the bar moves (above the bar while it shows).
+  const edge = async () => {
+    const b = (await panel.boundingBox())!;
+    return b.y + b.height;
+  };
+  await pause(page, 500, 'the bar and the panel finish sliding up (260 ms)');
+  const bottom = await edge();
   await pause(page, 4200, 'longer than the bar takes to step back');
   await expect(player).not.toHaveClass(/osd-hidden/);
   // Scrolling and moving on inside it change nothing either.
@@ -153,7 +172,7 @@ test('#24 the pointer in the details panel holds the play bar and the panel stil
   await page.mouse.move(box.x + box.width / 3, box.y + 30, { steps: 3 });
   await pause(page, 4200, 'resting again');
   await expect(player).not.toHaveClass(/osd-hidden/);
-  expect(Math.abs((await panel.boundingBox())!.y - top)).toBeLessThan(2);
+  expect(Math.abs((await edge()) - bottom)).toBeLessThan(2);
   // Out onto the film: the bar steps back as before.
   await page.mouse.move(box.x + box.width / 2, 40, { steps: 3 });
   await expect(player).toHaveClass(/osd-hidden/, { timeout: 6000 });
