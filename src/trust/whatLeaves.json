@@ -118,6 +118,16 @@
       "offline": "stays"
     },
     {
+      "id": "copy_library",
+      "name": "Another Skrin on your home network (Copy a library)",
+      "hosts": [],
+      "sends": "To the device you pick, and only after you type the code it shows: what you watched and where you stopped, every profile with its own marks and settings (a child's rules too), your playlists, My list, the matches you made by hand, the household's settings, and the paths and sizes of your library's files, so the other device can find them under its own paths. Never a sign-in, key, password or the household PIN. It goes straight to that device over your home network, unencrypted, and nowhere else. To find it, Skrin asks the local network who is receiving (a broadcast, which stays inside your network); a device answers with its name, and listens, only while its Receive a library screen is open.",
+      "when": "Only when you choose Copy this library to another device and type the code. Receiving: only while Receive a library is open.",
+      "stop": "Do not open either, in Settings, Advanced.",
+      "section": "advanced",
+      "offline": "stays"
+    },
+    {
       "id": "winget",
       "name": "winget (installing ffmpeg)",
       "hosts": [],
@@ -160,5 +170,5 @@
       { "host": "www.youtube.com", "for": "trailers" }
     ]
   },
-  "local": "Folders on your own network are read where they are, and the player streams from Skrin on this device only. Neither leaves your home network."
+  "local": "Folders on your own network are read where they are, and the player streams from Skrin on this device only. Copy a library goes from this Skrin to another one on the same network. None of these leaves your home network."
 }

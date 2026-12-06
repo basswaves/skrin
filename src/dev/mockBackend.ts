@@ -1989,6 +1989,58 @@ let mockMiniBefore: boolean | null = null;
 /** Minimising and the mini-player, in order, for a check to read. */
 const windowLog: string[] = [];
 
+/**
+ * Copy a library (copying.rs). Sender: one device found (`kinemaMockCopyNone`
+ * finds none), code 482913, three wrong codes and it stops listening.
+ * Receiver: code 482913; a test sets `window.__copyEvent` to 'wrong' or
+ * 'arrive' and the next status poll takes it; what was chosen lands in
+ * `window.__copyApplied`, each stop counts in `window.__copyStopped`.
+ */
+const COPY_CODE = '482913';
+let copyTries = 3;
+let copyRecv: { state: string; wrong: number } | null = null;
+
+function copyStatus() {
+  if (!copyRecv) return null;
+  const w = window as unknown as { __copyEvent?: string };
+  if (copyRecv.state === 'listening' && w.__copyEvent) {
+    if (w.__copyEvent === 'wrong') {
+      copyRecv.wrong += 1;
+      if (copyRecv.wrong >= 3) copyRecv.state = 'locked';
+    } else if (w.__copyEvent === 'arrive') copyRecv.state = 'received';
+    w.__copyEvent = undefined;
+  }
+  return {
+    state: copyRecv.state,
+    code: COPY_CODE,
+    name: 'Desk PC',
+    address: '192.168.1.30:50200',
+    findable: true,
+    wrong: copyRecv.wrong,
+    left: Math.max(0, 3 - copyRecv.wrong),
+    wrong_from: copyRecv.wrong > 0 ? 'Laptop' : null,
+    plan:
+      copyRecv.state === 'received'
+        ? {
+            from: 'Laptop',
+            history: 3,
+            profiles: [
+              { index: 0, name: 'Anna', is_child: false, history: 2, into: null },
+              { index: 1, name: 'Kid', is_child: true, history: 1, into: null },
+              { index: 2, name: '', is_child: false, history: 0, into: 1 },
+            ],
+            questions: [0, 1],
+            here: [
+              { id: 1, name: '' },
+              { id: 2, name: 'Tom' },
+            ],
+            unsure: [{ path: 'Z:\\Films\\Odd\\odd.mkv', why: 'not-here' }],
+            folders_missing: ['Z:\\Old films'],
+          }
+        : null,
+  };
+}
+
 const handlers: Record<string, Handler> = {
   // library
   // An empty library has no folder until one is added; its first scan then
@@ -3035,6 +3087,32 @@ const handlers: Record<string, Handler> = {
     { name: 'library-v13-1790000000.db', kind: 'before_upgrade', made_at: 1790000000, bytes: 327680 },
   ],
   restore_backup: () => null,
+  copy_find: () =>
+    flag('kinemaMockCopyNone') ? [] : [{ name: 'Living room', address: '192.168.1.20:50123' }],
+  copy_send: (a) => {
+    const { address, code } = a as { address: string; code: string };
+    if (!/^[\d.]+:\d+$/.test(address)) throw new Error('That is not an address like 192.168.1.20:50000.');
+    if (copyTries === 0) throw new Error('The other device did not answer. Is its Receive a library screen still open?');
+    if (code === COPY_CODE) return { result: 'sent', history: 3, profiles: 2 };
+    copyTries -= 1;
+    return copyTries === 0 ? { result: 'locked' } : { result: 'wrong', left: copyTries };
+  },
+  copy_receive_start: () => {
+    copyRecv = { state: 'listening', wrong: 0 };
+    return copyStatus();
+  },
+  copy_receive_status: () => copyStatus(),
+  copy_receive_stop: () => {
+    copyRecv = null;
+    const w = window as unknown as { __copyStopped?: number };
+    w.__copyStopped = (w.__copyStopped ?? 0) + 1;
+    return null;
+  },
+  copy_receive_apply: (a) => {
+    (window as unknown as { __copyApplied?: unknown }).__copyApplied = (a as { choices: unknown }).choices;
+    if (copyRecv) copyRecv.state = 'taken';
+    return { history: 3, chosen: 1, hand_applied: 0, hand_waiting: 0, playlists: 1, settings: 5, profiles_added: 1 };
+  },
   kodi_database: () => null,
   export_move: () => 2,
   import_move: () => ({ history: 2, chosen: 1, hand_applied: 0, hand_waiting: 1, playlists: 1, settings: 12 }),

@@ -2963,6 +2963,17 @@ The timer must be set in the same moment the player unmounts, not after the
 asynchronous stop, or it lands after the next film's `startEngine` cleared it,
 and ends mpv under that film.
 
+### A UDP send to a closed port breaks the next read on Windows (2026-12-06)
+
+Copy a library's search found nobody on Windows while Python on the same PC
+found the receiver. The search also asks this device (127.0.0.1); nothing
+listens there, so Windows answers "port unreachable", and hands it to the
+socket's **next `recv_from` as an error** (WSAECONNRESET) — ahead of the real
+answers. A loop that stops at the first error stops there, with no error shown.
+Linux drops it. **Do:** in a UDP read loop, stop only on a timeout or
+would-block; read on past any other error (`copying.rs` `ask`, its test asks a
+closed port first).
+
 ## Linux, and building it from Windows
 
 ### pkexec from an app started over SSH finds no password window

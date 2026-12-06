@@ -875,6 +875,50 @@ async function walkSystem(ctx: Ctx): Promise<void> {
     });
   }
 
+  // Copy a library (round 17 C): Settings → Advanced, a button pressed with
+  // OK; only the dialog (or the code pad over it) is walked.
+  const copyOpen = async (p: Page, key: 'copy-send' | 'copy-receive', ready: string): Promise<boolean> => {
+    if (!(await toSection(p, 'advanced'))) return false;
+    await p.evaluate(`window.__navw.focusAndSettle(${JSON.stringify(key)})`);
+    await press(p, 'Enter');
+    await p.waitForFunction(`window.__nav.current() === ${JSON.stringify(ready)}`, undefined, { timeout: 10_000 });
+    await quiet(p);
+    return true;
+  };
+  const inCopy = (l: { key: string }) => l.key.startsWith('copy-') && l.key !== 'copy-send' && l.key !== 'copy-receive';
+  await screen(ctx, 'copy-send', 'Copy this library to another device (one found)', {}, async (p) => {
+    if (!(await copyOpen(p, 'copy-send', 'copy-to:0'))) return null;
+    return w(p, 'copy-send', 'Copy this library to another device (one found)', {
+      how: 'keyboard',
+      note: 'Settings → Advanced, Copy this library to another device with OK. Only the dialog.',
+    }, { only: inCopy });
+  });
+  await screen(ctx, 'copy-code', 'Copy a library: the code pad', {}, async (p) => {
+    if (!(await copyOpen(p, 'copy-send', 'copy-to:0'))) return null;
+    await press(p, 'Enter');
+    await p.waitForFunction("window.__nav.current() === 'pin-1'", undefined, { timeout: 4000 });
+    await quiet(p);
+    return w(p, 'copy-code', 'Copy a library: the code pad', {
+      how: 'keyboard',
+      note: 'The found device chosen with OK. Only the pad.',
+    }, { only: (l) => l.key.startsWith('pin-') });
+  });
+  await screen(ctx, 'copy-receive', 'Receive a library (listening, then a sent profile asked about)', {}, async (p) => {
+    if (!(await copyOpen(p, 'copy-receive', 'copy-stop'))) return null;
+    const out = [await w(p, 'copy-receive', 'Receive a library (listening)', {
+      how: 'keyboard',
+      note: 'Settings → Advanced, Receive a library with OK. Only the dialog.',
+    }, { only: inCopy })];
+    await p.evaluate("window.__copyEvent = 'arrive'");
+    await p.waitForFunction("window.__nav.current() === 'copy-q-new'", undefined, { timeout: 10_000 });
+    await quiet(p);
+    out.push(await w(p, 'copy-receive-ask', 'Receive a library: a sent profile asked about', {
+      how: 'keyboard',
+      note: 'The mock sends a copy; the first question. Only the dialog.',
+    }, { only: inCopy }));
+    return out;
+  });
+
   // Needs attention: the queue open in Settings → Library, then one item
   // opened. `kinemaMockReview=items` gives the mock three files to list.
   await screen(ctx, 'settings-review', 'Settings → Library, Needs attention queue open', { flags: { kinemaMockReview: 'items' } }, async (p) => {

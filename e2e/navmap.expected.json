@@ -286,9 +286,11 @@
       "Write the missing ones": { "U": "Delete seek previews", "D": "Forget the steps given up", "L": "Advanced", "R": "Replace every one" },
       "Replace every one": { "U": "Delete seek previews", "D": "Forget the steps given up", "L": "Write the missing ones", "R": "·" },
       "Forget the steps given up": { "U": "Write the missing ones", "D": "Save the library to a file…", "L": "Advanced", "R": "·" },
-      "Save the library to a file…": { "U": "Forget the steps given up", "D": "Restore #1", "L": "Advanced", "R": "Take a library in…" },
-      "Take a library in…": { "U": "Forget the steps given up", "D": "Restore #1", "L": "Save the library to a file…", "R": "·" },
-      "Restore #1": { "U": "Save the library to a file…", "D": "Restore #2", "L": "Advanced", "R": "·" },
+      "Save the library to a file…": { "U": "Forget the steps given up", "D": "Copy this library to another device…", "L": "Advanced", "R": "Take a library in…" },
+      "Take a library in…": { "U": "Forget the steps given up", "D": "Copy this library to another device…", "L": "Save the library to a file…", "R": "·" },
+      "Copy this library to another device…": { "U": "Save the library to a file…", "D": "Restore #1", "L": "Advanced", "R": "Receive a library…" },
+      "Receive a library…": { "U": "Save the library to a file…", "D": "Restore #1", "L": "Copy this library to another device…", "R": "·" },
+      "Restore #1": { "U": "Copy this library to another device…", "D": "Restore #2", "L": "Advanced", "R": "·" },
       "Restore #2": { "U": "Restore #1", "D": "Open the folder of copies", "L": "Advanced", "R": "·" },
       "Open the folder of copies": { "U": "Restore #2", "D": "Show developer tools", "L": "Advanced", "R": "·" },
       "Show developer tools": { "U": "Open the folder of copies", "D": "From simkl.com/settings/developer", "L": "Advanced", "R": "Send a report" },
@@ -613,6 +615,35 @@
     "times-up": {
       "Back to Home": { "U": "30 more minutes (household PIN)", "D": "30 more minutes (household PIN)", "L": "·", "R": "·" },
       "30 more minutes (household PIN)": { "U": "Back to Home", "D": "Back to Home", "L": "·", "R": "·" }
+    },
+    "copy-send": {
+      "Living room, 192.168.1.20:50123": { "U": "Cancel", "D": "Look again", "L": "·", "R": "·" },
+      "Look again": { "U": "Living room, 192.168.1.20:50123", "D": "Type its address", "L": "·", "R": "·" },
+      "Type its address": { "U": "Look again", "D": "Cancel", "L": "·", "R": "·" },
+      "Cancel": { "U": "Type its address", "D": "Living room, 192.168.1.20:50123", "L": "·", "R": "·" }
+    },
+    "copy-code": {
+      "0": { "U": "8", "D": "·", "L": "Cancel", "R": "Delete a digit" },
+      "1": { "U": "·", "D": "4", "L": "·", "R": "2" },
+      "2": { "U": "·", "D": "5", "L": "1", "R": "3" },
+      "3": { "U": "·", "D": "6", "L": "2", "R": "·" },
+      "4": { "U": "1", "D": "7", "L": "·", "R": "5" },
+      "5": { "U": "2", "D": "8", "L": "4", "R": "6" },
+      "6": { "U": "3", "D": "9", "L": "5", "R": "·" },
+      "7": { "U": "4", "D": "Cancel", "L": "·", "R": "8" },
+      "8": { "U": "5", "D": "0", "L": "7", "R": "9" },
+      "9": { "U": "6", "D": "Delete a digit", "L": "8", "R": "·" },
+      "Cancel": { "U": "7", "D": "·", "L": "·", "R": "0" },
+      "Delete a digit": { "U": "9", "D": "·", "L": "0", "R": "·" }
+    },
+    "copy-receive": {
+      "Stop": { "U": "·", "D": "·", "L": "·", "R": "·" }
+    },
+    "copy-receive-ask": {
+      "Add as a new profile": { "U": "Skip", "D": "Into Me", "L": "·", "R": "·" },
+      "Into Me": { "U": "Add as a new profile", "D": "Into Tom", "L": "·", "R": "·" },
+      "Into Tom": { "U": "Into Me", "D": "Skip", "L": "·", "R": "·" },
+      "Skip": { "U": "Into Tom", "D": "Add as a new profile", "L": "·", "R": "·" }
     }
   },
   "linux": {
@@ -888,9 +919,11 @@
       "Write the missing ones": { "U": "Delete seek previews", "D": "Forget the steps given up", "L": "Advanced", "R": "Replace every one" },
       "Replace every one": { "U": "Delete seek previews", "D": "Forget the steps given up", "L": "Write the missing ones", "R": "·" },
       "Forget the steps given up": { "U": "Write the missing ones", "D": "Save the library to a file…", "L": "Advanced", "R": "·" },
-      "Save the library to a file…": { "U": "Forget the steps given up", "D": "Restore #1", "L": "Advanced", "R": "Take a library in…" },
-      "Take a library in…": { "U": "Forget the steps given up", "D": "Restore #1", "L": "Save the library to a file…", "R": "·" },
-      "Restore #1": { "U": "Save the library to a file…", "D": "Restore #2", "L": "Advanced", "R": "·" },
+      "Save the library to a file…": { "U": "Forget the steps given up", "D": "Copy this library to another device…", "L": "Advanced", "R": "Take a library in…" },
+      "Take a library in…": { "U": "Forget the steps given up", "D": "Copy this library to another device…", "L": "Save the library to a file…", "R": "·" },
+      "Copy this library to another device…": { "U": "Save the library to a file…", "D": "Restore #1", "L": "Advanced", "R": "Receive a library…" },
+      "Receive a library…": { "U": "Save the library to a file…", "D": "Restore #1", "L": "Copy this library to another device…", "R": "·" },
+      "Restore #1": { "U": "Copy this library to another device…", "D": "Restore #2", "L": "Advanced", "R": "·" },
       "Restore #2": { "U": "Restore #1", "D": "Open the folder of copies", "L": "Advanced", "R": "·" },
       "Open the folder of copies": { "U": "Restore #2", "D": "Show developer tools", "L": "Advanced", "R": "·" },
       "Show developer tools": { "U": "Open the folder of copies", "D": "From simkl.com/settings/developer", "L": "Advanced", "R": "Send a report" },
@@ -1209,6 +1242,35 @@
     "times-up": {
       "Back to Home": { "U": "30 more minutes (household PIN)", "D": "30 more minutes (household PIN)", "L": "·", "R": "·" },
       "30 more minutes (household PIN)": { "U": "Back to Home", "D": "Back to Home", "L": "·", "R": "·" }
+    },
+    "copy-send": {
+      "Living room, 192.168.1.20:50123": { "U": "Cancel", "D": "Look again", "L": "·", "R": "·" },
+      "Look again": { "U": "Living room, 192.168.1.20:50123", "D": "Type its address", "L": "·", "R": "·" },
+      "Type its address": { "U": "Look again", "D": "Cancel", "L": "·", "R": "·" },
+      "Cancel": { "U": "Type its address", "D": "Living room, 192.168.1.20:50123", "L": "·", "R": "·" }
+    },
+    "copy-code": {
+      "0": { "U": "8", "D": "·", "L": "Cancel", "R": "Delete a digit" },
+      "1": { "U": "·", "D": "4", "L": "·", "R": "2" },
+      "2": { "U": "·", "D": "5", "L": "1", "R": "3" },
+      "3": { "U": "·", "D": "6", "L": "2", "R": "·" },
+      "4": { "U": "1", "D": "7", "L": "·", "R": "5" },
+      "5": { "U": "2", "D": "8", "L": "4", "R": "6" },
+      "6": { "U": "3", "D": "9", "L": "5", "R": "·" },
+      "7": { "U": "4", "D": "Cancel", "L": "·", "R": "8" },
+      "8": { "U": "5", "D": "0", "L": "7", "R": "9" },
+      "9": { "U": "6", "D": "Delete a digit", "L": "8", "R": "·" },
+      "Cancel": { "U": "7", "D": "·", "L": "·", "R": "0" },
+      "Delete a digit": { "U": "9", "D": "·", "L": "0", "R": "·" }
+    },
+    "copy-receive": {
+      "Stop": { "U": "·", "D": "·", "L": "·", "R": "·" }
+    },
+    "copy-receive-ask": {
+      "Add as a new profile": { "U": "Skip", "D": "Into Me", "L": "·", "R": "·" },
+      "Into Me": { "U": "Add as a new profile", "D": "Into Tom", "L": "·", "R": "·" },
+      "Into Tom": { "U": "Into Me", "D": "Skip", "L": "·", "R": "·" },
+      "Skip": { "U": "Into Tom", "D": "Add as a new profile", "L": "·", "R": "·" }
     }
   },
   "android": {
@@ -1444,9 +1506,11 @@
       "Off": { "U": "Settings", "D": "Clear artwork cache", "L": "✓On", "R": "·" },
       "Clear artwork cache": { "U": "✓On", "D": "Delete seek previews", "L": "Advanced", "R": "·" },
       "Delete seek previews": { "U": "Clear artwork cache", "D": "Write the missing ones", "L": "Advanced", "R": "·" },
-      "Write the missing ones": { "U": "Delete seek previews", "D": "Restore #1", "L": "Advanced", "R": "Replace every one" },
-      "Replace every one": { "U": "Delete seek previews", "D": "Restore #1", "L": "Write the missing ones", "R": "·" },
-      "Restore #1": { "U": "Write the missing ones", "D": "Restore #2", "L": "Advanced", "R": "·" },
+      "Write the missing ones": { "U": "Delete seek previews", "D": "Copy this library to another device…", "L": "Advanced", "R": "Replace every one" },
+      "Replace every one": { "U": "Delete seek previews", "D": "Copy this library to another device…", "L": "Write the missing ones", "R": "·" },
+      "Copy this library to another device…": { "U": "Write the missing ones", "D": "Restore #1", "L": "Advanced", "R": "Receive a library…" },
+      "Receive a library…": { "U": "Write the missing ones", "D": "Restore #1", "L": "Copy this library to another device…", "R": "·" },
+      "Restore #1": { "U": "Copy this library to another device…", "D": "Restore #2", "L": "Advanced", "R": "·" },
       "Restore #2": { "U": "Restore #1", "D": "Show developer tools", "L": "Advanced", "R": "·" },
       "Show developer tools": { "U": "Restore #2", "D": "From simkl.com/settings/developer", "L": "Advanced", "R": "Share the log" },
       "Share the log": { "U": "Restore #2", "D": "From simkl.com/settings/developer", "L": "Show developer tools", "R": "·" },
@@ -1701,6 +1765,35 @@
     "times-up": {
       "Back to Home": { "U": "30 more minutes (household PIN)", "D": "30 more minutes (household PIN)", "L": "·", "R": "·" },
       "30 more minutes (household PIN)": { "U": "Back to Home", "D": "Back to Home", "L": "·", "R": "·" }
+    },
+    "copy-send": {
+      "Living room, 192.168.1.20:50123": { "U": "Cancel", "D": "Look again", "L": "·", "R": "·" },
+      "Look again": { "U": "Living room, 192.168.1.20:50123", "D": "Type its address", "L": "·", "R": "·" },
+      "Type its address": { "U": "Look again", "D": "Cancel", "L": "·", "R": "·" },
+      "Cancel": { "U": "Type its address", "D": "Living room, 192.168.1.20:50123", "L": "·", "R": "·" }
+    },
+    "copy-code": {
+      "0": { "U": "8", "D": "·", "L": "Cancel", "R": "Delete a digit" },
+      "1": { "U": "·", "D": "4", "L": "·", "R": "2" },
+      "2": { "U": "·", "D": "5", "L": "1", "R": "3" },
+      "3": { "U": "·", "D": "6", "L": "2", "R": "·" },
+      "4": { "U": "1", "D": "7", "L": "·", "R": "5" },
+      "5": { "U": "2", "D": "8", "L": "4", "R": "6" },
+      "6": { "U": "3", "D": "9", "L": "5", "R": "·" },
+      "7": { "U": "4", "D": "Cancel", "L": "·", "R": "8" },
+      "8": { "U": "5", "D": "0", "L": "7", "R": "9" },
+      "9": { "U": "6", "D": "Delete a digit", "L": "8", "R": "·" },
+      "Cancel": { "U": "7", "D": "·", "L": "·", "R": "0" },
+      "Delete a digit": { "U": "9", "D": "·", "L": "0", "R": "·" }
+    },
+    "copy-receive": {
+      "Stop": { "U": "·", "D": "·", "L": "·", "R": "·" }
+    },
+    "copy-receive-ask": {
+      "Add as a new profile": { "U": "Skip", "D": "Into Me", "L": "·", "R": "·" },
+      "Into Me": { "U": "Add as a new profile", "D": "Into Tom", "L": "·", "R": "·" },
+      "Into Tom": { "U": "Into Me", "D": "Skip", "L": "·", "R": "·" },
+      "Skip": { "U": "Into Tom", "D": "Add as a new profile", "L": "·", "R": "·" }
     }
   }
 }

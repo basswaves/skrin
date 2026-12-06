@@ -33,6 +33,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 
 pub const FORMAT: i64 = 2;
 
@@ -126,6 +127,27 @@ pub struct MoveReport {
     pub settings: usize,
     /// Profiles the file had and this library did not: made.
     pub profiles_added: usize,
+}
+
+/// Where the sending device's files and folders are on this one, found by
+/// Copy a library (copying.rs) from share + path inside the library folder +
+/// size. Given, it replaces the guess by a folder's last name; what it lacks
+/// is left out (and listed on the screen), never guessed.
+#[derive(Debug, Default, Clone)]
+pub struct PathMap {
+    /// A library folder there → the same folder here.
+    pub roots: HashMap<String, String>,
+    /// A file there → the same file here.
+    pub files: HashMap<String, String>,
+}
+
+/// A sent profile that matches none here, as the person chose (PROFILES.md §5).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "as", rename_all = "lowercase")]
+pub enum Choice {
+    New,
+    Into { id: i64 },
+    Skip,
 }
 
 /// Tables named by the provider's ids, and the columns carried.
@@ -428,6 +450,7 @@ fn apply(
     chosen: &Map<String, Value>,
     playlists: &[Playlist],
     settings: &Map<String, Value>,
+    paths: Option<&PathMap>,
     report: &mut MoveReport,
 ) -> Result<(), String> {
     for h in history {
@@ -466,6 +489,15 @@ fn apply(
         );
         for row in chosen.get(table).and_then(Value::as_array).into_iter().flatten() {
             let mut values: Vec<Sql> = cols.iter().map(|c| sql_of(&row[*c])).collect();
+            // A version chosen by its path: that file here, or left out.
+            if let (Some(map), Some(at), Some(there)) =
+                (paths, cols.iter().position(|c| *c == "path"), row["path"].as_str())
+            {
+                match map.files.get(there) {
+                    Some(here) => values[at] = Sql::Text(here.clone()),
+                    None => continue,
+                }
+            }
             if own {
                 values.push(Sql::Integer(crate::profiles::current()));
             }
@@ -495,7 +527,17 @@ fn apply(
         .map_err(to_string_err)?;
         let id = tx.last_insert_rowid();
         for (position, item) in list.items.iter().enumerate() {
-            let here = files_named(tx, &item.file_name, item.size_bytes).map_err(to_string_err)?;
+            let here = match paths.map(|m| m.files.get(&item.path)) {
+                // Copied from another device: the file the path map found, or none.
+                Some(Some(p)) => tx
+                    .query_row("SELECT id FROM media_files WHERE path = ?1", [p], |r| r.get(0))
+                    .optional()
+                    .map_err(to_string_err)?
+                    .map(|id: i64| vec![(id, p.clone())])
+                    .unwrap_or_default(),
+                Some(None) => Vec::new(),
+                None => files_named(tx, &item.file_name, item.size_bytes).map_err(to_string_err)?,
+            };
             let (file_id, path) = match here.into_iter().next() {
                 Some((id, path)) => (Some(id), path),
                 None => (None, item.path.clone()),
@@ -528,21 +570,34 @@ fn apply(
     Ok(())
 }
 
-/// The profile here for one in the file: by uid, then by name, else made
-/// with its child rules (and a child's folders found by path, else by the
-/// folder's name). Whether it was made.
-fn profile_for(conn: &Connection, p: &MovedProfile) -> Result<(i64, bool), String> {
+/// The profile here that is this one in the file: by uid, then by name.
+pub(crate) fn found_profile(conn: &Connection, p: &MovedProfile) -> Result<Option<i64>, String> {
     let by = |sql: &str, v: &str| -> Result<Option<i64>, String> {
         conn.query_row(sql, [v], |r| r.get(0)).optional().map_err(to_string_err)
     };
     if !p.uid.is_empty() {
         if let Some(id) = by("SELECT id FROM profiles WHERE uid = ?1", &p.uid)? {
-            return Ok((id, false));
+            return Ok(Some(id));
         }
     }
-    if let Some(id) = by("SELECT id FROM profiles WHERE name = ?1 COLLATE NOCASE ORDER BY id", &p.name)? {
-        return Ok((id, false));
+    by("SELECT id FROM profiles WHERE name = ?1 COLLATE NOCASE ORDER BY id", &p.name)
+}
+
+/// The profile here for one in the file: found, else made. Whether it was made.
+fn profile_for(conn: &Connection, p: &MovedProfile, paths: Option<&PathMap>) -> Result<(i64, bool), String> {
+    match found_profile(conn, p)? {
+        Some(id) => Ok((id, false)),
+        None => Ok((make_profile(conn, p, paths)?, true)),
     }
+}
+
+/// A new profile for one in the file, with its child rules (and a child's
+/// folders: by the path map when copied, else by path, else by the folder's
+/// name). A name taken here gets a number.
+fn make_profile(conn: &Connection, p: &MovedProfile, paths: Option<&PathMap>) -> Result<i64, String> {
+    let by = |sql: &str, v: &str| -> Result<Option<i64>, String> {
+        conn.query_row(sql, [v], |r| r.get(0)).optional().map_err(to_string_err)
+    };
     let base = if p.name.trim().is_empty() { "Me".to_string() } else { p.name.trim().to_string() };
     let mut made = None;
     for n in 1..100 {
@@ -570,22 +625,39 @@ fn profile_for(conn: &Connection, p: &MovedProfile) -> Result<(i64, bool), Strin
         let found: Vec<i64> = p
             .folders
             .iter()
-            .filter_map(|f| {
-                here.iter()
+            .filter_map(|f| match paths {
+                Some(map) => {
+                    let to = map.roots.get(f)?;
+                    here.iter().find(|(_, path)| path == to).map(|(id, _)| *id)
+                }
+                None => here
+                    .iter()
                     .find(|(_, path)| path == f)
                     .or_else(|| here.iter().find(|(_, path)| last(path) == last(f)))
-                    .map(|(id, _)| *id)
+                    .map(|(id, _)| *id),
             })
             .collect();
         if !found.is_empty() {
             crate::profiles::set_roots(conn, made.id, &found)?;
         }
     }
-    Ok((made.id, true))
+    Ok(made.id)
 }
 
 /// Take a moved library in. Queues nothing for SIMKL or Trakt.
 pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, String> {
+    import_with(conn, file, None, &HashMap::new())
+}
+
+/// [`import`], with where the files are here (Copy a library) and what to do
+/// with each sent profile the person was asked about, by its place in
+/// `file.profiles`; one not in `choices` is found or made as by Move.
+pub fn import_with(
+    conn: &mut Connection,
+    file: &MoveFile,
+    paths: Option<&PathMap>,
+    choices: &HashMap<usize, Choice>,
+) -> Result<MoveReport, String> {
     if file.kinema_move < 1 || file.kinema_move > FORMAT {
         return Err(format!(
             "This file was made by a newer Skrin (format {}). Update Skrin here first.",
@@ -599,14 +671,23 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
         // FORMAT 1: one person's, into the first profile.
         let first = crate::profiles::ids(&tx).map_err(to_string_err)?.first().copied().unwrap_or(1);
         crate::profiles::with(first, || {
-            apply(&tx, &file.history, &file.chosen, &file.playlists, &file.settings, &mut report)
+            apply(&tx, &file.history, &file.chosen, &file.playlists, &file.settings, paths, &mut report)
         })?;
     } else {
-        apply(&tx, &file.history, &file.chosen, &file.playlists, &file.settings, &mut report)?;
-        for p in &file.profiles {
-            let (id, made) = profile_for(&tx, p)?;
+        apply(&tx, &file.history, &file.chosen, &file.playlists, &file.settings, paths, &mut report)?;
+        let here = crate::profiles::ids(&tx).map_err(to_string_err)?;
+        for (i, p) in file.profiles.iter().enumerate() {
+            let (id, made) = match choices.get(&i) {
+                Some(Choice::Skip) => continue,
+                Some(Choice::Into { id }) if here.contains(id) => (*id, false),
+                Some(Choice::Into { .. }) => return Err("That profile is no longer here.".into()),
+                Some(Choice::New) => (make_profile(&tx, p, paths)?, true),
+                None => profile_for(&tx, p, paths)?,
+            };
             report.profiles_added += usize::from(made);
-            crate::profiles::with(id, || apply(&tx, &p.history, &p.chosen, &p.playlists, &p.settings, &mut report))?;
+            crate::profiles::with(id, || {
+                apply(&tx, &p.history, &p.chosen, &p.playlists, &p.settings, paths, &mut report)
+            })?;
         }
     }
 

@@ -5492,3 +5492,30 @@ in the file. A self-test plan may name its `profile`, and `picker: true`
 shows "Who's watching?" at start as a person sees it, which is how the start
 picker is proven in the real app.
 
+
+## Copy a library to another device over the home network (round 17 C, 2026-12-06)
+
+Move to a new computer's file, sent straight to another Skrin and merged
+into its library (owner's answers: merge; found by itself with a short code).
+The receiver listens only while its Receive a library screen is open, and
+answers a broadcast on the local network with its name; the sender also asks
+its own network's /24 address, because Windows sends the plain broadcast
+from one network card only. A broadcast rather than mDNS: no new crate, and
+nothing leaves the network either way. A typed address is the fallback.
+
+The six-digit code never travels: the sender answers a fresh random
+challenge with a hash of challenge and code, and three wrong ones stop the
+listening. The copy itself is not encrypted — a code-derived key would be
+broken from one captured exchange in seconds, so it would only look safe —
+and Privacy says so; it holds no sign-in, key, password or PIN.
+
+Paths differ per device (`Z:\Films` there, `smb://nas/media/Films` here).
+Each file the copy names, and up to 20 of each folder's, goes with its share
+(without the server, which may be a name on one device and an address on
+the other; mapped drives and Linux mounts are resolved to it), its path
+inside the library folder and its size. The receiver maps a file only when
+exactly one of its own fits, a folder only by the same share folder, else
+where all its found files are, else the same path. The map replaces Move's
+guess by a folder's last name; what has no sure place is listed and left
+out. A sent profile matching none here, on a device with profiles of its
+own, is asked about one at a time: add as new, into one here, or skip.

@@ -44,6 +44,7 @@ import FocusInput from './FocusInput';
 import ProxySection from './ProxySection';
 import BackupSection from './BackupSection';
 import ImportWatchedSection from './ImportWatchedSection';
+import CopySection from './CopySection';
 import MoveSection from './MoveSection';
 import SeekPreviewSection from './SeekPreviewSection';
 import StepDownSection from './StepDownSection';
@@ -1933,6 +1934,7 @@ export default function Settings({
 
                 <StepDownSection />
                 <MoveSection />
+                <CopySection />
                 <BackupSection />
 
                 <section className="settings-section">

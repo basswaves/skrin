@@ -35,6 +35,7 @@ mod local_title;
 mod metadata;
 mod mini_player;
 mod import_watched;
+mod copying;
 mod moving;
 mod my_list;
 mod versions;
@@ -633,6 +634,12 @@ pub fn run() {
             import_watched::kodi_database,
             import_watched::import_watched_file,
             import_watched::import_watched_server,
+            copying::copy_find,
+            copying::copy_send,
+            copying::copy_receive_start,
+            copying::copy_receive_status,
+            copying::copy_receive_stop,
+            copying::copy_receive_apply,
             moving::export_move,
             moving::import_move,
             moving::moved_matches_ready,

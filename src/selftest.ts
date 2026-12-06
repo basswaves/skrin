@@ -20,6 +20,7 @@ import { listAllVideos, videoFrame } from './library/videos';
 import { addToPlaylist, createPlaylist, playlistEntries } from './library/playlists';
 import { invoke } from '@tauri-apps/api/core';
 import { switchProfileTo } from './profiles/profiles';
+import { focusTo } from './ui/focus';
 import {
   availableMonitors,
   currentMonitor,
@@ -186,6 +187,10 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
   // Switch to a profile by name or id without the picker (profiles.ts), as
   // the Kinema MCP's `profile` does; Home is drawn again for that person.
   profile: (which: string | number) => switchProfileTo(which),
+  // The ring put on a control by its focus key, for a plan that then presses
+  // Enter (`key`) on it: a screen reached without counting arrows, as the
+  // Linux test PC's run of Copy a library opens Receive a library.
+  focus: (key: string) => Promise.resolve(focusTo(key)),
   // The update button's two halves (updates.rs), for an old build updating to
   // a test release (SKRIN_UPDATE_FEED): is there one, and press Update.
   latestRelease: () => invoke('latest_release'),
