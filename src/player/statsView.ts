@@ -8,6 +8,13 @@
  */
 import type { SpeakerFacts, StatGroup, StatRow } from './stats';
 
+/**
+ * The open tab's number pressed again where the tab scrolls (All): a page
+ * down, and from the end back to the top (StatsPanel.tsx). Beside the film
+ * the arrows seek, so this is a keyboard's and a remote's way down the tab.
+ */
+export const STATS_PAGE_EVENT = 'skrin-stats-page';
+
 export type TabId = 'overview' | 'smooth' | 'picture' | 'dv' | 'sound' | 'objects' | 'network' | 'all';
 
 export interface Tab {

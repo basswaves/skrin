@@ -437,7 +437,10 @@ export function readBack(leaf: HTMLElement, duration: number): boolean {
 export function nearest(leaf: HTMLElement, duration: number): void {
   const page = pageOf(leaf);
   if (!page) return;
-  const gap = LINE_GAP_REM * remPx();
+  // A list whose edges fade where there is more (the details panel's body)
+  // says how far with its scroll-padding: the ring is kept clear of the fade.
+  const padding = parseFloat(getComputedStyle(page).scrollPaddingBottom);
+  const gap = Math.max(LINE_GAP_REM * remPx(), Number.isFinite(padding) ? padding : 0);
   const top = contentTop(leaf, page);
   const bottom = top + leaf.offsetHeight;
   const at = settled(page, 'y');

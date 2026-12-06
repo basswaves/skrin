@@ -4743,6 +4743,30 @@ button.cast-member {
   }
 }
 
+/* More of the tab than the body shows (All): the edge where there is more
+   fades, as the top bar's lower edge does, and the line under it says so
+   (StatsPanel.tsx; owner's finding, round 17 F). */
+.sw-body.more-below {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.8em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.8em), transparent);
+}
+
+.sw-body.more-above {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.8em);
+  mask-image: linear-gradient(to bottom, transparent, #000 1.8em);
+}
+
+.sw-body.more-above.more-below {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.8em, #000 calc(100% - 1.8em), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 1.8em, #000 calc(100% - 1.8em), transparent);
+}
+
+/* Its thin bar stays in TV mode too: it says there is more, and TV mode is
+   used with a mouse at a desk as well. */
+:root[data-tv='on'] .sw-body::-webkit-scrollbar {
+  display: block;
+}
+
 /* The tab's body keeps one height, so changing tabs never moves the band. */
 .sw-body {
   /* Every tab but All without scrolling at 1080p, with real data: the
@@ -4752,6 +4776,8 @@ button.cast-member {
   height: 14.2em;
   overflow-y: auto;
   overflow-x: hidden;
+  /* The fades' depth (above): the ring's row is brought clear of them. */
+  scroll-padding-block: 1.8em;
 }
 
 .sw-cols {

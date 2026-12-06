@@ -5519,3 +5519,18 @@ where all its found files are, else the same path. The map replaces Move's
 guess by a folder's last name; what has no sure place is listed and left
 out. A sent profile matching none here, on a device with profiles of its
 own, is asked about one at a time: add as new, into one here, or skip.
+
+## The details panel: more below, and a page down by its number (round 17 F, 2026-12-06)
+
+The owner found it not plain that the All tab scrolls. Its body is a fixed
+height (so changing tabs never moves the band), and the thin scroll bar was
+the only sign — hidden in TV mode. Now the body's edge fades where there is
+more (the top bar's own fade, nothing new), the line under it says "More
+below", and the bar stays in TV mode for this body. Beside the film the
+arrows seek and the ring never enters the panel, so a keyboard or remote had
+no way down All at all: the open tab's number pressed again moves a page down
+it, back to the top from the end — the same rule as Sound objects' number
+again (larger, smaller). A controller (no number keys) goes down it from the
+panel opened through Audio & subtitles, where Down moves row by row; the
+player's `nearest` scroll now keeps the ring clear of the fade through the
+body's `scroll-padding`. Proven in e2e/details-panel (four ways, both engines).

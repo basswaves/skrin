@@ -13,7 +13,7 @@ import { hasMpv } from './engine';
 import { readPlaybackStats, type StatGroup } from './stats';
 import { readMedia3Stats } from './statsMedia3';
 import { pushSample, type GraphSample } from './statsGraph';
-import { droppedSoFar, tabsOf, type TabId } from './statsView';
+import { droppedSoFar, STATS_PAGE_EVENT, tabsOf, type TabId } from './statsView';
 import { OBJECTS_SIZE_EVENT } from './objectWindow';
 import type { StatsMode } from './StatsPanel';
 import { fileFacts, type VideoDetails } from '../ui/badges';
@@ -90,6 +90,11 @@ export function usePanels(fileId: number | null = null) {
       // Sound objects' number again: larger or smaller (SoundObjects.tsx).
       if (tab.id === 'objects' && statsTab === 'objects' && statsMode === 'full') {
         window.dispatchEvent(new Event(OBJECTS_SIZE_EVENT));
+        return true;
+      }
+      // The open tab's number again: a page further down it.
+      if (tab.id === statsTab && statsMode === 'full') {
+        window.dispatchEvent(new Event(STATS_PAGE_EVENT));
         return true;
       }
       setStatsTab(tab.id);

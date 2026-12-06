@@ -1,13 +1,20 @@
 /**
- * The details panel during playback (round 17 F, the owner's finding #24):
- * the pointer in the panel holds the play bar where it is, so the panel,
- * which sits above the bar while it shows, stops jumping up and down each
- * time the mouse rests and moves again. Keys are unchanged: the bar still
- * steps back after a while.
+ * The details panel during playback (round 17 F, the owner's findings):
+ *
+ *  - #23: when a tab holds more than its body shows (All does), that is
+ *    plain to see — the body's edge fades where there is more and the line
+ *    under it says so — and every way in can get to the rest: the mouse by
+ *    the wheel, a keyboard or remote by the tab's number again (the panel
+ *    beside the film leaves the arrows to seeking), a controller (no number
+ *    keys) by Down in the panel opened from Audio & subtitles.
+ *  - #24: the pointer in the panel holds the play bar where it is, so the
+ *    panel, which sits above the bar while it shows, stops jumping up and
+ *    down each time the mouse rests and moves again. Keys are unchanged: the
+ *    bar still steps back after a while.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { focused, pause, press } from './kb';
-import { prepare, type Way } from './profiles';
+import { prepare, step, WAYS, type Way } from './profiles';
 
 /** Into the player, the film playing. */
 async function play(page: Page, way: Way): Promise<void> {
@@ -33,6 +40,93 @@ async function allBesideTheFilm(page: Page): Promise<Locator> {
 async function allNumber(page: Page): Promise<string> {
   const names = await page.locator('.sw-tab').allTextContents();
   return String(names.findIndex((n) => /All/.test(n)) + 1);
+}
+
+const scrolled = (body: Locator) => body.evaluate((b) => b.scrollTop);
+const atEnd = (body: Locator) => body.evaluate((b) => b.scrollTop + b.clientHeight >= b.scrollHeight - 1);
+const hint = (page: Page) => page.locator('.sw-why');
+
+/** At the top: more below, said by the fade and the line under the body. */
+async function saysMoreBelow(page: Page, body: Locator, how: RegExp): Promise<void> {
+  await expect(body).toHaveClass(/more-below/);
+  await expect(body).not.toHaveClass(/more-above/);
+  await expect(hint(page)).toContainText(how);
+  // The fade is drawn, not only named: the body's lower edge is masked.
+  const mask = await body.evaluate((b) => {
+    const s = getComputedStyle(b);
+    return s.maskImage || s.getPropertyValue('-webkit-mask-image');
+  });
+  expect(mask).toContain('gradient');
+}
+
+for (const way of WAYS) {
+  test(`#23 the All tab says it scrolls, and scrolls (${way})`, async ({ page }) => {
+    await play(page, way);
+    if (way === 'controller') {
+      // No `i` on a pad: Audio & subtitles → More → Playback details, the
+      // panel with the ring in it.
+      await step(page, way, 'down');
+      for (let i = 0; i < 8 && (await focused(page)) !== 'Audio & subtitles'; i++) await step(page, way, 'right');
+      await step(page, way, 'ok');
+      const panel = page.locator('.track-panel');
+      await expect(panel).toBeVisible();
+      for (let i = 0; i < 4 && !(await page.locator('.track-tab.current', { hasText: 'More' }).count()); i++) {
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent('skrin-tab', { detail: 1 })));
+        await pause(page, 150, 'the tab drawn');
+      }
+      const details = panel.locator('.track-option', { hasText: 'Playback details' });
+      for (let i = 0; i < 20 && !(await details.evaluate((el) => el.classList.contains('focused'))); i++) {
+        await step(page, way, 'down');
+      }
+      await step(page, way, 'ok');
+      await expect(page.locator('.stats-panel.dialog')).toBeVisible();
+      // LB / RB to All.
+      for (let i = 0; i < 10 && !(await page.locator('.sw-tab.current', { hasText: 'All' }).count()); i++) {
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent('skrin-tab', { detail: 1 })));
+        await pause(page, 150, 'the tab drawn');
+      }
+      const body = page.locator('.sw-body[data-tab="all"]');
+      await saysMoreBelow(page, body, /More below/);
+      // Into the body, Right across to the last column (the groups flow
+      // down the columns, so the end is at its foot), then Down it: the ring
+      // brings each row into view, clear of the fade.
+      const inBody = () => body.locator('.focused').count();
+      const ring = () => body.evaluate((b) => b.querySelector('.focused')?.textContent?.slice(0, 20) ?? '');
+      for (let i = 0; i < 6 && !(await inBody()); i++) await step(page, way, 'down');
+      for (let i = 0; i < 10; i++) {
+        const was = await ring();
+        await step(page, way, 'right');
+        if ((await ring()) === was || !(await inBody())) break;
+      }
+      for (let i = 0; i < 40 && (await inBody()) && !(await atEnd(body)); i++) await step(page, way, 'down');
+      expect(await atEnd(body)).toBe(true);
+      await expect(body).not.toHaveClass(/more-below/);
+      await expect(body).toHaveClass(/more-above/);
+      return;
+    }
+    const body = await allBesideTheFilm(page);
+    if (way === 'mouse') {
+      await saysMoreBelow(page, body, /More below/);
+      await body.hover();
+      for (let i = 0; i < 20 && !(await atEnd(body)); i++) await page.mouse.wheel(0, 200);
+    } else {
+      const n = await allNumber(page);
+      await saysMoreBelow(page, body, new RegExp(`More below.*${n} again`));
+      // Its number again: a page down each time, then back to the top.
+      const start = await scrolled(body);
+      await press(page, n);
+      await expect.poll(() => scrolled(body)).toBeGreaterThan(start);
+      for (let i = 0; i < 20 && !(await atEnd(body)); i++) await press(page, n);
+    }
+    expect(await atEnd(body)).toBe(true);
+    await expect(body).not.toHaveClass(/more-below/);
+    await expect(body).toHaveClass(/more-above/);
+    if (way !== 'mouse') {
+      await press(page, await allNumber(page));
+      await expect.poll(() => scrolled(body)).toBe(0);
+      await expect(body).toHaveClass(/more-below/);
+    }
+  });
 }
 
 test('#24 the pointer in the details panel holds the play bar and the panel still', async ({ page }) => {

@@ -8,7 +8,7 @@
  * Where Media3 plays (Android) it is still the list down the side, group by
  * group, until Android work resumes.
  */
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import FocusButton from '../ui/FocusButton';
 import { FocusProvider } from '../ui/FocusGroup';
 import { ALL_ARROWS, useFocusGroup, useFocusLeaf } from '../ui/focusGroups';
@@ -19,7 +19,17 @@ import { timingEvents, type GraphSample } from './statsGraph';
 import StatsGraphs from './StatsGraphs';
 import SoundObjects from './SoundObjects';
 import { useDvLive } from './useDvLive';
-import { extrasOf, OVERHEAD, panelView, rowWhy, speakersOf, whyOf, type Column, type TabId } from './statsView';
+import {
+  extrasOf,
+  OVERHEAD,
+  panelView,
+  rowWhy,
+  speakersOf,
+  STATS_PAGE_EVENT,
+  whyOf,
+  type Column,
+  type TabId,
+} from './statsView';
 
 /** Its close button, where the ring lands when it opens from Audio & subtitles. */
 export const STATS_CLOSE_KEY = 'player-stats-close';
@@ -77,6 +87,9 @@ function WidePanel({
   const current = view.tabs.find((t) => t.id === tab) ?? view.tabs[0];
   // The Dolby Vision tab's rows, read from the file only while it is open.
   const dvGroups = useDvLive(!compact && current.id === 'dv');
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const more = useMoreToScroll(bodyRef, current.id);
+  const number = view.tabs.findIndex((t) => t.id === current.id) + 1;
 
   // LB / RB on a game controller: the tab before or after (gamepad.ts).
   useEffect(() => {
@@ -129,7 +142,11 @@ function WidePanel({
         <Band rows={view.band} speakers={view.speakers} soundTrack={trackOf(stats)} note={note} />
         {!compact && (
           <>
-            <div className="sw-body" data-tab={current.id}>
+            <div
+              ref={bodyRef}
+              className={`sw-body ${more.above ? 'more-above' : ''} ${more.below ? 'more-below' : ''}`}
+              data-tab={current.id}
+            >
               {current.id === 'overview' ? (
                 <Columns columns={view.columns} note={note} />
               ) : current.id === 'objects' ? (
@@ -141,7 +158,7 @@ function WidePanel({
               )}
             </div>
             <div className="sw-why" aria-live="off">
-              {why?.text ? why.text : <span className="sw-why-hint">{hint(dialog)}</span>}
+              {why?.text ? why.text : <span className="sw-why-hint">{hint(dialog, more.below, number)}</span>}
             </div>
           </>
         )}
@@ -150,11 +167,54 @@ function WidePanel({
   );
 }
 
-/** What the bottom line says when nothing is pointed at. */
-function hint(dialog: boolean): string {
-  return dialog
-    ? 'Arrows move; the part with the ring says why here. Back closes.'
+/**
+ * What the bottom line says when nothing is pointed at; first, when the tab
+ * holds more than the body shows, that there is more and how to get to it.
+ */
+function hint(dialog: boolean, moreBelow = false, number = 0): string {
+  if (dialog) {
+    return `${moreBelow ? 'More below: Down goes on. ' : ''}Arrows move; the part with the ring says why here. Back closes.`;
+  }
+  return moreBelow
+    ? `More below: scroll, or press ${number} again. Point at a part to read why here.`
     : 'Point at a part to read why here. Number keys change the tab.';
+}
+
+/**
+ * Whether the tab's body holds more than it shows, above and below — for
+ * the fade at that edge and the bottom line (owner's finding, round 17 F:
+ * on All it was not plain that the body scrolls). Read on scrolling, on any
+ * change of size (the rows are read again every second), and on a new tab;
+ * the open tab's number again (STATS_PAGE_EVENT) moves a page down it.
+ */
+function useMoreToScroll(body: RefObject<HTMLDivElement | null>, tab: TabId) {
+  const [more, setMore] = useState({ above: false, below: false });
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const read = () => {
+      const above = el.scrollTop > 1;
+      const below = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      setMore((m) => (m.above === above && m.below === below ? m : { above, below }));
+    };
+    read();
+    el.addEventListener('scroll', read, { passive: true });
+    const sized = new ResizeObserver(read);
+    sized.observe(el);
+    for (const child of Array.from(el.children)) sized.observe(child);
+    // Instant, not smooth: a starved page stretches an animated scroll (GOTCHAS).
+    const page = () => {
+      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+      el.scrollTop = atEnd ? 0 : el.scrollTop + Math.round(el.clientHeight * 0.85);
+    };
+    window.addEventListener(STATS_PAGE_EVENT, page);
+    return () => {
+      el.removeEventListener('scroll', read);
+      sized.disconnect();
+      window.removeEventListener(STATS_PAGE_EVENT, page);
+    };
+  }, [body, tab]);
+  return more;
 }
 
 type Why = { key: string; text: string | null } | null;
