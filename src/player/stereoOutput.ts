@@ -13,6 +13,9 @@
  *    show 3D that way (its 3D format chosen in its menu, or a VR headset
  *    showing the desktop in 3D). Only when Settings says so; off by default.
  *
+ * Where the system cannot draw the page once per eye (`stereo_output`,
+ * capabilities.ts: Linux, for now) every 3D film is 2D.
+ *
  * All three only while the picture is full screen: they are layouts of the
  * whole screen, and in a window they would be a layout of part of it.
  *
@@ -80,7 +83,13 @@ export interface OutputInput {
   /** The mode the picture's screen is in now; null where it is not known. */
   screen: { width: number; height: number } | null;
   fullscreen: boolean;
+  /** The system's name where it has no 3D output; null or absent where it has. */
+  off?: string | null;
 }
+
+/** Why a system has no 3D output; the details panel shows it as it is. */
+const offWhy = (system: string) => `3D output: off on ${system} for now — plays in 2D`;
+export const isOffWhy = (why: string) => why.startsWith('3D output: off on ');
 
 /** Which output a 3D film gets. Never 3D for a 2D film, and never on a guess. */
 export function chooseOutput(input: OutputInput): OutputChoice | null {
@@ -89,6 +98,7 @@ export function chooseOutput(input: OutputInput): OutputChoice | null {
   const twoD = (why: string): OutputChoice => ({ output: { kind: '2d' }, why });
   if (stereo.layout === 'mvc') return twoD('the second view of a 3D Blu-ray is not decoded');
   if (!eye) return twoD('no 3D output for this layout');
+  if (input.off) return twoD(offWhy(input.off));
   const mode = screen ? packedMode(screen.width, screen.height) : null;
   if (mode || setting !== 'auto') {
     if (!fullscreen) return twoD('3D is shown full screen only');

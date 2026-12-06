@@ -28,7 +28,7 @@
  * nothing: mpv decodes only its base view, the left eye.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { capabilitiesNow } from '../capabilities';
+import { capabilitiesNow, loadCapabilities } from '../capabilities';
 import { fileFacts } from '../ui/badges';
 import { getSetting } from '../metadata/api';
 import { leftEye, stereoLayoutLabel, stereoOf, type EyeView, type Stereo } from '../library/stereo';
@@ -36,6 +36,7 @@ import { isPictureFullscreen, mpvCommand, mpvGet } from './engine';
 import { noteChosen } from './chosenOptions';
 import {
   chooseOutput,
+  isOffWhy,
   outputPlan,
   parseStereoSetting,
   STEREO_OUTPUT_KEY,
@@ -92,7 +93,7 @@ export function setStereoTestScreen(mode: { width: number; height: number } | nu
 }
 
 /** The current film is 3D with two eyes Skrin can lay out: worth a frame-packing mode. */
-export const stereoWantsPacking = (): boolean => !!film?.eye;
+export const stereoWantsPacking = (): boolean => !!film?.eye && !!capabilitiesNow()?.stereo_output;
 
 /** mpv's own values for "no crop" and "the file's own shape". */
 const NO_CROP = '';
@@ -165,12 +166,16 @@ async function applyOutput(): Promise<StereoShown | null> {
     return null;
   }
   const { stereo, eye, video } = film;
+  // Not known is not offered: 2D plays everywhere.
+  await loadCapabilities().catch(() => undefined);
+  const system = capabilitiesNow();
+  const off = system?.stereo_output ? null : (system?.system ?? 'this system');
   const [setting, screen, fullscreen] = await Promise.all([
     getSetting(STEREO_OUTPUT_KEY).then(parseStereoSetting).catch(() => parseStereoSetting(null)),
     eye ? screenMode() : Promise.resolve(null),
     eye ? isPictureFullscreen().catch(() => false) : Promise.resolve(false),
   ]);
-  const choice = chooseOutput({ stereo, eye, setting, screen, fullscreen });
+  const choice = chooseOutput({ stereo, eye, setting, screen, fullscreen, off });
   const plan = choice && eye && video ? outputPlan(choice.output, stereo, eye, video) : null;
   if (!choice || !plan || !eye) {
     await show2D(stereo, eye, choice?.why ?? null);
@@ -245,9 +250,11 @@ export function describeStereo(s: StereoShown | null): { value: string; note?: s
     };
   }
   if (s.inTwoD) {
+    // No 3D output on this system: said in the line itself, not on pointing.
+    const off = s.why && isOffWhy(s.why) ? s.why : null;
     return {
-      value: '3D film, shown in 2D (left eye)',
-      note: [layoutWords, fromName, s.why ? `not in 3D: ${s.why}` : undefined]
+      value: off ?? '3D film, shown in 2D (left eye)',
+      note: [layoutWords, fromName, s.why && !off ? `not in 3D: ${s.why}` : undefined]
         .filter(Boolean)
         .join(' · ') || undefined,
     };

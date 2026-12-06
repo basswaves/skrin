@@ -1337,7 +1337,11 @@ export default function Settings({
                 {/* Each part only where Skrin can do it (capabilities.ts):
                     a control that does nothing is worse than none. */}
                 {can?.display_switching && (
-                  <ScreenSection onError={setError} system={can.system} />
+                  <ScreenSection
+                    onError={setError}
+                    system={can.system}
+                    stereoOutput={can.stereo_output}
+                  />
                 )}
                 {can?.equipment_detection && can.audio_direct && (
                   <SoundSection onError={setError} system={can.system} />

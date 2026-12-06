@@ -54,9 +54,12 @@ const RESOLUTION_CHOICES: { value: ResolutionMode; label: string }[] = [
 export default function ScreenSection({
   onError,
   system,
+  stereoOutput,
 }: {
   onError: (message: string) => void;
   system: string;
+  /** 3D can be sent to a screen here (`stereo_output`, capabilities.ts). */
+  stereoOutput: boolean;
 }) {
   const [settings, setSettings] = useState<SwitchPolicies | null>(null);
   const [equipment, setEquipment] = useState<Equipment | null>(null);
@@ -131,20 +134,28 @@ export default function ScreenSection({
         hint="With this off, HDR videos are shown in SDR on such a screen. Only these is for a PC that is not always at the same screen: a screen not on the list is left as it is."
       />
 
-      <ChoiceRow
-        label="3D"
-        choices={STEREO_CHOICES}
-        value={stereo}
-        onChange={(v) => {
-          setStereo(v);
-          void setSetting(STEREO_OUTPUT_KEY, v).catch((e) => onError(userError(e)));
-        }}
-        note="Auto plays a 3D film in full HD 3D when the screen is in a frame-packing mode, 1920×2205 (or 1280×1470), and in 2D otherwise, the left eye. Skrin never makes that mode: it is made once in the graphics card's control panel as a custom resolution, or with CRU (Custom Resolution Utility); many projectors and TVs switch to 3D on it by themselves."
-        hint={[
-          'Side by side and Top and bottom are for a screen set to show 3D that way: a 3D TV or projector with that 3D format chosen in its own menu, or a VR headset showing the desktop in 3D. Each eye then has half the resolution. 3D is shown full screen only.',
-          ...(equipment ? screens3DRead(equipment.displays.filter((d) => d.connected)) : []),
-        ].join(' ')}
-      />
+      {stereoOutput ? (
+        <ChoiceRow
+          label="3D"
+          choices={STEREO_CHOICES}
+          value={stereo}
+          onChange={(v) => {
+            setStereo(v);
+            void setSetting(STEREO_OUTPUT_KEY, v).catch((e) => onError(userError(e)));
+          }}
+          note="Auto plays a 3D film in full HD 3D when the screen is in a frame-packing mode, 1920×2205 (or 1280×1470), and in 2D otherwise, the left eye. Skrin never makes that mode: it is made once in the graphics card's control panel as a custom resolution, or with CRU (Custom Resolution Utility); many projectors and TVs switch to 3D on it by themselves."
+          hint={[
+            'Side by side and Top and bottom are for a screen set to show 3D that way: a 3D TV or projector with that 3D format chosen in its own menu, or a VR headset showing the desktop in 3D. Each eye then has half the resolution. 3D is shown full screen only.',
+            ...(equipment ? screens3DRead(equipment.displays.filter((d) => d.connected)) : []),
+          ].join(' ')}
+        />
+      ) : (
+        // Said, not offered: a choice that does nothing is worse than none.
+        <div className="choice-row">
+          <div className="choice-label">3D</div>
+          <p className="choice-note">Not yet on {system}: 3D files play in 2D, the left eye.</p>
+        </div>
+      )}
     </section>
   );
 }

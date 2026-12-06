@@ -72,7 +72,12 @@ test('the 3D row by mouse', async ({ page }) => {
 });
 
 /** The 3D film, playing full screen. */
-async function play3D(page: Page, packed: 'now' | null, setting: string | null) {
+async function play3D(
+  page: Page,
+  packed: 'now' | null,
+  setting: string | null,
+  system: 'windows' | 'linux' = 'windows'
+) {
   await page.clock.setFixedTime(new Date('2026-10-02T12:00:00'));
   await page.addInitScript(
     ([p, s]) => {
@@ -83,7 +88,7 @@ async function play3D(page: Page, packed: 'now' | null, setting: string | null) 
     },
     [packed, setting] as const
   );
-  await open(page, 'windows');
+  await open(page, system);
   if (setting) {
     await page.evaluate(async (v) => {
       const path = '/src/metadata/api.ts';
@@ -95,6 +100,8 @@ async function play3D(page: Page, packed: 'now' | null, setting: string | null) 
   await expect(page.locator('.player')).toBeAttached();
   await page.clock.setSystemTime(new Date('2026-10-02T12:00:00'));
   await expect.poll(async () => (await commands(page, 'set')).some((c) => c.startsWith('video-crop'))).toBe(true);
+  // On Linux mpv's own window starts full screen; 'f' would leave it.
+  if (system === 'linux') return;
   await press(page, 'f');
   await chooseSubtitles(page, 'Norwegian');
 }
@@ -216,4 +223,21 @@ test('Auto on an ordinary screen: 2D, and the panel says why', async ({ page }) 
   await expect(page.locator('.stereo-out-2d')).toBeAttached();
   await press(page, 'i');
   await expect(page.locator('.stats-panel')).toContainText('3D film, shown in 2D (left eye)');
+});
+
+test('Linux: side by side chosen still plays 2D, and the panel says why', async ({ page }) => {
+  await play3D(page, 'now', 'sbs', 'linux');
+  await expect.poll(() => commands(page, 'set')).toContain('video-crop 960x1080+0+0');
+  await expect(page.locator('.stereo-out-2d')).toBeAttached();
+  expect(await commands(page, 'change-list')).toEqual([]);
+  await press(page, 'i');
+  await expect(page.locator('.stats-panel')).toContainText('3D output: off on Linux for now — plays in 2D');
+});
+
+test('Linux: the 3D row says why and offers no choices', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('kinemaMockLinuxSwitch', '1'));
+  await open(page, 'linux');
+  const row = await screenSection(page);
+  await expect(row).toContainText('Not yet on Linux: 3D files play in 2D');
+  await expect(row.getByRole('button')).toHaveCount(0);
 });

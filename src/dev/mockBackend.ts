@@ -2795,6 +2795,7 @@ const handlers: Record<string, Handler> = {
         equipment_detection: false,
         audio_direct: false,
         display_switching: false,
+        stereo_output: false,
         windowed: false,
         folder_picker: false,
         system_output: true,
@@ -2823,7 +2824,9 @@ const handlers: Record<string, Handler> = {
         : { gpu_api: 'auto', hwdec: 'auto-safe', own_window: true },
       equipment_detection: true,
       audio_direct: true,
-      display_switching: full,
+      // `kinemaMockLinuxSwitch`: a Linux desktop Skrin can ask (KDE, GNOME).
+      display_switching: full || flag('kinemaMockLinuxSwitch') !== null,
+      stereo_output: full,
       windowed: true,
       folder_picker: true,
       system_output: false,

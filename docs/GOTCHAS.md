@@ -2068,6 +2068,8 @@ WebKitGTK page showed no mask-free variant is enough: putting every unwanted
 copy off screen plus `will-change: transform` on the eye drew correctly there,
 but in the app the second eye was then empty. **Do:** prove 3D page changes
 with a picture from the Linux test PC; headless WebKit does not show this.
+Fail-safe in place (2026-12-06): `stereo_output` is off on Linux and 3D files
+play in 2D; the cause waits for a later round.
 
 ### A `-webkit-box-reflect` mask is laid on before the reflection is turned over
 

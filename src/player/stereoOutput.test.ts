@@ -52,6 +52,15 @@ describe('chooseOutput', () => {
     fullscreen: true,
   };
 
+  it('is 2D where the system cannot draw the page per eye, whatever is chosen', () => {
+    for (const setting of ['auto', 'sbs', 'tab'] as const) {
+      const c = chooseOutput({ ...base, setting, screen: { width: 1920, height: 2205 }, off: 'Linux' });
+      expect(c?.output).toEqual({ kind: '2d' });
+      expect(c?.why).toBe('3D output: off on Linux for now — plays in 2D');
+    }
+    expect(chooseOutput({ ...base, setting: 'sbs', off: null })?.output).toEqual({ kind: 'sbs' });
+  });
+
   it('is null for a 2D film', () => {
     expect(chooseOutput({ ...base, stereo: null, eye: null })).toBeNull();
   });

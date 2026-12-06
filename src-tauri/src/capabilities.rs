@@ -27,6 +27,10 @@ pub struct Capabilities {
     pub audio_direct: bool,
     /// The screen's refresh rate, resolution and HDR can be switched.
     pub display_switching: bool,
+    /// A 3D film can be sent to the screen in 3D, the page drawn once per
+    /// eye (player/stereoOutput.ts). Windows only: in WebKitGTK on a real
+    /// Linux PC the second eye's page comes out mirrored (docs/GOTCHAS.md).
+    pub stereo_output: bool,
     /// Skrin runs in a window on a desktop, so it may be used at a desk as
     /// well as on a TV. Where it does not — Android, where an app is the whole
     /// screen of a TV box — it is always the TV layout and never asks.
@@ -142,6 +146,7 @@ fn work_out() -> Capabilities {
         equipment_detection: crate::equipment::DETECTS,
         audio_direct: crate::equipment::DIRECT_AUDIO,
         display_switching: crate::display::switches(),
+        stereo_output: cfg!(windows),
         windowed: cfg!(desktop),
         folder_picker: cfg!(desktop),
         system_output: cfg!(target_os = "android"),
@@ -224,7 +229,7 @@ mod tests {
         assert_eq!(c.system, "Windows");
         assert!(c.equipment_detection && c.audio_direct && c.display_switching && c.sleep && c.shut_down);
         assert!(c.windowed && c.folder_picker && !c.system_output && c.runs_programs);
-        assert!(c.installs_ffmpeg);
+        assert!(c.installs_ffmpeg && c.stereo_output);
         assert!(!c.screen_keyboard && c.opens_folders && !c.shares_files && !c.network_shares);
         assert!(!c.back_button && !c.video_apps);
         // The rendering path the whole of docs/DESIGN.md is written about.
@@ -265,6 +270,7 @@ MemTotal:       16384 kB
         let linux = cfg!(target_os = "linux");
         assert_eq!((c.equipment_detection, c.audio_direct), (linux, linux));
         assert_eq!(c.display_switching, crate::display::switches());
+        assert!(!c.stereo_output);
         // A desktop has windows; Android, the other system here, does not.
         assert_eq!((c.windowed, c.folder_picker), (cfg!(desktop), cfg!(desktop)));
         assert_eq!(c.system_output, cfg!(target_os = "android"));
