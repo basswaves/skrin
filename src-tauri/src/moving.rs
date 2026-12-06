@@ -1165,9 +1165,9 @@ mod tests {
 
         let mut new = library("new");
         let second = crate::profiles::add(&new, "Second", None, false).unwrap();
-        crate::profiles::set_current(&new, second.id).unwrap();
-        let report = import(&mut new, &file).unwrap();
-        crate::profiles::set_current(&new, 1).unwrap();
+        // `with`, not `set_current`: that one is the whole process's, and the tests
+        // beside this one would write their rows into this profile.
+        let report = crate::profiles::with(second.id, || import(&mut new, &file)).unwrap();
         assert_eq!(report.history, 1);
         assert_eq!(rows_of(&new, 1), vec![("100".to_string(), 1)]);
         assert!(rows_of(&new, second.id).is_empty());
