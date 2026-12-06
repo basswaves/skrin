@@ -512,17 +512,18 @@ function soundVerdict(f: OutputFacts): Check | null {
   const folded = a.inChannels !== null && out !== null && out < a.inChannels;
   // The device takes it, but Windows will not let a program have the device
   // to itself, which passthrough needs: said, not passed off as the device's
-  // own limit.
+  // own limit — also where the sound went through Windows because of it
+  // (Auto cannot go straight to a blocked device; owner's finding #25).
   const blocked =
     stream !== null &&
     (a.device?.bitstream.some((b) => b.codec === stream && b.result === 'not_allowed') ?? false);
-  if (blocked && a.direct) {
+  if (blocked) {
     return {
       label,
       verdict: 'limited',
       value: `decoded by Skrin${folded ? `, folded from ${a.inChannels} to ${out} channels` : ''}`,
       why: `Windows does not let programs take exclusive control of ${a.device?.name ?? 'the device'}, which sending ${CODEC_NAME[stream!] ?? stream} untouched needs, so any Atmos or DTS:X height sound is lost.`,
-      fix: 'Windows Settings → System → Sound → More sound settings → Playback → this device → Properties → Advanced → tick “Allow applications to take exclusive control of this device”, then start the film again.',
+      fix: `Windows Settings → System → Sound → More sound settings → Playback → this device → Properties → Advanced → tick “Allow applications to take exclusive control of this device”, then start the film again${a.direct ? '' : ', with Settings → Picture & sound → Sound → Send sound straight to the receiver on for this device'}.`,
     };
   }
   if (couldPass && !a.direct) {

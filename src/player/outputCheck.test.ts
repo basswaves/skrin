@@ -499,6 +499,24 @@ describe('outputCheck sound: Windows blocks exclusive control', () => {
     expect(c?.why).not.toMatch(/does not take/);
     expect(c?.fix).toMatch(/More sound settings → Playback .* Advanced/);
   });
+
+  // TV PC (2026-12-06, owner's finding #25): "straight" on Auto, so with the
+  // block the sound went through Windows — and the check said, in green, that
+  // the TV "does not take TrueHD untouched": not so, Windows forbade it.
+  it('says the block when the sound went through Windows because of it', () => {
+    const blockedReceiver: AudioDevice = {
+      ...receiver,
+      bitstream: receiver.bitstream.map((b) => ({ ...b, result: 'not_allowed' })),
+    };
+    const c = checkSound({
+      ...base,
+      audio: { ...base.audio!, direct: false, outFormat: 'float', device: blockedReceiver },
+    });
+    expect(c).toMatchObject({ verdict: 'limited', value: 'decoded by Skrin' });
+    expect(c?.why).toMatch(/does not let programs take exclusive control of AV receiver/);
+    expect(c?.why).not.toMatch(/does not take/);
+    expect(c?.fix).toMatch(/More sound settings → Playback .* Advanced/);
+  });
 });
 
 
