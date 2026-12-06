@@ -116,7 +116,13 @@ for (const way of WAYS) {
       const start = await scrolled(body);
       await press(page, n);
       await expect.poll(() => scrolled(body)).toBeGreaterThan(start);
-      for (let i = 0; i < 20 && !(await atEnd(body)); i++) await press(page, n);
+      // Each press waited for, or a press checked before it landed is
+      // followed by one that wraps to the top.
+      for (let i = 0; i < 20 && !(await atEnd(body)); i++) {
+        const was = await scrolled(body);
+        await press(page, n);
+        await expect.poll(() => scrolled(body)).not.toBe(was);
+      }
     }
     expect(await atEnd(body)).toBe(true);
     await expect(body).not.toHaveClass(/more-below/);
