@@ -134,7 +134,66 @@ const OBSERVED = [
   // The mouse on mpv's own window (mpvMouse.ts), written by Skrin's script
   // there. Never changes where mpv has no window of its own.
   [MOUSE_PROPERTY, 'string', 'none'],
+  // The subtitle lines on screen now, as text, for the page to draw in each
+  // eye of a 3D output (StereoSubtitles.tsx). mpv gives them whether or not
+  // it draws them itself.
+  ['sub-text', 'string', 'none'],
+  ['secondary-sub-text', 'string', 'none'],
 ] as const;
+
+/** The subtitle text now: the main line and the second (`sid2`). */
+export interface SubText {
+  main: string;
+  second: string;
+}
+const subText: SubText = { main: '', second: '' };
+const subTextListeners = new Set<(text: SubText) => void>();
+
+/** Hear the subtitle text change, until the returned function is called. */
+export function onSubText(listener: (text: SubText) => void): () => void {
+  subTextListeners.add(listener);
+  listener({ ...subText });
+  return () => subTextListeners.delete(listener);
+}
+
+function heardSubText(which: keyof SubText, value: unknown): void {
+  const text = typeof value === 'string' ? value : '';
+  if (subText[which] === text) return;
+  subText[which] = text;
+  for (const l of subTextListeners) l({ ...subText });
+}
+
+/**
+ * The page draws the subtitles, not mpv (a 3D output: once per eye,
+ * stereoView.ts). mpv's own drawing is off meanwhile; "subtitles off" is
+ * then the page's to honour, and `showSubtitles` / `subtitlesShown` speak
+ * for it so the track panel never knows the difference.
+ */
+let pageDrawsSubs = false;
+let subWish = true;
+const subWishListeners = new Set<(shown: boolean) => void>();
+
+/** Hear whether subtitles are wanted while the page draws them. */
+export function onSubtitlesWanted(listener: (shown: boolean) => void): () => void {
+  subWishListeners.add(listener);
+  listener(subWish);
+  return () => subWishListeners.delete(listener);
+}
+
+export async function setPageDrawsSubtitles(on: boolean): Promise<void> {
+  if (isMedia3() || on === pageDrawsSubs) return;
+  if (on) {
+    subWish = (await readProperty<boolean>('sub-visibility', 'flag').catch(() => null)) ?? true;
+    pageDrawsSubs = true;
+    await command('set', ['sub-visibility', 'no']).catch(() => undefined);
+    await command('set', ['secondary-sub-visibility', 'no']).catch(() => undefined);
+  } else {
+    pageDrawsSubs = false;
+    await command('set', ['sub-visibility', subWish ? 'yes' : 'no']).catch(() => undefined);
+    await command('set', ['secondary-sub-visibility', 'yes']).catch(() => undefined);
+  }
+  for (const l of subWishListeners) l(subWish);
+}
 
 /** On `window` for the reason above; each is about the one mpv. */
 const onWindow = () =>
@@ -338,6 +397,12 @@ export async function onPlaybackEvent(handle: (event: PlaybackEvent) => void): P
         break;
       case 'eof-reached':
         if (data === true) handle({ type: 'reached-end' });
+        break;
+      case 'sub-text':
+        heardSubText('main', data);
+        break;
+      case 'secondary-sub-text':
+        heardSubText('second', data);
         break;
       case KEY_PROPERTY: {
         const key = keyFromValue(data);
@@ -833,12 +898,18 @@ export async function setSubtitleLiftMedia3(share: number): Promise<void> {
 
 export async function showSubtitles(visible: boolean): Promise<void> {
   if (isMedia3()) return media3.showSubtitles(visible);
+  if (pageDrawsSubs) {
+    subWish = visible;
+    for (const l of subWishListeners) l(subWish);
+    return;
+  }
   await command('set', ['sub-visibility', visible ? 'yes' : 'no']);
 }
 
 /** Whether subtitles are showing, as the engine says; showing when it cannot say. */
 export async function subtitlesShown(): Promise<boolean> {
   if (isMedia3()) return (await media3.state()).subtitlesShown;
+  if (pageDrawsSubs) return subWish;
   return (await readProperty<boolean>('sub-visibility', 'flag')) ?? true;
 }
 
@@ -874,7 +945,7 @@ export async function addSubtitlesBeside(path: string): Promise<void> {
 export async function addSubtitle(path: string, language: string, title: string): Promise<void> {
   if (isMedia3()) return media3.addSubtitle(path, language, title);
   await command('sub-add', [path, 'select', title, language]);
-  await command('set', ['sub-visibility', 'yes']);
+  await showSubtitles(true);
 }
 
 /**

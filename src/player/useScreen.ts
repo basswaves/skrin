@@ -9,6 +9,7 @@ import { matchHdrToDisplay } from './displayHdr';
 import { filmNow, mayswitch, restoreScreen, switchForFilm } from './displaySwitch';
 import { isPictureFullscreen, setPaused, setPictureFullscreen } from './engine';
 import type { Session } from './session';
+import { refreshStereo, stereoWantsPacking } from './stereoView';
 
 // Said with it: a screen changing mode goes black for a moment, and someone
 // who has not met a player that switches takes that for a fault (GitHub #21).
@@ -58,7 +59,9 @@ export function useScreen({
       // Said only once there is something to change: a screen already in
       // the film's mode, or one that offers no other (many TV boxes), is
       // not being matched to anything.
-      const switched = await switchForFilm(film, async () => {
+      // A 3D film whose eyes can be laid out takes a frame-packing mode the
+      // screen offers (displayMode.ts), under the same rules.
+      const switched = await switchForFilm({ ...film, packed: stereoWantsPacking() }, async () => {
         setNotice((n) => {
           covered = n;
           return MATCHING;
@@ -72,6 +75,8 @@ export function useScreen({
     // Only its own word goes, and what it covered comes back: the film's
     // sound cannot play, say, known from the same tracks just before.
     setNotice((n) => (n === MATCHING ? covered : n));
+    // The screen may now be in a frame-packing mode (stereoView.ts).
+    await refreshStereo();
   }, [setNotice, sessionRef]);
 
   /**
@@ -111,9 +116,12 @@ export function useScreen({
     const entering = !(await isPictureFullscreen());
     if (!entering) {
       await leaveFullscreen();
+      // 3D is full screen only (stereoOutput.ts).
+      await refreshStereo();
       return;
     }
     await setPictureFullscreen(true);
+    await refreshStereo();
     // Going fullscreen mid-film: switch, and carry on as it was. The film is
     // paused only when the screen is really about to change mode, not for the
     // look at a screen that already fits (it was, ~40 ms, with the default
@@ -146,6 +154,7 @@ export function useScreen({
   const backOut = useCallback(async () => {
     if (!isTvMode() && (await isPictureFullscreen())) {
       await leaveFullscreen();
+      await refreshStereo();
       return;
     }
     // Through exit, not straight out: in TV mode the film may have switched

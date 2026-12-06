@@ -3202,6 +3202,46 @@ button.cast-member {
   pointer-events: none;
 }
 
+/* A 3D output: the page shown once per eye (stereoLayout.ts sets the boxes'
+   places inline). In 2D the two boxes are not there for layout at all. */
+.stereo-out-2d,
+.stereo-out-2d > .stereo-eye {
+  display: contents;
+}
+
+/* Text subtitles drawn by the page in each eye (StereoSubtitles.tsx), sized
+   from the eye's picture height (`cqh`), as mpv sizes its own. */
+.stereo-subs {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.stereo-subs-main,
+.stereo-subs-second {
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font-family: sans-serif;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.stereo-subs-second {
+  top: 3%;
+}
+
+.stereo-sub-line {
+  padding: 0 0.25em;
+  white-space: pre-wrap;
+}
+
 .player.osd-hidden .player-top,
 .player.osd-hidden .player-controls {
   opacity: 0;

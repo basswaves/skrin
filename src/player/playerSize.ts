@@ -28,8 +28,25 @@ export function screenUnit(screenHeight: number | undefined): number {
   return screenHeight && screenHeight > 0 ? Math.round((screenHeight / 1080) * 1000) / 1000 : 1;
 }
 
+/**
+ * The share of the screen's height the page is laid out in: 1, except in a
+ * frame-packed 3D output (stereoLayout.ts), where it is one eye — 1080 of a
+ * 2205-line screen — and the controls are sized for that.
+ */
+let heightShare = 1;
+
 function apply(): void {
-  document.documentElement.style.setProperty('--screen-unit', String(screenUnit(window.screen?.height)));
+  const h = window.screen?.height;
+  document.documentElement.style.setProperty(
+    '--screen-unit',
+    String(screenUnit(h ? h * heightShare : h))
+  );
+}
+
+/** Set by the 3D layout while the player is open; 1 puts it back. */
+export function setPlayerHeightShare(share: number): void {
+  heightShare = share > 0 && share <= 1 ? share : 1;
+  if (document.documentElement.dataset.player === 'on') apply();
 }
 
 /**

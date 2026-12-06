@@ -73,6 +73,7 @@ function mockEquipment() {
           { width: 3840, height: 2160, hz: 60, rate: 60 },
           { width: 3840, height: 2160, hz: 23, rate: 23.976 },
           { width: 3840, height: 2160, hz: 24, rate: 24 },
+          ...(flag('kinemaMockPacked') ? [{ width: 1920, height: 2205, hz: 24, rate: 24 }] : []),
         ],
         notes: [
           'Supports HDR, but Windows has it switched off, so HDR videos are converted to SDR on this screen until it is on.',
@@ -2669,19 +2670,23 @@ const handlers: Record<string, Handler> = {
   window_display: () => ({ gdi_name: '', hdr: 'unknown' }),
   // The mock TV, by the name its equipment entry carries: the screen the
   // picture is on, as "only these" looks it up.
+  // `kinemaMockPacked`: 'now' — the screen is in a frame-packing mode
+  // (1920×2205); 'offered' — it lists one (3D, stereoOutput.ts).
   screen_now: () => ({
     gdi_name: ON_LINUX ? 'HDMI-1' : String.raw`\\.\DISPLAY1`,
-    width: 3840,
-    height: 2160,
-    hz: 60,
-    rate: 60,
+    width: flag('kinemaMockPacked') === 'now' ? 1920 : 3840,
+    height: flag('kinemaMockPacked') === 'now' ? 2205 : 2160,
+    hz: flag('kinemaMockPacked') === 'now' ? 24 : 60,
+    rate: flag('kinemaMockPacked') === 'now' ? 24 : 60,
     hdr: SCREEN_HDR ? 'on' : 'off',
     modes: [
       { width: 3840, height: 2160, hz: 60, rate: 60 },
       { width: 3840, height: 2160, hz: 23, rate: 23.976 },
       { width: 1920, height: 1080, hz: 60, rate: 60 },
+      ...(flag('kinemaMockPacked') ? [{ width: 1920, height: 2205, hz: 24, rate: 24 }] : []),
     ],
   }),
+  stereo_shader: (a) => `C:/mock/shaders/stereo-${String(a.text).length}.glsl`,
   // A switch answered as Windows' is (display.rs): the screen as it is after,
   // and each switch and restore kept, so a check can see the screen go and
   // come back. The mode itself is not kept: screen_now stays the desktop's.

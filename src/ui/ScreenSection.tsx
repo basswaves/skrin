@@ -23,6 +23,13 @@ import DeviceChoice from './DeviceChoice';
 import { hdrOptions, refreshOptions } from './deviceOptions';
 import { getEquipment, type Equipment } from '../player/equipment';
 import type { ResolutionMode } from '../player/displayMode';
+import { getSetting } from '../metadata/api';
+import {
+  parseStereoSetting,
+  screens3DRead,
+  STEREO_OUTPUT_KEY,
+  type StereoSetting,
+} from '../player/stereoOutput';
 import {
   readSwitchPolicies,
   SWITCH_HDR_KEY,
@@ -30,6 +37,12 @@ import {
   SWITCH_RESOLUTION_KEY,
   type SwitchPolicies,
 } from '../player/displaySwitch';
+
+const STEREO_CHOICES: { value: StereoSetting; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'sbs', label: 'Side by side' },
+  { value: 'tab', label: 'Top and bottom' },
+];
 
 const RESOLUTION_CHOICES: { value: ResolutionMode; label: string }[] = [
   { value: 'off', label: 'Never change it' },
@@ -47,10 +60,14 @@ export default function ScreenSection({
 }) {
   const [settings, setSettings] = useState<SwitchPolicies | null>(null);
   const [equipment, setEquipment] = useState<Equipment | null>(null);
+  const [stereo, setStereo] = useState<StereoSetting>('auto');
 
   useEffect(() => {
     let live = true;
     void readSwitchPolicies().then((s) => live && setSettings(s));
+    void getSetting(STEREO_OUTPUT_KEY)
+      .then((v) => live && setStereo(parseStereoSetting(v)))
+      .catch(() => undefined);
     void getEquipment()
       .then((e) => live && setEquipment(e))
       .catch(() => undefined);
@@ -112,6 +129,21 @@ export default function ScreenSection({
         onChange={(hdr) => savePolicyOf(SWITCH_HDR_KEY, hdr, { ...settings, hdr })}
         note={`For a screen that can show HDR but has it switched off in ${system}. Skrin turns HDR on for an HDR video and off again afterwards.`}
         hint="With this off, HDR videos are shown in SDR on such a screen. Only these is for a PC that is not always at the same screen: a screen not on the list is left as it is."
+      />
+
+      <ChoiceRow
+        label="3D"
+        choices={STEREO_CHOICES}
+        value={stereo}
+        onChange={(v) => {
+          setStereo(v);
+          void setSetting(STEREO_OUTPUT_KEY, v).catch((e) => onError(userError(e)));
+        }}
+        note="Auto plays a 3D film in full HD 3D when the screen is in a frame-packing mode, 1920×2205 (or 1280×1470), and in 2D otherwise, the left eye. Skrin never makes that mode: it is made once in the graphics card's control panel as a custom resolution, or with CRU (Custom Resolution Utility); many projectors and TVs switch to 3D on it by themselves."
+        hint={[
+          'Side by side and Top and bottom are for a screen set to show 3D that way: a 3D TV or projector with that 3D format chosen in its own menu, or a VR headset showing the desktop in 3D. Each eye then has half the resolution. 3D is shown full screen only.',
+          ...(equipment ? screens3DRead(equipment.displays.filter((d) => d.connected)) : []),
+        ].join(' ')}
       />
     </section>
   );

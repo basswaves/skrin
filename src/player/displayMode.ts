@@ -23,6 +23,7 @@
  * visible loss for a subtler gain. Step 5 says so instead.
  */
 import type { DisplayMode as Mode } from './equipment';
+import { packedModeOffered } from './stereoOutput';
 
 export type ResolutionMode = 'off' | 'auto' | 'match';
 
@@ -44,6 +45,12 @@ export interface Film {
   /** Frames per second; 0 or null when mpv does not know. */
   fps: number | null;
   hdr: boolean;
+  /**
+   * A 3D film whose eyes Skrin can lay out (stereoView.ts): a frame-packing
+   * mode the screen offers (1920×2205, made by a person once) is taken for
+   * it, where switching the resolution is allowed at all (notes/3D.md).
+   */
+  packed?: boolean;
 }
 
 export interface Screen {
@@ -119,7 +126,9 @@ export function cadenceRank(rate: number, fps: number): number | null {
 }
 
 export function chooseTarget(screen: Screen, film: Film, settings: SwitchSettings): Target | null {
-  const res = chooseResolution(screen, film, settings.resolution);
+  const packed =
+    film.packed && settings.resolution !== 'off' ? packedModeOffered(screen.modes) : null;
+  const res = packed ?? chooseResolution(screen, film, settings.resolution);
   const atRes = screen.modes.filter((m) => m.width === res.width && m.height === res.height);
   if (atRes.length === 0) return null;
 

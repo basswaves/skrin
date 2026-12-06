@@ -14,6 +14,7 @@ pub use default_player::uninstall_cleanup;
 mod detect;
 mod disc;
 mod discord;
+mod stereo_shader;
 mod file_state;
 mod display;
 mod engine;
@@ -530,6 +531,7 @@ pub fn run() {
             settings::open_backup_folder,
             discord::discord_presence,
             discord::discord_clear,
+            stereo_shader::stereo_shader,
             simkl::simkl_status,
             simkl::simkl_start_connect,
             simkl::simkl_poll_connect,

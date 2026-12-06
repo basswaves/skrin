@@ -161,6 +161,21 @@ eye's aspect × (frame width ÷ crop width) × (crop height ÷ frame height):
 twice the eye for side by side, half for top and bottom (`stereo.ts`
 `frameAspect`). Check `video-out-params/dw|dh` on the real player.
 
+### A user shader's `target_size` is the size drawn on screen, not the pass's
+
+The 3D layout shader (`stereoOutput.ts`) resizes `MAIN` with `//!WIDTH 1920`
+/ `//!HEIGHT 2205` and placed each output pixel by `HOOKED_pos * target_size`.
+On the real player the frame came out all left eye, zoomed 2×: `target_size`
+was the picture's size in the window (~940×1080), not the pass's 1920×2205.
+The shader compiled, the fake mpv never runs shaders, every test passed.
+**Do:** write the pass's own size into the shader (`HOOKED_pos * vec2(1920.0,
+2205.0)`), and look at the real player's picture (`kinema_screenshot`).
+
+`video-out-params/dw|dh` after the layout is mpv's nominal size at the
+override's shape (3840×4410 for a 3840-wide file at 1920:2205), not the
+pixels drawn: the hooked 1920×2205 texture is scaled into that rectangle,
+1:1 on a 1920×2205 screen.
+
 ### The bundled libmpv has no `stereo3d` filter
 
 `vf=lavfi=[stereo3d=sbsl:ml]`, the usual answer for "show one eye", is
@@ -2008,6 +2023,33 @@ film's start (`usePlaybackEngine.ts`). Outside TV mode YouTube's own full
 screen is kept: the window was not full screen, and returns to that. Any new
 full-screen content in a page meets the same rule. e2e: `trailer.e2e.ts`, a
 50 ms poll that the window never leaves full screen.
+
+### A `-webkit-box-reflect` mask is laid on before the reflection is turned over
+
+The 3D output shows the player's page once per eye by a reflection of a
+reflection (`stereoLayout.ts`): the outer reflection holds both a mirrored
+and a right-way copy, and a mask must hide the mirrored half. Written as the
+reflection is seen ("the far half, `transparent 50%, #000 50%`"), Edge showed
+the mirrored half over the first eye and hid the copy — no error, the
+geometry was right. The mask is in the coordinates of the box *before* it is
+mirrored. **Do:** name the near half (`#000 50%, transparent 50%`), and check
+with pixels: `stereo-output.e2e.ts` compares the two eyes' screenshots.
+
+### `overflow: hidden` on a reflected box empties its reflection in WebKit
+
+The eye's box had `overflow: hidden` to keep the page inside one eye. Edge
+drew the second eye; WebKit (Linux, the app's engine there) drew none —
+nothing in the console. Narrowed in a bare page: the same nested
+reflections with the clip removed draw in both engines. **Do:** never clip a
+box that carries `-webkit-box-reflect` (`stereoLayout.ts`).
+
+### Playwright's WebKit on Windows draws no reflections
+
+The same flow passes on Edge and draws only one eye on Playwright's WebKit on
+Windows (its WinCairo port): `-webkit-box-reflect` is accepted and not
+painted. The app's Linux WebKit (WebKitGTK) is a different port.
+**Do:** the pixel check skips WebKit on Windows only; the Linux run
+(`scripts\wsl.ps1`, CI) is the one that proves reflections in WebKit.
 
 ## Testing and tools
 

@@ -15,6 +15,7 @@
  * than reaching into the player, so what it reports is what a viewer would
  * have seen, and it keeps working whatever the player looks like inside.
  */
+import { refreshStereo, setStereoTestScreen, stereoShown } from './player/stereoView';
 import { listAllVideos, videoFrame } from './library/videos';
 import { addToPlaylist, createPlaylist, playlistEntries } from './library/playlists';
 import { invoke } from '@tauri-apps/api/core';
@@ -184,6 +185,14 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
   // The update button's two halves (updates.rs), for an old build updating to
   // a test release (SKRIN_UPDATE_FEED): is there one, and press Update.
   latestRelease: () => invoke('latest_release'),
+  // 3D output on a PC with no frame-packing mode (stereoView.ts): the layout
+  // drawn as if the screen were in `width`×`height` (null: as it is), and the
+  // screen looked at again.
+  stereoScreen: async (width: number | null, height: number | null) => {
+    setStereoTestScreen(width && height ? { width, height } : null);
+    await refreshStereo();
+    return stereoShown()?.output ?? null;
+  },
   installUpdate: () => invoke('install_update'),
   // How far the film is loaded ahead of the play head (the seek bar's band).
   bufferedAhead,

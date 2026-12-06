@@ -523,5 +523,9 @@ export function exposeFakeMpv(): FakeMpvState {
     state.cacheBuffering = percent;
     change('paused-for-cache', percent !== null);
   };
+  // A subtitle line on screen (`sub-text`), as mpv reports it whether or not
+  // it draws it (the page draws it in a 3D output, StereoSubtitles.tsx).
+  (window as unknown as { __fakeMpvSubText: (text: string) => void }).__fakeMpvSubText = (text) =>
+    change('sub-text', text);
   return state;
 }

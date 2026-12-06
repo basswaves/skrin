@@ -81,6 +81,8 @@ import { nameOf, noteFirstFrame, targetFor } from '../library/opened';
 import { isSoundLostNotice } from './soundWatch';
 import { isNoPictureNotice } from './decodeCheck';
 import { playerSizing } from './playerSize';
+import StereoSubtitles from './StereoSubtitles';
+import { useStereoPage } from './useStereoPage';
 
 interface Props {
   target: PlaybackTarget;
@@ -576,12 +578,20 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
   // Subtitles above the controls while they show (GitHub #32).
   useSubtitleLift(shellRef, controlsShown && !mini, duration !== null);
   const subTracks = tracks.filter((t) => t.type === 'sub');
+  // A 3D output: the page shown once per eye, and text subtitles drawn here
+  // (stereoLayout.ts, StereoSubtitles.tsx).
+  const stereo = useStereoPage(sid, subTracks);
   const audioTracks = tracks.filter((t) => t.type === 'audio');
 
   return (
     <FocusScreen keys={osdFocus || mini}>
     <Landing />
     <NavParent value={PLAYER_SHELL_KEY}>
+    <div
+      className={`stereo-out stereo-out-${stereo.output.kind}`}
+      style={stereo.styles?.outer}
+    >
+    <div className="stereo-eye" style={stereo.styles?.eye}>
     <div
       ref={shellRef}
       data-scroll="nearest"
@@ -614,6 +624,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
       }}
     >
       {!session.frameShown && <div className="player-cover" aria-hidden="true" />}
+      {stereo.pageSubs && !mini && <StereoSubtitles style={subStyle} lifted={controlsShown} />}
 
       <div className="player-top">
         <FocusButton className="back-button" label="Back" title="Back" onSelect={() => void exit()}>
@@ -801,6 +812,8 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
         onFullscreen={onFullscreen}
       />
       )}
+    </div>
+    </div>
     </div>
     </NavParent>
     </FocusScreen>

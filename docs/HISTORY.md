@@ -5338,6 +5338,50 @@ bar would be a guess. A Queues row in Smoothness says this and gives the
 three things mpv does measure in their place: how far the file is read
 ahead, the GPU's time against a refresh, and late frames.
 
+## 3D in 3D: frame packing and side by side (2026-12-06, round 16 T)
+
+notes/3D.md phase 2, desktop. Settings → Picture & sound → Screen → **3D**:
+Auto, Side by side, Top and bottom. Auto reads the mode the picture's screen
+is in: 1920×2205 or 1280×1470 is HDMI frame packing (a custom mode a person
+made once in the graphics card's panel or with CRU — Skrin never makes one),
+and a 3D film is laid out for it: left eye on top, 45 (30) blank lines, right
+eye below, each 1080 (720) lines, a full side-by-side or top-and-bottom eye
+copied 1:1. Otherwise 2D, the left eye (phase 1). Side by side / Top and
+bottom say the screen is set to show 3D that way (a 3D TV or projector's own
+menu, or a VR headset showing the desktop in 3D): the file passes through as
+the screen takes it. 2205 written as 2206 (AMD's rounding) is not frame
+packing: the screen refuses it.
+
+**Choices made in building it:**
+- **Full screen only.** Every 3D output is a layout of the whole screen; in a
+  window the film is 2D, and the details panel says why.
+- **Switching to a 2205 mode** the screen lists, for a 3D film played full
+  screen, under the existing rule: only where Resolution is not "Never change
+  it". Nobody has such a mode unless they made it for this.
+- **The layout is a libplacebo user shader** on mpv's `MAIN` hook (before
+  mpv's scaling), generated per layout (`stereoOutput.ts`) and written to app
+  data (`stereo_shader.rs`): each eye sampled inside its own half
+  (Catmull-Rom, exact at 1:1), the frame's shape by `video-aspect-override`.
+  A file already stored as the screen takes it gets no shader at all.
+- **The page once per eye without a second page.** Two React copies of the
+  controls would be two focus trees for one remote. The page is shown twice
+  by the browser's own `-webkit-box-reflect`, a reflection of a reflection
+  (`stereoLayout.ts`): pixels only, so the copy cannot be clicked or focused
+  and always matches, the focus ring included. Frame packing lays the page out
+  in the eye's 1080 lines (`--screen-unit` from the eye, not the 2205 screen);
+  side by side squeezes it into its half, as the screen stretches it back.
+- **Subtitles drawn by the page** in a 3D output (`StereoSubtitles.tsx`):
+  mpv draws subtitles once over the whole frame, which lands them in one eye
+  or across the middle. mpv's `sub-text` (after Skrin's timing) is drawn at
+  mpv's proportions with the reader's size, box, colour, outline and shadow;
+  mpv's own drawing is off meanwhile and "subtitles off" is honoured by the
+  page. A file's own ASS styling is not kept. Picture subtitles (PGS) have no
+  text: mpv draws them, once, and the details panel says so.
+- Android: not built. Media3 has no layout pass of ours and no frame-packing
+  mode to read; half SBS/TAB passthrough there is "show the file as stored",
+  which needs its own row in a parked platform — left for when Android work
+  resumes.
+
 ## DTS:X and Auro-3D in Sound objects, built in (2026-11-29)
 
 Sound objects now reads DTS:X and Auro-3D from the track itself, with no
