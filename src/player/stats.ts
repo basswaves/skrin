@@ -787,13 +787,19 @@ export function speakersRow(server: ServerOutput | null, handed: number | null):
 /**
  * `system` names the ordinary path: "the Windows mixer", "the Linux sound
  * server". `forSpeed`: the track would go to the receiver untouched, and is
- * decoded only because playback is not at 1× (speed.ts).
+ * decoded only because playback is not at 1× (speed.ts). `device` and `codec`
+ * add the cause where the words alone mislead (owner's finding #25): Windows
+ * spatial sound re-wraps the mix as Dolby Atmos, so a receiver can say Atmos
+ * for decoded sound; and Windows may forbid the exclusive control that
+ * sending the track untouched needs.
  */
 export function describeAudioPath(
   format: string | null,
   exclusive: boolean | null,
   system = 'Windows',
-  forSpeed = false
+  forSpeed = false,
+  device: AudioDevice | null = null,
+  codec: string | null = null
 ): StatRow {
   const mixer = system === 'Windows' ? 'the Windows mixer' : `the ${system} sound server`;
   if (format?.startsWith('spdif-')) {
@@ -822,8 +828,22 @@ export function describeAudioPath(
     : {
         label: 'Path',
         value: `decoded · through ${mixer}`,
-        note: `mixed to ${system}'s speaker setup; no Atmos or DTS:X`,
+        note: throughMixerNote(system, device, codec),
       };
+}
+
+function throughMixerNote(system: string, device: AudioDevice | null, codec: string | null): string {
+  const spatial = system === 'Windows' && (device?.spatial_objects ?? 0) > 0;
+  const stream = bitstreamFor(codec, device);
+  const blocked =
+    stream !== null &&
+    (device?.bitstream.some((b) => b.codec === stream && b.result === 'not_allowed') ?? false);
+  return [
+    spatial
+      ? `mixed to ${system}'s speaker setup; Windows then wraps it as Dolby Atmos for the receiver, so the receiver may say Atmos — the film's own Atmos is not in it`
+      : `mixed to ${system}'s speaker setup; no Atmos or DTS:X`,
+    ...(blocked ? ['Windows does not allow sending it untouched to this device (see Sound above)'] : []),
+  ].join('; ');
 }
 
 /** Levelling and the dialogue lift (soundLevel.ts): what mpv's `af` holds now. */
@@ -1591,6 +1611,10 @@ async function readAll(
   const outRate = await readProperty<number>('audio-out-params/samplerate', 'int64');
   const outFormat = await readProperty<string>('audio-out-params/format', 'string');
   const exclusive = await readProperty<boolean>('audio-exclusive', 'flag');
+  // The device the sound goes to, for the cause behind the Path line (#25).
+  const audioDevice = await Promise.all([getEquipment().catch(() => null), readAudioSettings()])
+    .then(([equipment, settings]) => targetDevice(equipment, settings.deviceId))
+    .catch(() => null);
   const ao = await readProperty<string>('current-ao', 'string');
   // What mpv is doing, not what was asked: the panel says only what is known.
   const audioDelay = await readProperty<number>('audio-delay', 'double');
@@ -1946,7 +1970,9 @@ async function readAll(
           outFormat,
           exclusive,
           capabilitiesNow()?.system,
-          passesThrough(audioCodec, spdifHeldForSpeed() ?? '')
+          passesThrough(audioCodec, spdifHeldForSpeed() ?? ''),
+          audioDevice,
+          audioCodec
         ),
         { label: 'Output', value: text(ao) },
         {

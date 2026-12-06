@@ -95,6 +95,33 @@ describe('describeAudioPath', () => {
     );
     expect(describeAudioPath('s32', true, 'Linux').note).toBe('the Linux sound server bypassed');
   });
+
+  // Owner's finding #25: the words stay; the cause is added where they mislead.
+  const device = (spatial: number | null, truehd: string) =>
+    ({ spatial_objects: spatial, bitstream: [{ codec: 'truehd', result: truehd }] }) as never;
+  it('says Windows wraps the mix as Atmos when its spatial sound is on', () => {
+    const row = describeAudioPath('float', false, 'Windows', false, device(20, 'yes'), 'truehd');
+    expect(row.value).toBe('decoded · through the Windows mixer');
+    expect(row.note).toBe(
+      "mixed to Windows's speaker setup; Windows then wraps it as Dolby Atmos for the receiver, so the receiver may say Atmos — the film's own Atmos is not in it"
+    );
+    expect(describeAudioPath('float', false, 'Windows', false, device(null, 'yes'), 'truehd').note).toBe(
+      "mixed to Windows's speaker setup; no Atmos or DTS:X"
+    );
+  });
+  it('says when Windows will not let the track go untouched', () => {
+    const row = describeAudioPath('float', false, 'Windows', false, device(null, 'not_allowed'), 'truehd');
+    expect(row.note).toBe(
+      "mixed to Windows's speaker setup; no Atmos or DTS:X; Windows does not allow sending it untouched to this device (see Sound above)"
+    );
+    // Bitstream and straight lines are unchanged.
+    expect(describeAudioPath('spdif-truehd', true, 'Windows', false, device(20, 'not_allowed'), 'truehd').note).toBe(
+      'passed through, not decoded: the receiver decodes it, Atmos and DTS:X included'
+    );
+    expect(describeAudioPath('s32', true, 'Windows', false, device(20, 'not_allowed'), 'truehd').note).toBe(
+      'Windows mixer and spatial sound bypassed'
+    );
+  });
 });
 
 describe('hwdecNote', () => {
