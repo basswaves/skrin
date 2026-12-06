@@ -52,7 +52,8 @@ interface Options {
 /** The area of the focus engine a group of `kind` is (focusModel.ts). */
 function areaFor(kind: GroupKind, current: string | undefined, wrap: Wrap, axis: 'x' | 'y'): AreaSpec {
   if (kind === 'row') return { kind: 'row', current };
-  if (kind === 'menu') return { kind: 'menu', current, wrap };
+  // A menu's axis only when said (a row of tiles): every other menu stays a column.
+  if (kind === 'menu') return axis === 'x' ? { kind: 'menu', current, wrap, axis } : { kind: 'menu', current, wrap };
   if (kind === 'list') {
     return axis === 'x'
       ? { kind: 'row', current, remember: true }

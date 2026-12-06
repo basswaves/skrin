@@ -696,6 +696,38 @@ const mockProfiles: MockProfile[] = [
   { id: 1, uid: 'p1', name: '', colour: null, is_child: false, rating_ceiling: null, daily_minutes: null, sort: 0, created_at: 0 },
 ];
 let mockProfile = 1;
+/**
+ * A check's profiles, read once at load (they survive the reload a check
+ * needs): `kinemaMockProfiles` is a JSON list of `{ name, colour?, child? }`
+ * added after the first, which `kinemaMockFirstName` names;
+ * `kinemaMockLastProfile` is the one used last (an id).
+ */
+{
+  const first = flag('kinemaMockFirstName');
+  if (first) mockProfiles[0].name = first;
+  try {
+    const more = JSON.parse(flag('kinemaMockProfiles') ?? '[]') as { name: string; colour?: number; child?: boolean }[];
+    for (const [i, p] of more.entries()) {
+      mockProfiles.push({
+        id: i + 2, uid: `p${i + 2}`, name: p.name, colour: p.colour ?? null, is_child: p.child === true,
+        rating_ceiling: null, daily_minutes: null, sort: i + 1, created_at: 0,
+      });
+    }
+  } catch {
+    // No profiles asked for.
+  }
+  const last = Number(flag('kinemaMockLastProfile'));
+  if (mockProfiles.some((p) => p.id === last)) mockProfile = last;
+}
+/**
+ * The household PIN (pin.rs): `kinemaMockPin` sets one at load;
+ * `kinemaMockPinWait` shortens the 30 s wait for a check (seconds).
+ */
+let mockPin: string | null = flag('kinemaMockPin');
+let mockPinFails = 0;
+let mockPinUntil = 0;
+const MOCK_PIN_WAIT = (Number(flag('kinemaMockPinWait')) || 30) * 1000;
+const mockPinWait = () => Math.max(0, Math.ceil((mockPinUntil - Date.now()) / 1000));
 
 /**
  * A Map whose contents are the current profile's: every read and write goes
@@ -2065,6 +2097,44 @@ const handlers: Record<string, Handler> = {
     playlistsOf.delete(id);
     if (mockProfile === id) mockProfile = Math.min(...mockProfiles.map((p) => p.id));
     return null;
+  },
+  update_profile: (a) => {
+    const profile = mockProfiles.find((p) => p.id === num(a, 'id'));
+    if (!profile) throw new Error(`No profile ${num(a, 'id')}`);
+    if (a.colour != null) profile.colour = Number(a.colour);
+    if (a.isChild != null) profile.is_child = a.isChild === true;
+    return null;
+  },
+  pin_status: () => ({
+    set: mockPin !== null,
+    wait_s: mockPinWait(),
+    file: 'C:\\Users\\you\\AppData\\Roaming\\com.kinema.app\\household-pin',
+  }),
+  make_pin: (a) => {
+    const pin = String(a.pin ?? '');
+    if (!/^[0-9]{4}$/.test(pin)) throw new Error('A PIN is four digits');
+    if (mockPin !== null) throw new Error('There is a PIN already');
+    mockPin = pin;
+    return null;
+  },
+  check_pin: (a) => {
+    const wait = mockPinWait();
+    if (wait > 0) return { ok: false, wait_s: wait, left: 0 };
+    if (mockPinUntil !== 0) {
+      mockPinUntil = 0;
+      mockPinFails = 0;
+    }
+    if (mockPin !== null && String(a.pin) === mockPin) {
+      mockPinFails = 0;
+      return { ok: true, wait_s: 0, left: 5 };
+    }
+    mockPinFails += 1;
+    if (mockPinFails >= 5) {
+      mockPinFails = 0;
+      mockPinUntil = Date.now() + MOCK_PIN_WAIT;
+      return { ok: false, wait_s: mockPinWait(), left: 0 };
+    }
+    return { ok: false, wait_s: 0, left: 5 - mockPinFails };
   },
   my_list: () => [...myList.entries()].sort((a, b) => b[1] - a[1]).map(([title_id, added_at]) => ({ title_id, added_at })),
   set_in_my_list: (a) => {

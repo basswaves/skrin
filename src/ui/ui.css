@@ -6456,3 +6456,197 @@ kbd {
 .page-filter-clear {
   flex: none;
 }
+
+/* ---- Profiles (round 17 B1): picker, Home's tile, PIN pad, Settings ---- */
+
+.profile-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5rem;
+  background: #0b0b0f;
+}
+
+.profile-picker h1 {
+  margin: 0;
+  font-size: 2.25rem;
+  font-weight: 800;
+}
+
+.profile-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.75rem;
+  padding: 1rem;
+}
+
+.profile-pick {
+  padding: 0.75rem;
+  border: none;
+  border-radius: 0.875rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.profile-pick-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.profile-pick-name {
+  font-size: 1.125rem;
+  opacity: 0.85;
+}
+
+.profile-pick.focused .profile-pick-name,
+.profile-pick:hover .profile-pick-name {
+  opacity: 1;
+}
+
+.profile-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 7.5rem;
+  height: 7.5rem;
+  border-radius: 0.75rem;
+  color: #fff;
+  font-size: 3.25rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.profile-letter.small {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.375rem;
+  font-size: 1rem;
+}
+
+.top-nav .nav-profile {
+  padding: 0.25rem;
+  line-height: 0;
+}
+
+.pin-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.pin {
+  width: 100%;
+  max-width: 22rem;
+  padding: 1.75rem 2rem 1.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0.875rem;
+  background: #14141a;
+  text-align: center;
+}
+
+.pin h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.375rem;
+  font-weight: 800;
+}
+
+.pin-ask {
+  margin: 0 0 1rem;
+}
+
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.pin-dot {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+}
+
+.pin-dot.filled {
+  background: #fff;
+}
+
+.pin-note {
+  min-height: 1.5em;
+  margin: 0.75rem 0;
+}
+
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.pin-key {
+  padding: 0.75rem 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 1.375rem;
+  cursor: pointer;
+}
+
+.pin-key-word {
+  font-size: 1rem;
+}
+
+.pin-forgot {
+  margin: 1rem 0 0;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.profiles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.profile-row-line,
+.profile-rename,
+.profile-add-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.profile-row-name {
+  min-width: 8rem;
+  font-weight: 600;
+}
+
+.profile-rename {
+  margin-top: 0.5rem;
+}
+
+.profile-add {
+  margin-top: 1rem;
+}
+
+.profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}

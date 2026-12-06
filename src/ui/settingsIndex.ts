@@ -52,6 +52,14 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   { section: 'library', label: 'Run setup again', find: 'Setup', about: 'first run setup pages' },
 
+  // Profiles
+  {
+    section: 'profiles',
+    label: 'Profiles',
+    find: 'Profiles',
+    about: 'add a profile person people family child children kids PIN who is watching switch rename colour delete',
+  },
+
   // Home
   {
     section: 'home',

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Browse from './ui/Browse';
 import PageEndedNotice from './ui/PageEndedNotice';
@@ -14,7 +14,34 @@ import { setShortcutsOpen, useShortcutsOpen } from './ui/shortcutsState';
 import { loadLook } from './ui/lightLook';
 import { loadContrast } from './ui/contrast';
 import { loadTvMode, setTvMode, useTvMode } from './ui/tv';
+import ProfilePicker from './ui/ProfilePicker';
+import PinPad from './ui/PinPad';
+import LeaveDialog from './ui/LeaveDialog';
+import { FocusScreen } from './ui/focusEngine';
+import { launchRequest } from './library/opened';
+import { selfTestPlan } from './selftest';
+import { isTvMode } from './ui/tv';
+import {
+  currentProfile,
+  loadProfiles,
+  pinStatus,
+  onSwitchRequest,
+  profilesNow,
+  setCurrentProfile,
+  useProfiles,
+} from './profiles/profiles';
 import './App.css';
+
+/**
+ * Before Browse: "Who's watching?" at every start with more than one profile
+ * (owner's answer 1), never for a video Skrin was started for (opened.ts) or
+ * under a self-test. `null` while it is being asked.
+ */
+async function pickerAtStart(): Promise<boolean> {
+  const { list } = await loadProfiles();
+  if (list.length < 2 || launchRequest()) return false;
+  return (await selfTestPlan()) === null;
+}
 
 /**
  * Browse is the whole app now. Library management lives in its Settings screen,
@@ -28,6 +55,67 @@ export default function App() {
   // A web address the system could not open, shown instead (links.ts).
   const shownLink = useShownLink();
   const shownTrailer = useShownTrailer();
+
+  // Profiles (PROFILES.md §3): the picker at start, and switching from Home.
+  const profiles = useProfiles();
+  const [picking, setPicking] = useState<boolean | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  /** The picker is the one at start, before any Home (Back is then Home's Back). */
+  const [atStart, setAtStart] = useState(true);
+  /** Leaving a child's profile: the PIN first. */
+  const [pinFirst, setPinFirst] = useState(false);
+  /** Changed on each switch: Browse is drawn afresh for the new person. */
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    void pickerAtStart().then((show) => {
+      setPicking(show);
+      // No picker at start: any later one is a switch, and Back closes it.
+      if (!show) setAtStart(false);
+    });
+  }, []);
+  // Home's tile: the picker, after the PIN when leaving a child's profile.
+  useEffect(
+    () =>
+      onSwitchRequest(() => {
+        const now = profilesNow();
+        if (!(currentProfile(now)?.is_child ?? false)) {
+          setPicking(true);
+          return;
+        }
+        // A PIN that was reset: nothing to ask, as Settings then makes a new one.
+        void pinStatus()
+          .then((s) => (s.set ? setPinFirst(true) : setPicking(true)))
+          .catch(() => setPinFirst(true));
+      }),
+    []
+  );
+  const currentId = profiles.current;
+  const pick = useCallback(
+    (id: number) => {
+      const same = id === currentId;
+      void setCurrentProfile(id)
+        .then(() => loadProfiles())
+        .then(() => {
+          setPicking(false);
+          setAtStart(false);
+          if (!same) {
+            // The person's own look settings, before Home is drawn again.
+            void loadContrast();
+            setEpoch((n) => n + 1);
+          }
+        })
+        .catch((e) => console.warn('profiles: could not switch', e));
+    },
+    [currentId]
+  );
+  const pickerBack = useCallback(() => {
+    // At start, Back is Home's: the leave dialog in TV mode, else nothing.
+    if (atStart) {
+      if (isTvMode()) setLeaving(true);
+      return;
+    }
+    setPicking(false);
+  }, [atStart]);
 
   /**
    * Show the window once there is something to show.
@@ -117,9 +205,42 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [showShortcuts]);
 
+  // Asking whether to show the picker: one quick answer, drawn as its backdrop.
+  if (picking === null) return <div className="profile-picker" />;
+
+  const picker = picking && (
+    <ProfilePicker
+      profiles={profiles.list}
+      current={profiles.current}
+      onPick={pick}
+      onBack={pickerBack}
+    />
+  );
+
+  if (picking && atStart) {
+    return (
+      <ErrorBoundary>
+        <FocusScreen>{picker}</FocusScreen>
+        {leaving && <LeaveDialog onClose={() => setLeaving(false)} />}
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
-      <Browse />
+      <Browse key={epoch} />
+      {picker}
+      {pinFirst && (
+        <PinPad
+          mode="check"
+          title={`Leave ${currentProfile(profiles)?.name ?? ''}'s profile`}
+          onDone={() => {
+            setPinFirst(false);
+            setPicking(true);
+          }}
+          onCancel={() => setPinFirst(false)}
+        />
+      )}
       <PageEndedNotice />
       {/* Over any screen: each is a dialog on the focus engine (focusStore.ts). */}
       {folderRequest && <FolderBrowser request={folderRequest} />}

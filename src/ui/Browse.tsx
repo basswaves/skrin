@@ -94,6 +94,9 @@ import { isPlaySomethingKey, type Pool } from './somethingPick';
 import { registerSelfTestPlay, runSelfTest, selfTestPlan } from '../selftest';
 import { fileState, startEngine } from '../player/engine';
 import MissingFile, { type MissingTarget } from './MissingFile';
+import { ProfileLetter } from './ProfilePicker';
+import SettingsLock from './SettingsLock';
+import { currentProfile, nameOf, requestSwitch, settingsLocked, useProfiles } from '../profiles/profiles';
 import './ui.css';
 
 /** The nav entries, in order. Detail and player are reached, not navigated to. */
@@ -884,6 +887,20 @@ export default function Browse() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view.name, goBack, goForward, stack.length]);
 
+  // Settings behind the household PIN once a child's profile exists; open
+  // until Settings is left (PROFILES.md §3).
+  const profiles = useProfiles();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const inSettings = view.name === 'settings';
+  const locked = settingsLocked(profiles);
+  useEffect(() => {
+    // Left: locked again. Entered while nothing locks it: stays open when a
+    // child's profile is made inside it.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!inSettings) setSettingsOpen(false);
+    else if (!locked) setSettingsOpen(true);
+  }, [inSettings, locked]);
+
   // The library's background work gives way while a film is open (playback.ts).
   const inPlayer = view.name === 'player';
   useEffect(() => {
@@ -924,6 +941,7 @@ export default function Browse() {
           }
           reviewCount={reviewCount}
           hasUpdate={hasUpdate}
+          showProfile={view.name === 'home'}
           onNavigate={(target) => {
             const next: View =
               target === 'movies'
@@ -1130,7 +1148,13 @@ export default function Browse() {
           </FocusScreen>
         )}
 
-        {view.name === 'settings' && (
+        {view.name === 'settings' && locked && !settingsOpen && (
+          <FocusScreen>
+            <SettingsLock onOpen={() => setSettingsOpen(true)} onCancel={goBack} />
+          </FocusScreen>
+        )}
+
+        {view.name === 'settings' && (!locked || settingsOpen) && (
           <FocusScreen>
           <Settings
             openSection={view.section}
@@ -1238,13 +1262,18 @@ function TopNav({
   active,
   reviewCount,
   hasUpdate,
+  showProfile,
   onNavigate,
 }: {
   active: string;
   reviewCount: number;
   hasUpdate: boolean;
+  /** Home's profile tile, with more than one profile (PROFILES.md §3). */
+  showProfile: boolean;
   onNavigate: (target: NavTarget) => void;
 }) {
+  const profiles = useProfiles();
+  const me = currentProfile(profiles);
   // A game controller's LB / RB (gamepad.ts): the tab before or after the
   // open one, stopping at the ends. From a page that is not a tab (a title's
   // page), counted from Home.
@@ -1319,6 +1348,18 @@ function TopNav({
         >
           ?
         </FocusButton>
+        {showProfile && me && profiles.list.length > 1 && (
+          <FocusButton
+            // Its person's own key: after a switch Home lands on Play, not here.
+            focusKey={`nav-profile:${me.id}`}
+            className="nav-profile"
+            title="Switch profile"
+            label={`${nameOf(me)}: switch profile`}
+            onSelect={() => requestSwitch()}
+          >
+            <ProfileLetter profile={me} small />
+          </FocusButton>
+        )}
         {scan && <span className="nav-count">{scanBarWords(scan)}</span>}
       </nav>
     </FocusProvider>

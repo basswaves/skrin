@@ -607,3 +607,16 @@ fn a_v41_build_refuses_a_v42_library() {
     conn.execute_batch(&format!("PRAGMA user_version={};", crate::db::SCHEMA_VERSION + 1)).unwrap();
     assert!(matches!(crate::db::migrate(&conn), Err(crate::db::DbError::TooNew { .. })));
 }
+
+#[test]
+fn update_changes_colour_and_child_only_where_asked() {
+    let conn = library();
+    let p = crate::profiles::add(&conn, "Kid", Some(2), false).unwrap();
+    crate::profiles::update(&conn, p.id, Some(5), None).unwrap();
+    let got = crate::profiles::list(&conn).unwrap().into_iter().find(|x| x.id == p.id).unwrap();
+    assert_eq!((got.colour, got.is_child), (Some(5), false));
+    crate::profiles::update(&conn, p.id, None, Some(true)).unwrap();
+    let got = crate::profiles::list(&conn).unwrap().into_iter().find(|x| x.id == p.id).unwrap();
+    assert_eq!((got.colour, got.is_child), (Some(5), true));
+    assert!(crate::profiles::update(&conn, 999, Some(1), None).is_err());
+}

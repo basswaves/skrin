@@ -34,6 +34,7 @@ import {
 import { openLink } from './links';
 import DuplicatesSection from './DuplicatesSection';
 import HomeLayoutSection from './HomeLayoutSection';
+import ProfilesSection from './ProfilesSection';
 import FocusButton from './FocusButton';
 import UpdateNotice from './UpdateNotice';
 import { FfmpegInstallButton, FfmpegInstallStatus, FfmpegLacks } from './FfmpegInstall';
@@ -1194,6 +1195,8 @@ export default function Settings({
             )}
 
             {shown === 'home' && <HomeLayoutSection />}
+
+            {shown === 'profiles' && <ProfilesSection />}
 
             {shown === 'playback' && (
               <>

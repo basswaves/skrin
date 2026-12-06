@@ -5442,3 +5442,22 @@ every subtitle fetched for a file as the file opens, as it loads subtitle
 files beside the video, so a season fetched in advance plays without another
 press. This goes to the same host with the same requests, only when asked, so
 "What leaves your computer" is unchanged.
+
+## Profiles: the picker, the tile and the household PIN (round 17 B1, 2026-12-06)
+
+"Who's watching?" comes at every start with more than one profile (owner's
+answer 1), but never for a file opened from outside — a person who
+double-clicked a film is not asked who they are — and never under a
+self-test, which must run the same every time. One profile, named or not,
+is today's Skrin: no picker and no tile, and the navigation map of every
+existing screen is unchanged apart from Settings' list gaining "Profiles".
+
+The household PIN is kept in a file of its own rather than in the settings
+table. Owner's answer 5 was "reset at the computer": deleting one file is a
+reset a person can be told in a sentence, needs no tool and no database, and
+a file is never carried by Move or Copy a library, where a PIN has no
+business. It holds a salted, many-times-hashed value, sealed by DPAPI on
+Windows (Android's key store there), so the four digits are never kept. Five
+wrong tries cost a 30 s wait counted in Rust, so reloading the page does not
+start the count again. Grown-ups' profiles stay open (answer 6).
+

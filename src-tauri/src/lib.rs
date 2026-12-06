@@ -63,6 +63,7 @@ mod opened;
 mod opensubtitles;
 mod places;
 mod playlists;
+mod pin;
 mod profiles;
 mod playback;
 mod power;
@@ -644,6 +645,10 @@ pub fn run() {
             profiles::add_profile,
             profiles::rename_profile,
             profiles::delete_profile,
+            profiles::update_profile,
+            pin::pin_status,
+            pin::make_pin,
+            pin::check_pin,
             versions::title_versions,
             versions::version_choice,
             versions::choose_version,

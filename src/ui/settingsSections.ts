@@ -20,6 +20,7 @@ export type SectionId =
   | 'tracking'
   | 'ratings'
   | 'privacy'
+  | 'profiles'
   | 'advanced';
 
 /** The list down the side, in the order someone setting up would need them. */
@@ -35,6 +36,8 @@ export const SECTIONS: [SectionId, string][] = [
   ['ratings', 'Posters & ratings'],
   // What leaves your computer: every service, what it sends, what stops it.
   ['privacy', 'Privacy'],
+  // Who watches: each person's own marks and settings (round 17).
+  ['profiles', 'Profiles'],
   ['advanced', 'Advanced'],
 ];
 

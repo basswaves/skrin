@@ -249,6 +249,33 @@ pub fn rename_profile(db: tauri::State<Db>, id: i64, name: String) -> Result<(),
     rename(&conn, id, &name)
 }
 
+/// A profile's colour and whether it is a child's; each left as it is when `None`.
+pub fn update(conn: &Connection, id: i64, colour: Option<i64>, is_child: Option<bool>) -> Result<(), String> {
+    if !exists(conn, id).map_err(to_string_err)? {
+        return Err(format!("No profile {id}"));
+    }
+    if let Some(c) = colour {
+        conn.execute("UPDATE profiles SET colour = ?2 WHERE id = ?1", params![id, c])
+            .map_err(to_string_err)?;
+    }
+    if let Some(child) = is_child {
+        conn.execute("UPDATE profiles SET is_child = ?2 WHERE id = ?1", params![id, child as i64])
+            .map_err(to_string_err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_profile(
+    db: tauri::State<Db>,
+    id: i64,
+    colour: Option<i64>,
+    is_child: Option<bool>,
+) -> Result<(), String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    update(&conn, id, colour, is_child)
+}
+
 #[tauri::command]
 pub fn delete_profile(db: tauri::State<Db>, id: i64) -> Result<(), String> {
     let conn = db.0.lock().map_err(to_string_err)?;

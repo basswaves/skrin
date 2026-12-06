@@ -1861,6 +1861,15 @@ a sub-view inside it (one row's episode menu) adds its own later.
 first and closed everything. **Do:** the sub-view tells the dialog through a
 ref (`pickingRef`, PlaceChooser.tsx) and the dialog's handler steps aside.
 
+### A menu's `axis` was dropped on its way to the engine (round 17 B1)
+
+`useFocusGroup('menu', { axis: 'x' })` made a column menu: `areaFor`
+(focusGroups.ts) passed `current` and `wrap` but not `axis`. The picker's
+row of profile tiles took no Left or Right at all — no error, the ring just
+stayed; the letter jump (which calls `navFocus`) worked, so the keyboard
+flow passed and only the remote and controller ones failed. **Do:** a
+group option that reaches the engine needs a flow that presses along it.
+
 ## Frontend
 
 ### A condition inside `try` switches the react-hooks rules off for the whole component

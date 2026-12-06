@@ -564,6 +564,7 @@ const SECTIONS: [string, string][] = [
   ['tracking', 'Keep track of what I watch'],
   ['ratings', 'Posters & ratings'],
   ['privacy', 'Privacy'],
+  ['profiles', 'Profiles'],
   ['advanced', 'Advanced'],
 ];
 
@@ -587,7 +588,7 @@ async function toSettings(page: Page): Promise<boolean> {
 async function toSection(page: Page, id: string): Promise<boolean> {
   if (!(await toSettings(page))) return false;
   if (id !== 'library') {
-    if (!(await pressUntil(page, 'ArrowDown', (c) => c.label === SECTIONS.find((s) => s[0] === id)?.[1], 8)))
+    if (!(await pressUntil(page, 'ArrowDown', (c) => c.label === SECTIONS.find((s) => s[0] === id)?.[1], 14)))
       return false;
     await press(page, 'Enter');
     await quiet(page);
@@ -916,6 +917,49 @@ async function walkSystem(ctx: Ctx): Promise<void> {
     return w(p, 'leave', 'The leave dialog (Back from Home)', { how: 'keyboard', note: 'Only the dialog’s own buttons; the page behind it is not walked.' }, {
       only: (l) => l.boundary !== null,
     });
+  });
+
+  // Profiles (round 17 B1): the picker at start, Home's tile, the PIN pad.
+  // Only with more than one profile; with one, every screen above is today's.
+  const TWO = { kinemaMockFirstName: 'Ann', kinemaMockProfiles: JSON.stringify([{ name: 'Ben' }]) };
+  const HOUSE = { kinemaMockFirstName: 'Ann', kinemaMockProfiles: JSON.stringify([{ name: 'Ben', child: true }]), kinemaMockPin: '1234' };
+  const tvOn = (page: Page) =>
+    page.evaluate(async () => {
+      const path = '/src/ui/tv.ts';
+      const tv = await import(/* @vite-ignore */ path);
+      await tv.setTvMode(true);
+    });
+  const pastPicker = async (page: Page) => {
+    await page.waitForFunction("window.__nav.current() === 'profile-pick:1'", undefined, { timeout: 20_000 });
+    await press(page, 'Enter');
+    await page.waitForFunction('window.__nav.leaves().length > 6', undefined, { timeout: 20_000 });
+    await tvOn(page);
+    await quiet(page);
+  };
+  await screen(ctx, 'profiles-picker', 'Who’s watching? (two profiles, at start)', {
+    flags: TWO,
+    ready: async (page) => {
+      await page.waitForFunction("window.__nav.current() === 'profile-pick:1'", undefined, { timeout: 20_000 });
+      await tvOn(page);
+      await quiet(page);
+    },
+  }, async (p) =>
+    w(p, 'profiles-picker', 'Who’s watching? (two profiles, at start)', KB, { only: (l) => l.key.startsWith('profile-pick:') })
+  );
+  await screen(ctx, 'home-profiles', 'Home with two profiles: the top bar and its profile tile', { flags: TWO, ready: pastPicker }, async (p) =>
+    w(p, 'home-profiles', 'Home with two profiles: the top bar and its profile tile', {
+      how: 'keyboard',
+      note: 'Past the picker with OK. Only the top bar is pressed from; the rest of Home is the Home screen above.',
+    }, { topBar: true, origins: (l) => l.parents.includes('top-nav') })
+  );
+  await screen(ctx, 'pin-pad', 'The household PIN pad (Settings with a child’s profile)', { flags: HOUSE, ready: pastPicker }, async (p) => {
+    if (!(await openFromTopBar(p, 'Settings'))) return null;
+    await p.waitForFunction("window.__nav.current() === 'pin-1'", undefined, { timeout: 4000 });
+    await quiet(p);
+    return w(p, 'pin-pad', 'The household PIN pad (Settings with a child’s profile)', {
+      how: 'keyboard',
+      note: 'Past the picker with OK, then Settings from the top bar. Only the pad; the page behind it is not walked.',
+    }, { only: (l) => l.key.startsWith('pin-') });
   });
 
   // The player, and the panel over it. Played from the film's page with OK;
