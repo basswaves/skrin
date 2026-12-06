@@ -143,7 +143,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
   // press with nothing that way stays put, and Left/Right stay in their row.
   const shellRef = useRef<HTMLDivElement>(null);
   useNavArea(PLAYER_SHELL_KEY, shellRef, { on: true, spec: SHELL });
-  const { osdVisible, osdFocus, showOsd, enterOsdFocus, leaveOsdFocus, revealOsd } =
+  const { osdVisible, osdFocus, showOsd, holdForPointer, enterOsdFocus, leaveOsdFocus, revealOsd } =
     useOsd({ sessionRef, paused });
 
   const {
@@ -563,6 +563,10 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     normalSpeed,
   });
 
+  // The details panel closed under the pointer: nothing left to hold for.
+  useEffect(() => {
+    if (!showStats) holdForPointer(false);
+  }, [showStats, holdForPointer]);
   // The controls step back out of the way on their own (useOsd.ts).
   useOsdIdleLeave({
     osdFocus,
@@ -601,7 +605,12 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
       className={`player ${mini ? 'player-mini' : ''} ${osdFocus ? 'osd-focused' : ''} ${
         controlsShown ? '' : 'osd-hidden'
       }`}
-      onMouseMove={showOsd}
+      onMouseMove={(e) => {
+        // Over the details panel the bar holds still (useOsd.ts).
+        holdForPointer(showStats && !!(e.target as HTMLElement).closest('.stats-panel'));
+        showOsd();
+      }}
+      onMouseLeave={() => holdForPointer(false)}
       onClick={(e) => {
         // The small window's picture moves the window (MiniControls.tsx).
         if (mini) return;

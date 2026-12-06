@@ -37,6 +37,14 @@ export function useOsd({
   const hideTimer = useRef<number | undefined>(undefined);
   /** Mirror of `osdFocus` for the callbacks that must not be rebuilt on it. */
   const osdFocusRef = useRef(false);
+  /**
+   * The pointer is over the details panel, being read with the mouse. The
+   * wide panel sits above the bar while it shows, so a bar that came up at
+   * each movement and stepped back at each rest moved the panel under the
+   * pointer every time (owner's finding, round 17 F): while it is there, the
+   * bar stays where it is.
+   */
+  const pointerHold = useRef(false);
 
   const showOsd = useCallback(() => {
     setOsdVisible(true);
@@ -45,9 +53,19 @@ export function useOsd({
     // ring is on leaves a remote pressing arrows at an invisible control, which
     // is indistinguishable from a hang — the same silent dead end as focus
     // parked on an unmounted component (docs/GOTCHAS.md).
-    if (osdFocusRef.current || sessionRef.current.paused) return;
+    if (osdFocusRef.current || sessionRef.current.paused || pointerHold.current) return;
     hideTimer.current = window.setTimeout(() => setOsdVisible(false), OSD_HIDE_MS);
   }, [sessionRef]);
+
+  /** The pointer came over the details panel (true) or left it (false). */
+  const holdForPointer = useCallback(
+    (on: boolean) => {
+      if (pointerHold.current === on) return;
+      pointerHold.current = on;
+      showOsd();
+    },
+    [showOsd]
+  );
 
   /** Hand the arrow keys to the OSD, with the ring on Play/Pause (or in a panel that is open). */
   const enterOsdFocus = useCallback(() => {
@@ -90,6 +108,7 @@ export function useOsd({
     osdVisible,
     osdFocus,
     showOsd,
+    holdForPointer,
     enterOsdFocus,
     leaveOsdFocus,
     revealOsd,
