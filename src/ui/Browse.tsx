@@ -96,7 +96,18 @@ import { fileState, startEngine } from '../player/engine';
 import MissingFile, { type MissingTarget } from './MissingFile';
 import { ProfileLetter } from './ProfilePicker';
 import SettingsLock from './SettingsLock';
-import { currentProfile, nameOf, requestSwitch, settingsLocked, useProfiles } from '../profiles/profiles';
+import {
+  currentProfile,
+  nameOf,
+  profilesNow,
+  requestSwitch,
+  settingsLocked,
+  useProfiles,
+} from '../profiles/profiles';
+import { pathInRoots, rootAllowed, rulesOf, titleAllowed } from '../profiles/child';
+import { leftText, timeIsUp, useWatchLeft } from '../profiles/watchTime';
+import { systemCountry } from './ageRating';
+import TimesUp from './TimesUp';
 import './ui.css';
 
 /** The nav entries, in order. Detail and player are reached, not navigated to. */
@@ -279,7 +290,9 @@ export default function Browse() {
   const [missing, setMissing] = useState<MissingTarget | null>(null);
   /** Where the ring was when Play was pressed on a missing file: Back returns there. */
   const missingFrom = useRef<string | null>(null);
-  const startPlayback = useCallback(
+  /** A child's watch time is used: "Time's up" instead, with what was asked for. */
+  const [timesUp, setTimesUp] = useState<PlaybackTarget | null>(null);
+  const startNow = useCallback(
     (target: PlaybackTarget) => {
       const from = currentFocusKey();
       const fileId = target.fileId;
@@ -298,6 +311,17 @@ export default function Browse() {
     },
     [openView]
   );
+  const startPlayback = useCallback(
+    (target: PlaybackTarget) => {
+      // A child's profile: nothing new starts once today's time is used.
+      if (currentProfile(profilesNow())?.is_child) {
+        void timeIsUp().then((up) => (up ? setTimesUp(target) : startNow(target)));
+        return;
+      }
+      startNow(target);
+    },
+    [startNow]
+  );
   /** Put into words when a missing file is taken out of the library. */
   const [removedNote, setRemovedNote] = useState<string | null>(null);
   // A line, not a notice to answer: it goes by itself (and on a click).
@@ -315,6 +339,11 @@ export default function Browse() {
   useEffect(
     () =>
       listenForVideos(({ target }: OpenRequest) => {
+        // Opening files from outside is not a child's (PROFILES.md §3).
+        if (currentProfile(profilesNow())?.is_child) {
+          console.warn("profiles: a video from outside is not opened on a child's profile");
+          return;
+        }
         const from = currentFocusKey();
         setStack((s) =>
           current(s).name === 'player'
@@ -332,7 +361,7 @@ export default function Browse() {
    * Continue rail, say): the show is what is being watched now. A playlist or
    * a Videos folder keeps going back to where it was started.
    */
-  const playOn = useCallback(
+  const moveOn = useCallback(
     (target: PlaybackTarget) =>
       setStack((s) => {
         const next = replace<View>(s, { name: 'player', target });
@@ -349,6 +378,21 @@ export default function Browse() {
         ];
       }),
     [titles]
+  );
+  const playOn = useCallback(
+    (target: PlaybackTarget) => {
+      // A child's time used: what plays finishes, and nothing new starts.
+      if (currentProfile(profilesNow())?.is_child) {
+        void timeIsUp().then((up) => {
+          if (!up) return moveOn(target);
+          setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
+          setTimesUp(target);
+        });
+        return;
+      }
+      moveOn(target);
+    },
+    [moveOn]
   );
 
   /** Leaving the player: Back, or Skrin closes if it was started for the file. */
@@ -382,7 +426,13 @@ export default function Browse() {
         setup,
         listLibraryRoots(),
       ]);
-      setRoots((shown) => keepSame(shown, folders, (r) => r.id));
+      // A child's profile sees its own folders and titles only (child.ts).
+      const now = profilesNow();
+      const rules = rulesOf(currentProfile(now), now.roots);
+      const country = rules ? await systemCountry() : null;
+      const videoRoots = new Set(folders.filter((r) => r.kind === 'videos').map((r) => r.id));
+      const ownFolders = rules ? folders.filter((r) => rootAllowed(r.id, rules, videoRoots)) : folders;
+      setRoots((shown) => keepSame(shown, ownFolders, (r) => r.id));
       if (setupState === 'open') setSetupOpen(true);
       // A title with no files left is not watchable — unlinking a wrong match
       // leaves the cached title row behind, and it should not show up as a
@@ -390,11 +440,18 @@ export default function Browse() {
       // Each keeps the list already shown when the library has not changed
       // (keepSame.ts): Home is read every time it is shown, and drawing a
       // thousand identical cards again is the slowest thing a weak box does.
-      const watchable = list.filter((t) => t.file_count > 0);
+      const watchable = list.filter(
+        (t) => t.file_count > 0 && titleAllowed(t, rules, country, videoRoots)
+      );
       setTitles((shown) => keepSame(shown, watchable, (t) => t.id));
+      const shownIds = new Set(watchable.map((t) => t.id));
+      const inOwnFolder = (path: string) => pathInRoots(path, ownFolders);
+      const ownResume = rules
+        ? resume.filter((item) => (item.kind === 'video' ? inOwnFolder(item.path) : shownIds.has(item.title_id)))
+        : resume;
       // A video's card has no title (title_id 0): its file tells it apart.
       setResumable((shown) =>
-        keepSame(shown, resume, (item) => (item.kind === 'video' ? -item.file_id : item.title_id))
+        keepSame(shown, ownResume, (item) => (item.kind === 'video' ? -item.file_id : item.title_id))
       );
       // Neither is worth an error on screen if it cannot be read: the notices
       // are extras, and Home is complete without them.
@@ -802,13 +859,15 @@ export default function Browse() {
   useEffect(() => {
     if (view.name !== 'search') return;
     let live = true;
+    // A child's profile finds only what is in its own folders (`roots` is then its own).
+    const child = currentProfile(profilesNow())?.is_child ?? false;
     void listAllVideos()
-      .then((list) => live && setAllVideos(list))
+      .then((list) => live && setAllVideos(child ? list.filter((v) => pathInRoots(v.path, roots)) : list))
       .catch((e) => console.warn('search: videos unavailable', e));
     return () => {
       live = false;
     };
-  }, [view.name]);
+  }, [view.name, roots]);
   const videoResults = useMemo(() => searchVideos(allVideos, query), [allVideos, query]);
 
   /** Resolve a grid's stored ids, keeping the order the rail had them in. */
@@ -893,6 +952,9 @@ export default function Browse() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const inSettings = view.name === 'settings';
   const locked = settingsLocked(profiles);
+  /** A child's profile: the review notice, edits and Needs attention are not shown (§3). */
+  const child = currentProfile(profiles)?.is_child ?? false;
+  const watchLeftLine = leftText(useWatchLeft(view.name));
   useEffect(() => {
     // Left: locked again. Entered while nothing locks it: stays open when a
     // child's profile is made inside it.
@@ -939,7 +1001,7 @@ export default function Browse() {
                 ? 'library'
                 : view.name
           }
-          reviewCount={reviewCount}
+          reviewCount={child ? 0 : reviewCount}
           hasUpdate={hasUpdate}
           showProfile={view.name === 'home'}
           onNavigate={(target) => {
@@ -977,6 +1039,8 @@ export default function Browse() {
           </div>
         )}
 
+        {view.name === 'home' && watchLeftLine && <p className="watch-left">{watchLeftLine}</p>}
+
         {view.name === 'home' && (
           <Home
             titles={titles}
@@ -996,7 +1060,7 @@ export default function Browse() {
             onOpenCollection={(id) => openView({ name: 'collection', id })}
             setupOpen={setupOpen}
             onSetupClosed={closeSetup}
-            reviewCount={reviewCount}
+            reviewCount={child ? 0 : reviewCount}
             onReview={() => openView({ name: 'settings', section: 'review' })}
             keyRejected={keyRejected}
             onAddKey={() => openView({ name: 'settings', section: 'tmdb-key' })}
@@ -1192,7 +1256,7 @@ export default function Browse() {
             onFindMatch={() =>
               setStack((s) => replace(s, { name: 'settings', section: 'review' }))
             }
-            onRelinked={(id) =>
+            onRelinked={child ? undefined : (id) =>
               // The page it was on is the wrong title's: the right one's in its
               // place, or, unlinked, the queue where the files now wait.
               void listTitles()
@@ -1224,6 +1288,20 @@ export default function Browse() {
         )}
 
         {leaving && <LeaveDialog onClose={() => setLeaving(false)} />}
+        {timesUp && (
+          <TimesUp
+            onClose={() => {
+              setTimesUp(null);
+              setStack((s) => s.slice(0, 1));
+              returnFocusTo(HERO_PLAY_FOCUS_KEY);
+            }}
+            onMore={() => {
+              const target = timesUp;
+              setTimesUp(null);
+              startNow(target);
+            }}
+          />
+        )}
         {missing && (
           <MissingFile
             key={missing.fileId}

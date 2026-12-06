@@ -280,11 +280,26 @@ pub async fn send_waiting(app: &tauri::AppHandle) {
     if !tracking::allowed() || SENDING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let result = send_all(app).await;
+    let result = send_every_profile(app).await;
     SENDING.store(false, Ordering::SeqCst);
     if let Err(e) = result {
         crate::log!("simkl: {e}");
     }
+}
+
+/// Each signed-in profile's rows with that profile's token (PROFILES.md §4).
+async fn send_every_profile(app: &tauri::AppHandle) -> Result<(), String> {
+    let profiles = {
+        let db = app.state::<Db>();
+        let conn = db.0.lock().map_err(to_string_err)?;
+        tracking::signed_in_profiles(&conn, SIMKL).map_err(to_string_err)?
+    };
+    for profile in profiles {
+        if let Err(e) = crate::profiles::scoped(profile, send_all(app)).await {
+            crate::log!("simkl: profile {profile}: {e}");
+        }
+    }
+    Ok(())
 }
 
 async fn send_all(app: &tauri::AppHandle) -> Result<(), String> {
@@ -537,6 +552,16 @@ pub async fn simkl_poll_connect(app: tauri::AppHandle) -> Result<PollOutcome, St
         {
             let db = app.state::<Db>();
             let conn = db.0.lock().map_err(to_string_err)?;
+            if let Some(other) = user
+                .as_deref()
+                .map(|u| tracking::account_elsewhere(&conn, SIMKL, u))
+                .transpose()
+                .map_err(to_string_err)?
+                .flatten()
+            {
+                crate::log!("simkl: this account is already on another profile; the sign-in was not kept");
+                return Ok(PollOutcome::Taken(other));
+            }
             save_tokens(&conn, SIMKL, &tokens)?;
             tracking::save_user(&conn, SIMKL, user.as_deref())?;
             // Everything already watched, once — decided 2026-09-30. SIMKL

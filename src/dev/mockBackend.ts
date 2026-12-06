@@ -696,6 +696,14 @@ const mockProfiles: MockProfile[] = [
   { id: 1, uid: 'p1', name: '', colour: null, is_child: false, rating_ceiling: null, daily_minutes: null, sort: 0, created_at: 0 },
 ];
 let mockProfile = 1;
+/** A child's folders (profile_roots); filled with the defaults when the child is made. */
+const mockRootsOf = new Map<number, number[]>();
+/**
+ * A child's watch time today (profiles.rs `watch_time`), in seconds by
+ * profile: `kinemaMockWatchUsed` is what each child used before the check
+ * started, the fake clock a time's-up check needs.
+ */
+const mockWatchUsed = new Map<number, number>();
 /**
  * A check's profiles, read once at load (they survive the reload a check
  * needs): `kinemaMockProfiles` is a JSON list of `{ name, colour?, child? }`
@@ -706,18 +714,29 @@ let mockProfile = 1;
   const first = flag('kinemaMockFirstName');
   if (first) mockProfiles[0].name = first;
   try {
-    const more = JSON.parse(flag('kinemaMockProfiles') ?? '[]') as { name: string; colour?: number; child?: boolean }[];
+    const more = JSON.parse(flag('kinemaMockProfiles') ?? '[]') as {
+      name: string; colour?: number; child?: boolean; ceiling?: string; minutes?: number; roots?: number[];
+    }[];
     for (const [i, p] of more.entries()) {
       mockProfiles.push({
         id: i + 2, uid: `p${i + 2}`, name: p.name, colour: p.colour ?? null, is_child: p.child === true,
-        rating_ceiling: null, daily_minutes: null, sort: i + 1, created_at: 0,
+        rating_ceiling: p.ceiling ?? null, daily_minutes: p.minutes ?? null, sort: i + 1, created_at: 0,
       });
+      if (p.child) mockRootsOf.set(i + 2, p.roots ?? []);
     }
   } catch {
     // No profiles asked for.
   }
   const last = Number(flag('kinemaMockLastProfile'));
   if (mockProfiles.some((p) => p.id === last)) mockProfile = last;
+  const used = Number(flag('kinemaMockWatchUsed')) || 0;
+  for (const p of mockProfiles) if (p.is_child && used) mockWatchUsed.set(p.id, used);
+}
+function mockWatchLeft(id: number) {
+  const p = mockProfiles.find((x) => x.id === id);
+  const limit = p?.is_child && p.daily_minutes ? p.daily_minutes : null;
+  if (limit === null) return { limit_mins: null, left_secs: null };
+  return { limit_mins: limit, left_secs: Math.max(0, limit * 60 - (mockWatchUsed.get(id) ?? 0)) };
 }
 /**
  * The household PIN (pin.rs): `kinemaMockPin` sets one at load;
@@ -824,8 +843,31 @@ let clock = 1000;
 const fileById = (id: number) => files.find((f) => f.id === id) ?? null;
 const titleById = (id: number) => titles.find((t) => t.id === id) ?? null;
 
-/** Same rules as TITLE_SELECT in metadata.rs. */
+/**
+ * A child's filter needs ratings and folders on each title (TITLE_SELECT):
+ * `kinemaMockCerts` is a JSON map of title → `DK=15`-style ratings;
+ * `kinemaMockKidsFolder=1` adds a films folder `E:/Kids` (id 7) holding
+ * Example Film, the others staying in folder 1.
+ */
+const MOCK_CERTS = (() => {
+  try {
+    return JSON.parse(flag('kinemaMockCerts') ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+})();
+const KIDS_FOLDER = flag('kinemaMockKidsFolder') === '1';
+const kidsRoot = { id: 7, path: 'E:/Kids', kind: 'movies', name: null as string | null, file_count: 1 };
 function withWatchState(title: StoredTitle): Title {
+  return {
+    ...watchStateOf(title),
+    certifications: MOCK_CERTS[title.title] ?? title.certifications ?? null,
+    root_ids: KIDS_FOLDER && title.title === 'Example Film' ? [kidsRoot.id] : [1],
+  };
+}
+
+/** Same rules as TITLE_SELECT in metadata.rs. */
+function watchStateOf(title: StoredTitle): Title {
   const own = files.filter((f) => f.titleId === title.id);
   const done = own.filter((f) => playback.get(f.id)?.completed);
   if (title.kind === 'series') {
@@ -1911,9 +1953,17 @@ type Handler = (args: Args) => unknown;
  * someone had typed the code on their phone in between. Nothing leaves the
  * page.
  */
+/** Who is signed in where: per profile, profile id → account (PROFILES.md §4). */
+const signedIn = { simkl: new Map<number, string>(), trakt: new Map<number, string>() };
 const accounts = {
-  simkl: { connected: false, polls: 0, pending: false, user: 'example-user', code: 'BDWP-HQPK', page: 'https://simkl.com/pin' },
-  trakt: { connected: false, polls: 0, pending: false, user: 'example-trakt', code: '5055CC52', page: 'https://trakt.tv/activate' },
+  simkl: {
+    get connected() { return signedIn.simkl.has(mockProfile); },
+    polls: 0, pending: false, user: 'example-user', code: 'BDWP-HQPK', page: 'https://simkl.com/pin',
+  },
+  trakt: {
+    get connected() { return signedIn.trakt.has(mockProfile); },
+    polls: 0, pending: false, user: 'example-trakt', code: '5055CC52', page: 'https://trakt.tv/activate',
+  },
 };
 
 /** The stand-in OpenSubtitles account: none, and the free allowance. */
@@ -1955,6 +2005,7 @@ const handlers: Record<string, Handler> = {
             ? []
             : [{ ...VIDEOS_ROOT, file_count: mockVideos.length }]),
           ...(AWAY ? [awayRoot] : []),
+          ...(KIDS_FOLDER ? [kidsRoot] : []),
           ...addedRoots,
         ]
       : [],
@@ -2077,6 +2128,8 @@ const handlers: Record<string, Handler> = {
       created_at: Math.floor(Date.now() / 1000),
     };
     mockProfiles.push(profile);
+    // A child's folders: every film and show folder (profiles.rs `default_roots`).
+    if (profile.is_child) mockRootsOf.set(profile.id, [1, ...(KIDS_FOLDER ? [kidsRoot.id] : [])]);
     return profile;
   },
   rename_profile: (a) => {
@@ -2104,6 +2157,32 @@ const handlers: Record<string, Handler> = {
     if (a.colour != null) profile.colour = Number(a.colour);
     if (a.isChild != null) profile.is_child = a.isChild === true;
     return null;
+  },
+  profile_roots: (a) => mockRootsOf.get(num(a, 'id')) ?? [],
+  set_profile_roots: (a) => {
+    mockRootsOf.set(num(a, 'id'), ((a.roots as number[]) ?? []).map(Number));
+    return null;
+  },
+  set_child_rules: (a) => {
+    const profile = mockProfiles.find((p) => p.id === num(a, 'id'));
+    if (!profile) throw new Error(`No profile ${num(a, 'id')}`);
+    profile.rating_ceiling = (a.ratingCeiling as string | null) || null;
+    profile.daily_minutes = Number(a.dailyMinutes) > 0 ? Number(a.dailyMinutes) : null;
+    return null;
+  },
+  watch_time_left: () => mockWatchLeft(mockProfile),
+  watch_time_add: (a) => {
+    if (mockWatchLeft(mockProfile).limit_mins !== null) {
+      mockWatchUsed.set(mockProfile, (mockWatchUsed.get(mockProfile) ?? 0) + Math.min(600, Number(a.secs) || 0));
+    }
+    return mockWatchLeft(mockProfile);
+  },
+  watch_time_extend: () => {
+    const left = mockWatchLeft(mockProfile);
+    if (left.limit_mins !== null) {
+      mockWatchUsed.set(mockProfile, left.limit_mins * 60 - (left.left_secs ?? 0) - 30 * 60);
+    }
+    return mockWatchLeft(mockProfile);
   },
   pin_status: () => ({
     set: mockPin !== null,
@@ -3117,7 +3196,13 @@ const handlers: Record<string, Handler> = {
             a.polls += 1;
             if (a.polls < 3) return 'waiting';
             a.pending = false;
-            a.connected = true;
+            // One account on two profiles is refused (tracking.rs `account_elsewhere`).
+            const other = [...signedIn[service]].find(([id, user]) => id !== mockProfile && user === a.user);
+            if (other) {
+              const name = mockProfiles.find((p) => p.id === other[0])?.name || 'Me';
+              return { taken: name };
+            }
+            signedIn[service].set(mockProfile, a.user);
             return 'connected';
           },
         ],
@@ -3131,7 +3216,7 @@ const handlers: Record<string, Handler> = {
         [
           `${service}_disconnect`,
           () => {
-            a.connected = false;
+            signedIn[service].delete(mockProfile);
             return null;
           },
         ],

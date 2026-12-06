@@ -139,6 +139,14 @@ export default function AccountSection({ service }: { service: Service }) {
         .pollConnect()
         .then((outcome) => {
           if (!live) return;
+          // One account on two profiles is refused (PROFILES.md §4).
+          if (typeof outcome === 'object' && 'taken' in outcome) {
+            setCode(null);
+            setError(
+              `This ${text.name} account is already on ${outcome.taken === 'Me' ? 'the profile “Me”' : `${outcome.taken}'s profile`}. Each account can be on one profile; sign it out there first.`
+            );
+            return;
+          }
           switch (outcome) {
             case 'connected':
               setCode(null);

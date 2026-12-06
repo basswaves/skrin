@@ -63,6 +63,7 @@ import { usePlaybackEngine } from './usePlaybackEngine';
 import { usePlaybackSession } from './usePlaybackSession';
 import { useProgressSave } from './useProgressSave';
 import { useDiscordPresence } from './useDiscordPresence';
+import { useWatchTimeCount } from '../profiles/watchTime';
 import { TV_FULLSCREEN_NOTICE, useScreen } from './useScreen';
 import { useScrub } from './useScrub';
 import { useSkipMarkers } from './useSkipMarkers';
@@ -116,6 +117,8 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
    * spatial sound, mpv opened no audio at all and the film played mute).
    */
   const [notice, setNotice] = useState<string | null>(null);
+  // A child's daily watch time, counted only while the film plays (watchTime.ts).
+  useWatchTimeCount(!paused && !error && duration !== null, setNotice);
   const {
     tracks,
     aid,

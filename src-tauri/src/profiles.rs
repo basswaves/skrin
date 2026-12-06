@@ -46,11 +46,25 @@ thread_local! {
 
 /// The profile every per-profile query is for.
 pub fn current() -> i64 {
-    HERE.with(|h| h.get()).unwrap_or_else(|| CURRENT.load(Ordering::Relaxed))
+    HERE.with(|h| h.get())
+        .or_else(|| TASK.try_with(|p| *p).ok())
+        .unwrap_or_else(|| CURRENT.load(Ordering::Relaxed))
+}
+
+tokio::task_local! {
+    /// A profile for one async task, set by [`scoped`]: the background
+    /// senders send each profile's rows with that profile's token while
+    /// another profile is on screen (PROFILES.md §4). A thread-local would
+    /// not do: a task moves between threads at every `.await`.
+    static TASK: i64;
+}
+
+/// Run the future `f` with `profile` as the current one, for that task only.
+pub async fn scoped<F: std::future::Future>(profile: i64, f: F) -> F::Output {
+    TASK.scope(profile, f).await
 }
 
 /// Run `f` with `profile` as the current one on this thread only.
-#[allow(dead_code)] // Move FORMAT 2 (worker B) and the tests
 pub fn with<R>(profile: i64, f: impl FnOnce() -> R) -> R {
     let before = HERE.with(|h| h.replace(Some(profile)));
     struct Restore(Option<i64>);
@@ -158,6 +172,9 @@ pub fn add(conn: &Connection, name: &str, colour: Option<i64>, is_child: bool) -
     )
     .map_err(to_string_err)?;
     let id = conn.last_insert_rowid();
+    if is_child {
+        default_roots(conn, id).map_err(to_string_err)?;
+    }
     list(conn)
         .map_err(to_string_err)?
         .into_iter()
@@ -261,8 +278,184 @@ pub fn update(conn: &Connection, id: i64, colour: Option<i64>, is_child: Option<
     if let Some(child) = is_child {
         conn.execute("UPDATE profiles SET is_child = ?2 WHERE id = ?1", params![id, child as i64])
             .map_err(to_string_err)?;
+        let none: bool = conn
+            .query_row("SELECT NOT EXISTS (SELECT 1 FROM profile_roots WHERE profile_id = ?1)", [id], |r| r.get(0))
+            .map_err(to_string_err)?;
+        if child && none {
+            default_roots(conn, id).map_err(to_string_err)?;
+        }
     }
     Ok(())
+}
+
+// ---- a child's rules (PROFILES.md §3) ------------------------------------------
+
+/// A child's folders when the profile is made: every film and show folder,
+/// no Videos folder (home videos have no age rating).
+fn default_roots(conn: &Connection, id: i64) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT OR IGNORE INTO profile_roots (profile_id, root_id)
+         SELECT ?1, id FROM library_roots WHERE kind <> 'videos'",
+        [id],
+    )
+}
+
+/// The library folders a profile may see. Empty for a grown-up: no rule.
+pub fn roots(conn: &Connection, id: i64) -> rusqlite::Result<Vec<i64>> {
+    let mut stmt = conn.prepare("SELECT root_id FROM profile_roots WHERE profile_id = ?1 ORDER BY root_id")?;
+    let rows = stmt.query_map([id], |r| r.get(0))?;
+    rows.collect()
+}
+
+pub fn set_roots(conn: &Connection, id: i64, roots: &[i64]) -> Result<(), String> {
+    if !exists(conn, id).map_err(to_string_err)? {
+        return Err(format!("No profile {id}"));
+    }
+    // No transaction of its own: Move calls this inside one.
+    conn.execute("DELETE FROM profile_roots WHERE profile_id = ?1", [id]).map_err(to_string_err)?;
+    for root in roots {
+        conn.execute(
+            "INSERT OR IGNORE INTO profile_roots (profile_id, root_id)
+             SELECT ?1, id FROM library_roots WHERE id = ?2",
+            params![id, root],
+        )
+        .map_err(to_string_err)?;
+    }
+    Ok(())
+}
+
+/// A child's rating ceiling (the country's own label, `ageRating.ts`) and
+/// minutes a day; `None` is no limit.
+pub fn set_rules(conn: &Connection, id: i64, ceiling: Option<&str>, minutes: Option<i64>) -> Result<(), String> {
+    let ceiling = ceiling.map(str::trim).filter(|c| !c.is_empty());
+    let minutes = minutes.filter(|m| *m > 0);
+    let n = conn
+        .execute(
+            "UPDATE profiles SET rating_ceiling = ?2, daily_minutes = ?3 WHERE id = ?1",
+            params![id, ceiling, minutes],
+        )
+        .map_err(to_string_err)?;
+    if n == 0 {
+        return Err(format!("No profile {id}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn profile_roots(db: tauri::State<Db>, id: i64) -> Result<Vec<i64>, String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    roots(&conn, id).map_err(to_string_err)
+}
+
+#[tauri::command]
+pub fn set_profile_roots(db: tauri::State<Db>, id: i64, roots: Vec<i64>) -> Result<(), String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    set_roots(&conn, id, &roots)
+}
+
+#[tauri::command]
+pub fn set_child_rules(
+    db: tauri::State<Db>,
+    id: i64,
+    rating_ceiling: Option<String>,
+    daily_minutes: Option<i64>,
+) -> Result<(), String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    set_rules(&conn, id, rating_ceiling.as_deref(), daily_minutes)
+}
+
+// ---- daily watch time ----------------------------------------------------------
+
+/// When the day changes: 04:00 local, so a late film is not cut at midnight.
+const DAY_STARTS_SECS: i64 = 4 * 3600;
+/// What the PIN gives on a day whose time is used up.
+pub const EXTRA_SECS: f64 = 30.0 * 60.0;
+
+/// The watch-time day for a moment: its local date, starting at 04:00.
+/// `offset_secs` is local time minus UTC (the page's own clock knows it).
+pub fn watch_day(utc_secs: i64, offset_secs: i64) -> String {
+    crate::tracking::iso8601(utc_secs + offset_secs - DAY_STARTS_SECS)[..10].to_string()
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct WatchLeft {
+    /// The profile's minutes a day; `None` when it has no limit.
+    pub limit_mins: Option<i64>,
+    /// Seconds left today (never below 0); `None` when there is no limit.
+    pub left_secs: Option<f64>,
+}
+
+/// Seconds counted on a day (less any time the PIN gave).
+fn used(conn: &Connection, profile: i64, day: &str) -> rusqlite::Result<f64> {
+    conn.query_row(
+        "SELECT COALESCE((SELECT secs FROM watch_time WHERE profile_id = ?1 AND day = ?2), 0)",
+        params![profile, day],
+        |r| r.get(0),
+    )
+}
+
+pub fn watch_left(conn: &Connection, profile: i64, day: &str) -> rusqlite::Result<WatchLeft> {
+    let limit: Option<i64> = conn
+        .query_row("SELECT daily_minutes FROM profiles WHERE id = ?1 AND is_child = 1", [profile], |r| r.get(0))
+        .optional()?
+        .flatten()
+        .filter(|m: &i64| *m > 0);
+    let Some(limit) = limit else { return Ok(WatchLeft { limit_mins: None, left_secs: None }) };
+    let left = (limit as f64 * 60.0 - used(conn, profile, day)?).max(0.0);
+    Ok(WatchLeft { limit_mins: Some(limit), left_secs: Some(left) })
+}
+
+/// Count `secs` of playing on `day` (only for a profile with a limit; the
+/// page counts only while a film plays, never paused or in menus).
+pub fn add_watch(conn: &Connection, profile: i64, day: &str, secs: f64) -> rusqlite::Result<WatchLeft> {
+    let now = watch_left(conn, profile, day)?;
+    if now.limit_mins.is_some() && secs > 0.0 {
+        conn.execute(
+            "INSERT INTO watch_time (profile_id, day, secs) VALUES (?1, ?2, ?3)
+             ON CONFLICT(profile_id, day) DO UPDATE SET secs = secs + excluded.secs",
+            params![profile, day, secs.min(600.0)],
+        )?;
+        return watch_left(conn, profile, day);
+    }
+    Ok(now)
+}
+
+/// Thirty more minutes today, after the PIN.
+pub fn extend_watch(conn: &Connection, profile: i64, day: &str) -> rusqlite::Result<WatchLeft> {
+    let left = watch_left(conn, profile, day)?;
+    if left.limit_mins.is_some() {
+        // Used time goes down, so the limit stays what was chosen.
+        let limit_secs = left.limit_mins.unwrap_or(0) as f64 * 60.0;
+        let to = limit_secs - left.left_secs.unwrap_or(0.0) - EXTRA_SECS;
+        conn.execute(
+            "INSERT INTO watch_time (profile_id, day, secs) VALUES (?1, ?2, ?3)
+             ON CONFLICT(profile_id, day) DO UPDATE SET secs = excluded.secs",
+            params![profile, day, to],
+        )?;
+    }
+    watch_left(conn, profile, day)
+}
+
+fn today(offset_min: i64) -> String {
+    watch_day(now_secs(), offset_min * 60)
+}
+
+#[tauri::command]
+pub fn watch_time_left(db: tauri::State<Db>, offset_min: i64) -> Result<WatchLeft, String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    watch_left(&conn, current(), &today(offset_min)).map_err(to_string_err)
+}
+
+#[tauri::command]
+pub fn watch_time_add(db: tauri::State<Db>, secs: f64, offset_min: i64) -> Result<WatchLeft, String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    add_watch(&conn, current(), &today(offset_min), secs).map_err(to_string_err)
+}
+
+#[tauri::command]
+pub fn watch_time_extend(db: tauri::State<Db>, offset_min: i64) -> Result<WatchLeft, String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    extend_watch(&conn, current(), &today(offset_min)).map_err(to_string_err)
 }
 
 #[tauri::command]

@@ -26,8 +26,10 @@ import {
   loadProfiles,
   pinStatus,
   onSwitchRequest,
+  onPick,
   profilesNow,
   setCurrentProfile,
+  switchProfileTo,
   useProfiles,
 } from './profiles/profiles';
 import './App.css';
@@ -38,9 +40,15 @@ import './App.css';
  * under a self-test. `null` while it is being asked.
  */
 async function pickerAtStart(): Promise<boolean> {
+  const plan = await selfTestPlan();
+  // A plan's `profile`: that person from the start (selftest.ts).
+  if (plan?.profile !== undefined) {
+    await switchProfileTo(plan.profile).catch((e) => console.warn('selftest: profile', e));
+  }
   const { list } = await loadProfiles();
   if (list.length < 2 || launchRequest()) return false;
-  return (await selfTestPlan()) === null;
+  // A self-test skips it, unless its plan asks to see it (`picker`).
+  return plan === null || plan.picker === true;
 }
 
 /**
@@ -108,6 +116,21 @@ export default function App() {
     },
     [currentId]
   );
+  // A switch by name from a self-test or the Kinema MCP: as a pick.
+  useEffect(() => {
+    onPick(async (id) => {
+      const same = id === profilesNow().current;
+      await setCurrentProfile(id);
+      await loadProfiles();
+      setPicking(false);
+      setAtStart(false);
+      if (!same) {
+        void loadContrast();
+        setEpoch((n) => n + 1);
+      }
+    });
+    return () => onPick(null);
+  }, []);
   const pickerBack = useCallback(() => {
     // At start, Back is Home's: the leave dialog in TV mode, else nothing.
     if (atStart) {

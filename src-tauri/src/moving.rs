@@ -16,17 +16,25 @@
 //! stays sent. Taking it in never un-watches, and an older resume point never
 //! replaces a newer one (`history::merge`), so a library that already has
 //! history keeps it, and a later sync file can still win for what it covers.
+//!
+//! **FORMAT 2** (profiles, PROFILES.md §5): `profiles` lists each person
+//! (uid, name, colour, child rules, a child's folders by path) with their own
+//! history, My list, playlists and settings; the top-level fields then hold
+//! the household's (hand-made matches, chosen versions and posters, shared
+//! settings). Taken in, a profile is found by uid, then by name, else made.
+//! A FORMAT 1 file is one person's and goes into the first profile. The
+//! household PIN never travels (it is typed again, like a password).
 
 use crate::history::{self, Carried};
 use crate::library::Db;
 use crate::settings::setting;
 use crate::util::{now_secs, to_string_err};
 use rusqlite::types::Value as Sql;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub const FORMAT: i64 = 1;
+pub const FORMAT: i64 = 2;
 
 /// Hand-made matches whose files were not here yet, as JSON, applied when
 /// they appear (`moved_matches_ready`).
@@ -41,6 +49,28 @@ pub struct MoveFile {
     /// Table name → rows, for the tables named by the provider's ids.
     pub chosen: Map<String, Value>,
     pub hand: Vec<Hand>,
+    pub playlists: Vec<Playlist>,
+    pub settings: Map<String, Value>,
+    /// FORMAT 2: each person's own (the fields above are then the household's).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<MovedProfile>,
+}
+
+/// One person in a FORMAT 2 file.
+#[derive(Debug, Serialize, Deserialize, Default, Clone)]
+pub struct MovedProfile {
+    pub uid: String,
+    /// '' for the unnamed first profile.
+    pub name: String,
+    pub colour: Option<i64>,
+    pub is_child: bool,
+    pub rating_ceiling: Option<String>,
+    pub daily_minutes: Option<i64>,
+    /// A child's library folders, by path.
+    #[serde(default)]
+    pub folders: Vec<String>,
+    pub history: Vec<Value>,
+    pub chosen: Map<String, Value>,
     pub playlists: Vec<Playlist>,
     pub settings: Map<String, Value>,
 }
@@ -94,6 +124,8 @@ pub struct MoveReport {
     pub hand_waiting: usize,
     pub playlists: usize,
     pub settings: usize,
+    /// Profiles the file had and this library did not: made.
+    pub profiles_added: usize,
 }
 
 /// Tables named by the provider's ids, and the columns carried.
@@ -115,11 +147,11 @@ fn is_per_profile(table: &str) -> bool {
 /// and passwords never do; nor does what describes this machine — its sound
 /// and screen devices, its paths, what it was found to manage, its first run.
 pub fn carried_setting(key: &str) -> bool {
-    const MACHINE: [&str; 22] = [
+    const MACHINE: [&str; 23] = [
         "simkl_", "trakt_", "share_login:", "tmdb_builtin", "tmdb_api_host", "omdb_scores",
         "imdb_ratings", "audio_device", "audio_direct", "audio_delay", "display_", "equipment",
         "player_step_down", "video_sync", "ffmpeg", "skiptro_", "setup_pages", "tv_mode", "look",
-        "quality_notice", "moved_", "update_",
+        "quality_notice", "moved_", "update_", "profiles_",
     ];
     const SECRET: [&str; 7] = ["token", "password", "secret", "api_key", "_path", "_args", "_devices"];
     if key == "opensubtitles_forced" {
@@ -196,9 +228,27 @@ const HISTORY_COLS: [&str; 12] = [
     "position_secs", "duration_secs", "completed", "updated_at",
 ];
 
-/// Everything that moves, read from this library.
-pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
-    // The current profile's own: a FORMAT 1 file is one person's.
+/// What is one person's: the current profile's history, its per-person
+/// tables of [`CHOSEN`], playlists and own settings.
+struct Person {
+    history: Vec<Value>,
+    chosen: Map<String, Value>,
+    playlists: Vec<Playlist>,
+    settings: Map<String, Value>,
+}
+
+/// A setting as the file carries it; `None` when it stays behind.
+fn carried_value(key: &str, value: String) -> Option<String> {
+    if !carried_setting(key) {
+        return None;
+    }
+    if key == "subtitle_style" {
+        return portable_subtitle_style(&value);
+    }
+    Some(value)
+}
+
+fn person(conn: &Connection) -> rusqlite::Result<Person> {
     let profile = crate::profiles::current();
     let history = rows(
         conn,
@@ -206,11 +256,97 @@ pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
         &HISTORY_COLS,
     )?;
     let mut chosen = Map::new();
-    for (table, cols) in CHOSEN {
-        let own = if is_per_profile(table) { format!(" WHERE profile_id = {profile}") } else { String::new() };
+    for (table, cols) in CHOSEN.iter().filter(|(t, _)| is_per_profile(t)) {
         chosen.insert(
             table.to_string(),
-            Value::Array(rows(conn, &format!("SELECT {} FROM {table}{own}", cols.join(", ")), cols)?),
+            Value::Array(rows(
+                conn,
+                &format!("SELECT {} FROM {table} WHERE profile_id = {profile}", cols.join(", ")),
+                cols,
+            )?),
+        );
+    }
+    let mut playlists = Vec::new();
+    let mut stmt =
+        conn.prepare("SELECT id, name, shuffle, repeat_all FROM playlists WHERE profile_id = ?1 ORDER BY id")?;
+    let lists = stmt
+        .query_map([profile], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<Vec<(i64, String, i64, i64)>>>()?;
+    for (id, name, shuffle, repeat_all) in lists {
+        let mut items = conn.prepare(
+            "SELECT i.path, m.file_name, m.size_bytes FROM playlist_items i
+               LEFT JOIN media_files m ON m.id = i.file_id
+              WHERE i.playlist_id = ?1 ORDER BY i.position",
+        )?;
+        let items = items
+            .query_map([id], |r| {
+                let path: String = r.get(0)?;
+                let name: Option<String> = r.get(1)?;
+                Ok(PlaylistItem {
+                    file_name: name.unwrap_or_else(|| file_name_of(&path)),
+                    path,
+                    size_bytes: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        playlists.push(Playlist { name, shuffle, repeat_all, items });
+    }
+    let mut settings = Map::new();
+    // What this person sees: a person's key kept for the household, then
+    // the profile's own over it (`settings.rs`).
+    let mut stmt = conn.prepare(
+        "SELECT key, value, 0 FROM settings
+         UNION ALL
+         SELECT key, value, 1 FROM profile_settings WHERE profile_id = ?1
+         ORDER BY 3, key",
+    )?;
+    for row in stmt
+        .query_map([profile], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .filter(|r| r.as_ref().map_or(true, |(k, _)| crate::settings::is_profile_key(k)))
+    {
+        let (k, v) = row?;
+        if let Some(v) = carried_value(&k, v) {
+            settings.insert(k, v.into());
+        }
+    }
+    Ok(Person { history, chosen, playlists, settings })
+}
+
+/// A profile's folders by path.
+fn folder_paths(conn: &Connection, profile: i64) -> rusqlite::Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT r.path FROM profile_roots p JOIN library_roots r ON r.id = p.root_id
+          WHERE p.profile_id = ?1 ORDER BY r.path",
+    )?;
+    let rows = stmt.query_map([profile], |r| r.get(0))?;
+    rows.collect()
+}
+
+/// Everything that moves, read from this library: every profile's own, and
+/// the household's (FORMAT 2).
+pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
+    let mut profiles = Vec::new();
+    for p in crate::profiles::list(conn)? {
+        let own = crate::profiles::with(p.id, || person(conn))?;
+        profiles.push(MovedProfile {
+            folders: if p.is_child { folder_paths(conn, p.id)? } else { Vec::new() },
+            uid: p.uid,
+            name: p.name,
+            colour: p.colour,
+            is_child: p.is_child,
+            rating_ceiling: p.rating_ceiling,
+            daily_minutes: p.daily_minutes,
+            history: own.history,
+            chosen: own.chosen,
+            playlists: own.playlists,
+            settings: own.settings,
+        });
+    }
+    let mut chosen = Map::new();
+    for (table, cols) in CHOSEN.iter().filter(|(t, _)| !is_per_profile(t)) {
+        chosen.insert(
+            table.to_string(),
+            Value::Array(rows(conn, &format!("SELECT {} FROM {table}", cols.join(", ")), cols)?),
         );
     }
     let mut stmt = conn.prepare(
@@ -240,50 +376,15 @@ pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut playlists = Vec::new();
-    let mut stmt =
-        conn.prepare("SELECT id, name, shuffle, repeat_all FROM playlists WHERE profile_id = ?1 ORDER BY id")?;
-    let lists = stmt
-        .query_map([profile], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-        .collect::<rusqlite::Result<Vec<(i64, String, i64, i64)>>>()?;
-    for (id, name, shuffle, repeat_all) in lists {
-        let mut items = conn.prepare(
-            "SELECT i.path, m.file_name, m.size_bytes FROM playlist_items i
-               LEFT JOIN media_files m ON m.id = i.file_id
-              WHERE i.playlist_id = ?1 ORDER BY i.position",
-        )?;
-        let items = items
-            .query_map([id], |r| {
-                let path: String = r.get(0)?;
-                let name: Option<String> = r.get(1)?;
-                Ok(PlaylistItem {
-                    file_name: name.unwrap_or_else(|| file_name_of(&path)),
-                    path,
-                    size_bytes: r.get(2)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        playlists.push(Playlist { name, shuffle, repeat_all, items });
-    }
+    // The household's settings; each person's own are in their profile.
     let mut settings = Map::new();
-    // The household's, then the profile's own over them.
-    let mut stmt = conn.prepare(
-        "SELECT key, value FROM settings
-         UNION ALL
-         SELECT key, value FROM profile_settings WHERE profile_id = ?1
-         ORDER BY key",
-    )?;
-    for row in stmt.query_map([profile], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+    let mut stmt = conn.prepare("SELECT key, value FROM settings ORDER BY key")?;
+    for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (k, v) = row?;
-        if carried_setting(&k) {
-            let v = if k == "subtitle_style" {
-                match portable_subtitle_style(&v) {
-                    Some(p) => p,
-                    None => continue,
-                }
-            } else {
-                v
-            };
+        if crate::settings::is_profile_key(&k) {
+            continue;
+        }
+        if let Some(v) = carried_value(&k, v) {
             settings.insert(k, v.into());
         }
     }
@@ -291,11 +392,12 @@ pub fn export(conn: &Connection) -> rusqlite::Result<MoveFile> {
         kinema_move: FORMAT,
         made_at: now_secs(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        history,
+        history: Vec::new(),
         chosen,
         hand,
-        playlists,
+        playlists: Vec::new(),
         settings,
+        profiles,
     })
 }
 
@@ -317,18 +419,18 @@ fn files_named(conn: &Connection, name: &str, size: Option<i64>) -> rusqlite::Re
     out
 }
 
-/// Take a moved library in. Queues nothing for SIMKL or Trakt.
-pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, String> {
-    if file.kinema_move != FORMAT {
-        return Err(format!(
-            "This file was made by a newer Skrin (format {}). Update Skrin here first.",
-            file.kinema_move
-        ));
-    }
-    let mut report = MoveReport::default();
-    let tx = conn.transaction().map_err(to_string_err)?;
-
-    for h in &file.history {
+/// One person's part (or, FORMAT 2, the household's) into the current
+/// profile: history by `history::merge`, the [`CHOSEN`] tables there are,
+/// playlists not here yet by name, carried settings.
+fn apply(
+    tx: &Connection,
+    history: &[Value],
+    chosen: &Map<String, Value>,
+    playlists: &[Playlist],
+    settings: &Map<String, Value>,
+    report: &mut MoveReport,
+) -> Result<(), String> {
+    for h in history {
         let num = |k: &str| h[k].as_f64();
         let carried = Carried {
             kind: text(h, "kind").unwrap_or_default(),
@@ -347,7 +449,7 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
         if carried.kind.is_empty() || carried.provider.is_empty() {
             continue;
         }
-        if history::merge(&tx, &carried).map_err(to_string_err)? != history::Merged::Kept {
+        if history::merge(tx, &carried).map_err(to_string_err)? != history::Merged::Kept {
             report.history += 1;
         }
     }
@@ -362,7 +464,7 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
             vec!["?"; cols.len()].join(", "),
             if own { ", ?" } else { "" },
         );
-        for row in file.chosen.get(table).and_then(Value::as_array).into_iter().flatten() {
+        for row in chosen.get(table).and_then(Value::as_array).into_iter().flatten() {
             let mut values: Vec<Sql> = cols.iter().map(|c| sql_of(&row[*c])).collect();
             if own {
                 values.push(Sql::Integer(crate::profiles::current()));
@@ -370,6 +472,141 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
             report.chosen += tx
                 .execute(&sql, rusqlite::params_from_iter(values))
                 .map_err(to_string_err)?;
+        }
+    }
+
+    for list in playlists {
+        let exists: bool = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM playlists WHERE name = ?1 AND profile_id = ?2)",
+                params![list.name, crate::profiles::current()],
+                |r| r.get(0),
+            )
+            .map_err(to_string_err)?;
+        if exists {
+            continue;
+        }
+        let now = now_secs();
+        tx.execute(
+            "INSERT INTO playlists (name, shuffle, repeat_all, created_at, updated_at, profile_id)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
+            params![list.name, list.shuffle, list.repeat_all, now, crate::profiles::current()],
+        )
+        .map_err(to_string_err)?;
+        let id = tx.last_insert_rowid();
+        for (position, item) in list.items.iter().enumerate() {
+            let here = files_named(tx, &item.file_name, item.size_bytes).map_err(to_string_err)?;
+            let (file_id, path) = match here.into_iter().next() {
+                Some((id, path)) => (Some(id), path),
+                None => (None, item.path.clone()),
+            };
+            tx.execute(
+                "INSERT INTO playlist_items (playlist_id, position, file_id, path) VALUES (?1, ?2, ?3, ?4)",
+                params![id, position as i64, file_id, path],
+            )
+            .map_err(to_string_err)?;
+        }
+        report.playlists += 1;
+    }
+
+    for (k, v) in settings {
+        if let (true, Some(v)) = (carried_setting(k), v.as_str()) {
+            // A file from before the screens were left out still has them.
+            let v = if k == "subtitle_style" {
+                match portable_subtitle_style(v) {
+                    Some(p) => p,
+                    None => continue,
+                }
+            } else {
+                v.to_string()
+            };
+            // A person's setting into the current profile (`settings.rs`).
+            crate::settings::write_stored(tx, k, &v).map_err(to_string_err)?;
+            report.settings += 1;
+        }
+    }
+    Ok(())
+}
+
+/// The profile here for one in the file: by uid, then by name, else made
+/// with its child rules (and a child's folders found by path, else by the
+/// folder's name). Whether it was made.
+fn profile_for(conn: &Connection, p: &MovedProfile) -> Result<(i64, bool), String> {
+    let by = |sql: &str, v: &str| -> Result<Option<i64>, String> {
+        conn.query_row(sql, [v], |r| r.get(0)).optional().map_err(to_string_err)
+    };
+    if !p.uid.is_empty() {
+        if let Some(id) = by("SELECT id FROM profiles WHERE uid = ?1", &p.uid)? {
+            return Ok((id, false));
+        }
+    }
+    if let Some(id) = by("SELECT id FROM profiles WHERE name = ?1 COLLATE NOCASE ORDER BY id", &p.name)? {
+        return Ok((id, false));
+    }
+    let base = if p.name.trim().is_empty() { "Me".to_string() } else { p.name.trim().to_string() };
+    let mut made = None;
+    for n in 1..100 {
+        let name = if n == 1 { base.clone() } else { format!("{base} {n}") };
+        if by("SELECT id FROM profiles WHERE name = ?1 COLLATE NOCASE", &name)?.is_none() {
+            made = Some(crate::profiles::add(conn, &name, p.colour, p.is_child)?);
+            break;
+        }
+    }
+    let made = made.ok_or("No free name for a moved profile")?;
+    let uid = (!p.uid.is_empty()).then_some(p.uid.as_str());
+    conn.execute(
+        "UPDATE profiles SET uid = COALESCE(?2, uid), rating_ceiling = ?3, daily_minutes = ?4 WHERE id = ?1",
+        params![made.id, uid, p.rating_ceiling, p.daily_minutes],
+    )
+    .map_err(to_string_err)?;
+    if p.is_child && !p.folders.is_empty() {
+        let mut stmt = conn.prepare("SELECT id, path FROM library_roots").map_err(to_string_err)?;
+        let here = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(to_string_err)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(to_string_err)?;
+        let last = |path: &str| file_name_of(path.trim_end_matches(['/', '\\'])).to_lowercase();
+        let found: Vec<i64> = p
+            .folders
+            .iter()
+            .filter_map(|f| {
+                here.iter()
+                    .find(|(_, path)| path == f)
+                    .or_else(|| here.iter().find(|(_, path)| last(path) == last(f)))
+                    .map(|(id, _)| *id)
+            })
+            .collect();
+        if !found.is_empty() {
+            crate::profiles::set_roots(conn, made.id, &found)?;
+        }
+    }
+    Ok((made.id, true))
+}
+
+/// Take a moved library in. Queues nothing for SIMKL or Trakt.
+pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, String> {
+    if file.kinema_move < 1 || file.kinema_move > FORMAT {
+        return Err(format!(
+            "This file was made by a newer Skrin (format {}). Update Skrin here first.",
+            file.kinema_move
+        ));
+    }
+    let mut report = MoveReport::default();
+    let tx = conn.transaction().map_err(to_string_err)?;
+
+    if file.profiles.is_empty() {
+        // FORMAT 1: one person's, into the first profile.
+        let first = crate::profiles::ids(&tx).map_err(to_string_err)?.first().copied().unwrap_or(1);
+        crate::profiles::with(first, || {
+            apply(&tx, &file.history, &file.chosen, &file.playlists, &file.settings, &mut report)
+        })?;
+    } else {
+        apply(&tx, &file.history, &file.chosen, &file.playlists, &file.settings, &mut report)?;
+        for p in &file.profiles {
+            let (id, made) = profile_for(&tx, p)?;
+            report.profiles_added += usize::from(made);
+            crate::profiles::with(id, || apply(&tx, &p.history, &p.chosen, &p.playlists, &p.settings, &mut report))?;
         }
     }
 
@@ -408,56 +645,6 @@ pub fn import(conn: &mut Connection, file: &MoveFile) -> Result<MoveReport, Stri
     report.hand_waiting = pending.iter().filter(|h| h.what == "match").count();
     store_pending(&tx, &pending)?;
 
-    for list in &file.playlists {
-        let exists: bool = tx
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM playlists WHERE name = ?1 AND profile_id = ?2)",
-                params![list.name, crate::profiles::current()],
-                |r| r.get(0),
-            )
-            .map_err(to_string_err)?;
-        if exists {
-            continue;
-        }
-        let now = now_secs();
-        tx.execute(
-            "INSERT INTO playlists (name, shuffle, repeat_all, created_at, updated_at, profile_id)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
-            params![list.name, list.shuffle, list.repeat_all, now, crate::profiles::current()],
-        )
-        .map_err(to_string_err)?;
-        let id = tx.last_insert_rowid();
-        for (position, item) in list.items.iter().enumerate() {
-            let here = files_named(&tx, &item.file_name, item.size_bytes).map_err(to_string_err)?;
-            let (file_id, path) = match here.into_iter().next() {
-                Some((id, path)) => (Some(id), path),
-                None => (None, item.path.clone()),
-            };
-            tx.execute(
-                "INSERT INTO playlist_items (playlist_id, position, file_id, path) VALUES (?1, ?2, ?3, ?4)",
-                params![id, position as i64, file_id, path],
-            )
-            .map_err(to_string_err)?;
-        }
-        report.playlists += 1;
-    }
-
-    for (k, v) in &file.settings {
-        if let (true, Some(v)) = (carried_setting(k), v.as_str()) {
-            // A file from before the screens were left out still has them.
-            let v = if k == "subtitle_style" {
-                match portable_subtitle_style(v) {
-                    Some(p) => p,
-                    None => continue,
-                }
-            } else {
-                v.to_string()
-            };
-            // A person's setting into the current profile (`settings.rs`).
-            crate::settings::write_stored(&tx, k, &v).map_err(to_string_err)?;
-            report.settings += 1;
-        }
-    }
     tx.commit().map_err(to_string_err)?;
     Ok(report)
 }
@@ -561,11 +748,17 @@ pub fn export_move(db: tauri::State<Db>, path: String) -> Result<usize, String> 
     };
     let json = serde_json::to_vec_pretty(&file).map_err(to_string_err)?;
     std::fs::write(&path, json).map_err(|e| format!("The file could not be written: {e}"))?;
+    let history = watched_rows(&file);
     crate::log!(
-        "move: wrote {} history rows, {} hand-made decisions, {} playlists, {} settings",
-        file.history.len(), file.hand.len(), file.playlists.len(), file.settings.len()
+        "move: wrote {} history rows, {} profiles, {} hand-made decisions, {} playlists, {} settings",
+        history, file.profiles.len(), file.hand.len(), file.playlists.len(), file.settings.len()
     );
-    Ok(file.history.len())
+    Ok(history)
+}
+
+/** Watched or begun rows in a file, every profile's (FORMAT 2 keeps them per profile). */
+fn watched_rows(file: &MoveFile) -> usize {
+    file.history.len() + file.profiles.iter().map(|p| p.history.len()).sum::<usize>()
 }
 
 #[tauri::command]
@@ -794,5 +987,115 @@ mod tests {
         for k in ["lang_audio", "lang_subs", "subtitle_style", "collections", "still_watching", "opensubtitles_forced", "volume"] {
             assert!(carried_setting(k), "{k}");
         }
+    }
+
+    /// A film watched by the current profile: its resume point and history.
+    fn watch_as(conn: &Connection, file: i64, pos: f64, done: bool, at: i64) {
+        conn.execute(
+            "INSERT INTO playback_state (file_id, position_secs, duration_secs, completed, updated_at, profile_id)
+             VALUES (?1, ?2, 3000, ?3, ?4, ?5)",
+            params![file, pos, done as i64, at, crate::profiles::current()],
+        )
+        .unwrap();
+        history::remember(conn, file).unwrap();
+    }
+
+    fn rows_of(conn: &Connection, profile: i64) -> Vec<(String, i64)> {
+        let mut s = conn
+            .prepare(
+                "SELECT provider_id, completed FROM watch_history WHERE profile_id = ?1 ORDER BY provider_id",
+            )
+            .unwrap();
+        s.query_map([profile], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn format_2_keeps_two_profiles_apart_and_carries_no_pin_or_sign_in() {
+        let old = library("old");
+        let kid = crate::profiles::add(&old, "Kid", Some(3), true).unwrap();
+        crate::profiles::set_rules(&old, kid.id, Some("11"), Some(40)).unwrap();
+        watch_as(&old, 1, 3000.0, true, 10);
+        crate::profiles::with(kid.id, || {
+            watch_as(&old, 2, 600.0, false, 20);
+            connect(&old, "trakt");
+            crate::tracking::save_user(&old, "trakt", Some("kid-account")).unwrap();
+            crate::settings::write_stored(&old, "lang_audio", "da").unwrap();
+            old.execute(
+                "INSERT INTO my_list (kind, provider, provider_id, imdb_id, tmdb_id, added_at, profile_id)
+                 VALUES ('series', 'tmdb', '200', 'tt0000200', '200', 5, ?1)",
+                [kid.id],
+            )
+            .unwrap();
+        });
+        let file = export(&old).unwrap();
+        assert_eq!(file.kinema_move, 2);
+        assert_eq!(file.profiles.len(), 2);
+        // "Saved, with 2 watched or begun…": every profile's rows, not only the household part.
+        assert_eq!(watched_rows(&file), 2);
+        let text = serde_json::to_string(&file).unwrap();
+        assert!(!text.contains("kid-account") && !text.contains("access_token"), "no sign-in travels");
+        assert!(!text.contains("household-pin") && !text.contains("profiles_last"));
+        let sent_kid = file.profiles.iter().find(|p| p.name == "Kid").unwrap();
+        assert_eq!(sent_kid.folders, vec!["C:/films".to_string()]);
+
+        let mut new = library("new");
+        let report = import(&mut new, &file).unwrap();
+        assert_eq!(report.profiles_added, 1, "{report:?}");
+        let here = crate::profiles::list(&new).unwrap();
+        let kid_here = here.iter().find(|p| p.name == "Kid").unwrap();
+        assert_eq!(kid_here.uid, kid.uid, "matched by uid next time");
+        assert!(kid_here.is_child);
+        assert_eq!(kid_here.rating_ceiling.as_deref(), Some("11"));
+        assert_eq!(kid_here.daily_minutes, Some(40));
+        // The child's folder found by its name under another path.
+        assert_eq!(crate::profiles::roots(&new, kid_here.id).unwrap(), vec![1]);
+        assert_eq!(rows_of(&new, 1), vec![("100".to_string(), 1)]);
+        assert_eq!(rows_of(&new, kid_here.id), vec![("200".to_string(), 0)]);
+        let kid_list: i64 = new
+            .query_row("SELECT COUNT(*) FROM my_list WHERE profile_id = ?1", [kid_here.id], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kid_list, 1);
+        let mine: i64 = new.query_row("SELECT COUNT(*) FROM my_list WHERE profile_id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(mine, 0);
+        assert_eq!(
+            crate::profiles::with(kid_here.id, || crate::settings::setting(&new, "lang_audio")).as_deref(),
+            Some("da")
+        );
+        assert!(crate::profiles::with(kid_here.id, || crate::tracking::read_tokens(&new, "trakt")).is_none());
+        assert_eq!(count(&new, "SELECT COUNT(*) FROM watch_outbox"), 0, "nothing queued");
+
+        // Again: the same profiles, nothing doubled.
+        let again = import(&mut new, &file).unwrap();
+        assert_eq!(again.profiles_added, 0);
+        assert_eq!(crate::profiles::list(&new).unwrap().len(), 2);
+        assert_eq!(rows_of(&new, kid_here.id).len(), 1);
+    }
+
+    #[test]
+    fn a_format_1_file_goes_into_the_first_profile_of_a_profiled_library() {
+        let old = library("old");
+        watch_as(&old, 1, 3000.0, true, 10);
+        let mut file = export(&old).unwrap();
+        // As an older Skrin wrote it: one person's, at the top.
+        let me = file.profiles.remove(0);
+        file.kinema_move = 1;
+        file.history = me.history;
+        file.profiles.clear();
+
+        let mut new = library("new");
+        let second = crate::profiles::add(&new, "Second", None, false).unwrap();
+        crate::profiles::set_current(&new, second.id).unwrap();
+        let report = import(&mut new, &file).unwrap();
+        crate::profiles::set_current(&new, 1).unwrap();
+        assert_eq!(report.history, 1);
+        assert_eq!(rows_of(&new, 1), vec![("100".to_string(), 1)]);
+        assert!(rows_of(&new, second.id).is_empty());
+    }
+
+    #[test]
+    fn a_file_from_a_newer_format_is_refused() {
+        let mut new = library("new");
+        let file = MoveFile { kinema_move: FORMAT + 1, ..Default::default() };
+        assert!(import(&mut new, &file).unwrap_err().contains("newer Skrin"));
     }
 }

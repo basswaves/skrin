@@ -8,8 +8,11 @@ import ChoiceRow from './ChoiceRow';
 import { getSetting, setSetting } from '../metadata/api';
 import { DISCORD_KEY, discordClear } from '../player/useDiscordPresence';
 import { userError } from './errors';
+import { useIsChild } from '../profiles/child';
 
 export default function DiscordSection({ onError }: { onError: (message: string) => void }) {
+  // Never offered on a child's profile (PROFILES.md §4).
+  const child = useIsChild();
   const [on, setOn] = useState(false);
   useEffect(() => {
     getSetting(DISCORD_KEY)
@@ -17,6 +20,7 @@ export default function DiscordSection({ onError }: { onError: (message: string)
       .catch((e: unknown) => onError(userError(e)));
   }, [onError]);
 
+  if (child) return null;
   return (
     <section className="settings-section">
       <h2>Discord</h2>

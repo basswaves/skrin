@@ -5,6 +5,7 @@
  * greyed out rather than hidden — a season with gaps should look like a season
  * with gaps, not like a shorter season.
  */
+import { titleAllowed, useChildRules } from '../profiles/child';
 import { userError } from './errors';
 import { useCapabilities } from '../capabilities';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -203,6 +204,23 @@ export default function TitleDetailView({
   const [chosenArt, setChosenArt] = useState<{ poster?: string | null; backdrop?: string | null }>({});
   const [renameError, setRenameError] = useState<string | null>(null);
   const [detail, setDetail] = useState<TitleDetail | null>(null);
+  // A child's profile: only what it may see, in "More like this" and the collection (child.ts).
+  const childView = useChildRules();
+  const isChild = childView !== null;
+  const shownCollection = useMemo(
+    () =>
+      (detail?.about.collection ?? []).filter((t) =>
+        titleAllowed(t, childView?.rules ?? null, childView?.country ?? null)
+      ),
+    [detail, childView]
+  );
+  const shownSimilar = useMemo(
+    () =>
+      (detail?.about.similar ?? []).filter((t) =>
+        titleAllowed(t, childView?.rules ?? null, childView?.country ?? null)
+      ),
+    [detail, childView]
+  );
   const [error, setError] = useState<string | null>(null);
   const [season, setSeason] = useState<number | null>(null);
   const [trailerPath, setTrailerPath] = useState<string | null>(null);
@@ -614,7 +632,7 @@ export default function TitleDetailView({
   }, [detail, showWatched, title.id]);
 
   /** The collection's first film not watched yet, and Play for it. */
-  const collectionNext = detail?.about.collection.find((t) => !t.watched) ?? null;
+  const collectionNext = shownCollection.find((t) => !t.watched) ?? null;
   const playCollection = useCallback(
     async (film: Title) => {
       try {
@@ -882,7 +900,7 @@ export default function TitleDetailView({
                 )}
                 {/* The same film or episode in more than one file: which one
                     Play uses, by its words, and the list to pick another. */}
-                {primary && chosen && versions.length > 1 && (
+                {primary && chosen && versions.length > 1 && !isChild && (
                   <FocusButton
                     focusKey={DETAIL_VERSION_KEY}
                     className="btn-secondary"
@@ -1264,7 +1282,7 @@ export default function TitleDetailView({
 
           {/* The collection's films the library holds, in order, and Play for
               the first one not watched yet (TMDB `belongs_to_collection`). */}
-          {detail && detail.about.collection.length > 1 && (
+          {detail && shownCollection.length > 1 && (
             <section className="detail-collection">
               <h2 className="cast-heading">Part of {detail.about.collection_name}</h2>
               <FocusGroup kind="row" focusKey={DETAIL_COLLECTION_KEY} className="rail-track">
@@ -1276,7 +1294,7 @@ export default function TitleDetailView({
                     ▶ Play the series from {collectionNext.title}
                   </FocusButton>
                 )}
-                {detail.about.collection.map((film) => (
+                {shownCollection.map((film) => (
                   <Card
                     key={film.id}
                     title={film}
@@ -1291,11 +1309,11 @@ export default function TitleDetailView({
 
           {/* TMDB's recommendations that the library holds, in TMDB's order;
               nothing at all when there are none. */}
-          {detail && detail.about.similar.length > 0 && !offline && (
+          {detail && shownSimilar.length > 0 && !offline && (
             <section className="detail-similar">
               <h2 className="cast-heading">More like this</h2>
               <FocusGroup kind="row" focusKey={DETAIL_SIMILAR_KEY} className="rail-track">
-                {detail.about.similar.map((film) => (
+                {shownSimilar.map((film) => (
                   <Card
                     key={film.id}
                     title={film}

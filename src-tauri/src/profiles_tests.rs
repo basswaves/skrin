@@ -324,7 +324,7 @@ fn what_one_profile_does_the_other_never_sees() {
     // Every per-profile table got rows, all of them profile 2's.
     for table in TABLES {
         if table == "watch_time" {
-            continue; // no writer yet: the child's daily time comes with the interface
+            continue; // a child's with a limit only: its own test below
         }
         assert!(count(&conn, table, 2) > 0, "{table}: nothing written for profile 2");
         assert_eq!(count(&conn, table, 1), 0, "{table}: profile 2's write landed in profile 1");
@@ -332,14 +332,16 @@ fn what_one_profile_does_the_other_never_sees() {
     let seen_by_2 = with(2, || seen(&conn));
     assert!(seen_by_2.len() >= 12, "profile 2 should see its own state: {seen_by_2:?}");
     assert_eq!(with(1, || seen(&conn)), Vec::<String>::new());
-    // Move's file is one person's: profile 1's carries none of profile 2's.
-    let moved = with(1, || crate::moving::export(&conn).unwrap());
-    assert!(moved.history.is_empty() && moved.playlists.is_empty());
-    assert!(moved.chosen["my_list"].as_array().unwrap().is_empty());
-    assert!(!moved.settings.contains_key("lang_audio"));
-    let theirs = with(2, || crate::moving::export(&conn).unwrap());
+    // Move's file keeps each person's apart (FORMAT 2).
+    let moved = crate::moving::export(&conn).unwrap();
+    let mine = moved.profiles.iter().find(|p| p.name.is_empty()).unwrap();
+    assert!(mine.history.is_empty() && mine.playlists.is_empty());
+    assert!(mine.chosen["my_list"].as_array().unwrap().is_empty());
+    assert!(!mine.settings.contains_key("lang_audio"));
+    let theirs = moved.profiles.iter().find(|p| p.name == "Second").unwrap();
     assert!(!theirs.history.is_empty() && theirs.playlists.len() == 1);
     assert_eq!(theirs.settings["lang_audio"], "dan");
+    assert!(moved.history.is_empty() && !moved.chosen.contains_key("my_list"));
 
     // And the other way round: profile 1's life leaves profile 2's as it was.
     with(1, || live_a_little(&conn));
@@ -619,4 +621,132 @@ fn update_changes_colour_and_child_only_where_asked() {
     let got = crate::profiles::list(&conn).unwrap().into_iter().find(|x| x.id == p.id).unwrap();
     assert_eq!((got.colour, got.is_child), (Some(5), true));
     assert!(crate::profiles::update(&conn, 999, Some(1), None).is_err());
+}
+
+// ---- a child's rules, watch time, accounts (round 17 B2) -----------------------
+
+#[test]
+fn the_watch_day_changes_at_four_in_the_morning_local() {
+    // 2026-12-06 00:00 UTC, as seen one hour east of UTC.
+    let midnight_utc = 1_796_515_200;
+    let east = 3600;
+    // 03:59 local on the 6th: still the 5th's day.
+    assert_eq!(watch_day(midnight_utc + 3600 * 2 + 59 * 60, east), "2026-12-05");
+    // 04:00 local on the 6th: the 6th.
+    assert_eq!(watch_day(midnight_utc + 3600 * 3, east), "2026-12-06");
+    // Late on the 6th, past local midnight: still the 6th.
+    assert_eq!(watch_day(midnight_utc + 3600 * 24 + 1800, east), "2026-12-06");
+    // West of UTC, the other way.
+    assert_eq!(watch_day(midnight_utc + 3600 * 8, -5 * 3600), "2026-12-05");
+    assert_eq!(watch_day(midnight_utc + 3600 * 9, -5 * 3600), "2026-12-06");
+}
+
+#[test]
+fn watch_time_counts_for_a_child_with_a_limit_and_the_pin_gives_thirty_minutes() {
+    let conn = library();
+    let kid = add(&conn, "Kid", None, true).unwrap();
+    let day = "2026-12-06";
+    // No limit: nothing counted, nothing to say.
+    assert_eq!(add_watch(&conn, kid.id, day, 60.0).unwrap(), WatchLeft { limit_mins: None, left_secs: None });
+    set_rules(&conn, kid.id, None, Some(40)).unwrap();
+    assert_eq!(watch_left(&conn, kid.id, day).unwrap().left_secs, Some(2400.0));
+    for _ in 0..4 {
+        add_watch(&conn, kid.id, day, 600.0).unwrap();
+    }
+    assert_eq!(watch_left(&conn, kid.id, day).unwrap().left_secs, Some(0.0));
+    // The next day starts again.
+    assert_eq!(watch_left(&conn, kid.id, "2026-12-07").unwrap().left_secs, Some(2400.0));
+    // The PIN: thirty more minutes today.
+    assert_eq!(extend_watch(&conn, kid.id, day).unwrap().left_secs, Some(1800.0));
+    // A grown-up never has a limit, even with minutes kept.
+    conn.execute("UPDATE profiles SET daily_minutes = 10 WHERE id = 1", []).unwrap();
+    assert_eq!(watch_left(&conn, 1, day).unwrap().limit_mins, None);
+    // One report never counts more than ten minutes (a clock jump).
+    let other = add(&conn, "Other", None, true).unwrap();
+    set_rules(&conn, other.id, None, Some(60)).unwrap();
+    assert_eq!(add_watch(&conn, other.id, day, 99_999.0).unwrap().left_secs, Some(3000.0));
+}
+
+#[test]
+fn a_child_starts_with_every_film_and_show_folder_and_no_videos_folder() {
+    let conn = library();
+    let kid = add(&conn, "Kid", None, true).unwrap();
+    assert_eq!(roots(&conn, kid.id).unwrap(), vec![1]);
+    assert!(roots(&conn, 1).unwrap().is_empty(), "a grown-up has no folder rule");
+    set_roots(&conn, kid.id, &[1, 2, 99]).unwrap();
+    assert_eq!(roots(&conn, kid.id).unwrap(), vec![1, 2], "a folder not in the library is left out");
+    set_rules(&conn, kid.id, Some(" 11 "), Some(0)).unwrap();
+    let k = list(&conn).unwrap().into_iter().find(|p| p.id == kid.id).unwrap();
+    assert_eq!((k.rating_ceiling.as_deref(), k.daily_minutes), (Some("11"), None));
+}
+
+#[test]
+fn the_title_list_carries_ratings_and_folders() {
+    let conn = library();
+    conn.execute("UPDATE titles SET certifications = 'DK=11' WHERE id = 1", []).unwrap();
+    let mut stmt = conn.prepare(crate::metadata::TITLE_SELECT).unwrap();
+    let titles: Vec<crate::metadata::Title> = stmt
+        .query_map(rusqlite::named_params! { ":art": "", ":profile": 1 }, crate::metadata::map_title)
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let film = titles.iter().find(|t| t.id == 1).unwrap();
+    assert_eq!(film.certifications.as_deref(), Some("DK=11"));
+    assert_eq!(film.root_ids, vec![1]);
+}
+
+#[test]
+fn the_senders_send_every_signed_in_profile_with_its_own_token() {
+    let conn = library();
+    let tokens = |a: &str| crate::tracking::Tokens { access: a.into(), refresh: "r".into(), expires_at: i64::MAX };
+    crate::tracking::save_tokens(&conn, "trakt", &tokens("one")).unwrap();
+    crate::tracking::save_tokens(&conn, "simkl", &tokens("one-simkl")).unwrap();
+    with(2, || crate::tracking::save_tokens(&conn, "trakt", &tokens("two"))).unwrap();
+    let finished = |provider_id: &str| crate::tracking::Finished {
+        kind: "movie".into(),
+        imdb_id: None,
+        tmdb_id: Some(provider_id.into()),
+        season: None,
+        episode: None,
+        watched_at: 1,
+    };
+    crate::tracking::queue_all(&conn, "trakt", &[finished("1")]).unwrap();
+    with(2, || crate::tracking::queue_all(&conn, "trakt", &[finished("2"), finished("3")])).unwrap();
+
+    // Profile 1 is on screen; both are sent.
+    assert_eq!(current(), 1);
+    assert_eq!(crate::tracking::signed_in_profiles(&conn, "trakt").unwrap(), vec![1, 2]);
+    assert_eq!(crate::tracking::signed_in_profiles(&conn, "simkl").unwrap(), vec![1]);
+    // What the sender reads inside each profile's task: its own rows and token.
+    let seen = tauri::async_runtime::block_on(async {
+        let mut out = Vec::new();
+        for id in [1, 2] {
+            out.push(
+                scoped(id, async {
+                    tokio::task::yield_now().await;
+                    let rows = crate::tracking::waiting(&conn, "trakt", 10).unwrap().len();
+                    let token = crate::tracking::read_tokens(&conn, "trakt").unwrap().access;
+                    (rows, token)
+                })
+                .await,
+            );
+        }
+        out
+    });
+    assert_eq!(seen, vec![(1, "one".to_string()), (2, "two".to_string())]);
+    assert_eq!(current(), 1, "the screen's profile is untouched");
+}
+
+#[test]
+fn one_account_on_two_profiles_is_refused() {
+    let conn = library();
+    crate::tracking::save_user(&conn, "trakt", Some("someone")).unwrap();
+    // On profile 2, the same account is taken by profile 1 (unnamed: "Me").
+    let taken = with(2, || crate::tracking::account_elsewhere(&conn, "trakt", "Someone")).unwrap();
+    assert_eq!(taken.as_deref(), Some("Me"));
+    // Another account, or the same profile signing in again, is fine.
+    assert_eq!(with(2, || crate::tracking::account_elsewhere(&conn, "trakt", "other")).unwrap(), None);
+    assert_eq!(crate::tracking::account_elsewhere(&conn, "trakt", "someone").unwrap(), None);
+    // SIMKL is its own.
+    assert_eq!(with(2, || crate::tracking::account_elsewhere(&conn, "simkl", "someone")).unwrap(), None);
 }

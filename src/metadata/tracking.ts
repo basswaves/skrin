@@ -43,7 +43,15 @@ export interface DeviceCode {
   qr_svg: string | null;
 }
 
-export type PollOutcome = 'waiting' | 'connected' | 'expired' | 'denied' | 'refused' | 'failed';
+export type PollOutcome =
+  | 'waiting'
+  | 'connected'
+  | 'expired'
+  | 'denied'
+  | 'refused'
+  | 'failed'
+  /** The account is on another profile (its name); the sign-in was not kept. */
+  | { taken: string };
 
 export interface AccountApi {
   status: () => Promise<AccountStatus>;

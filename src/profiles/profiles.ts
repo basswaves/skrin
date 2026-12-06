@@ -65,9 +65,11 @@ interface State {
   list: Profile[];
   current: number;
   loaded: boolean;
+  /** The current profile's folders when it is a child's (child.ts); else empty. */
+  roots: number[];
 }
 
-let state: State = { list: [], current: 1, loaded: false };
+let state: State = { list: [], current: 1, loaded: false, roots: [] };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -78,7 +80,9 @@ export async function loadProfiles(): Promise<State> {
       invoke<Profile[]>('list_profiles'),
       invoke<number>('current_profile'),
     ]);
-    state = { list, current, loaded: true };
+    const child = list.find((p) => p.id === current)?.is_child ?? false;
+    const roots = child ? await profileRoots(current) : [];
+    state = { list, current, loaded: true, roots };
   } catch (e) {
     console.warn('profiles: could not be read', e);
     state = { ...state, loaded: true };
@@ -117,6 +121,13 @@ export const renameProfile = (id: number, name: string) => invoke<null>('rename_
 export const updateProfile = (id: number, change: { colour?: number; isChild?: boolean }) =>
   invoke<null>('update_profile', { id, ...change });
 export const deleteProfile = (id: number) => invoke<null>('delete_profile', { id });
+/** A child's folders (library root ids). */
+export const profileRoots = (id: number) => invoke<number[]>('profile_roots', { id });
+export const setProfileRoots = (id: number, roots: number[]) =>
+  invoke<null>('set_profile_roots', { id, roots });
+/** A child's rating ceiling (the country's own label) and minutes a day; null is no limit. */
+export const setChildRules = (id: number, ratingCeiling: string | null, dailyMinutes: number | null) =>
+  invoke<null>('set_child_rules', { id, ratingCeiling, dailyMinutes });
 
 export const pinStatus = () => invoke<PinStatus>('pin_status');
 export const makePin = (pin: string) => invoke<null>('make_pin', { pin });
@@ -134,3 +145,31 @@ export function onSwitchRequest(handler: () => void): () => void {
 
 /** A tile's focus key in the picker. */
 export const pickerKey = (id: number) => `profile-pick:${id}`;
+
+// A switch by name or id, without the picker (self-test plan `profile`, the
+// Kinema MCP's `profile`): App does it as a pick from the picker.
+let pickHandler: ((id: number) => Promise<void>) | null = null;
+export function onPick(handler: ((id: number) => Promise<void>) | null): void {
+  pickHandler = handler;
+}
+
+/** The profile a plan names, by id or (case aside) name; "Me" is the unnamed one. */
+export function findProfile(list: Profile[], which: string | number): Profile | undefined {
+  const text = String(which).trim();
+  return (
+    list.find((p) => String(p.id) === text) ??
+    list.find((p) => nameOf(p).toLowerCase() === text.toLowerCase())
+  );
+}
+
+export async function switchProfileTo(which: string | number): Promise<number> {
+  const { list } = await loadProfiles();
+  const p = findProfile(list, which);
+  if (!p) throw new Error(`No profile ${String(which)}`);
+  if (pickHandler) await pickHandler(p.id);
+  else {
+    await setCurrentProfile(p.id);
+    await loadProfiles();
+  }
+  return p.id;
+}

@@ -962,6 +962,28 @@ async function walkSystem(ctx: Ctx): Promise<void> {
     }, { only: (l) => l.key.startsWith('pin-') });
   });
 
+  // A child's daily watch time used: Play opens "Time's up" (round 17 B2).
+  const KID = {
+    ...HOUSE,
+    kinemaMockProfiles: JSON.stringify([{ name: 'Ben', child: true, minutes: 40 }]),
+    kinemaMockLastProfile: '2',
+    kinemaMockWatchUsed: '2400',
+  };
+  await screen(ctx, 'times-up', 'Time’s up (a child’s daily watch time used)', {
+    flags: KID,
+    ready: async (page) => {
+      await page.waitForFunction("window.__nav.current() === 'profile-pick:2'", undefined, { timeout: 20_000 });
+      await press(page, 'Enter');
+      await page.waitForFunction("window.__nav.current() === 'hero-play'", undefined, { timeout: 20_000 });
+      await tvOn(page);
+      await press(page, 'Enter');
+      await page.waitForFunction("window.__nav.current() === 'times-up-home'", undefined, { timeout: 10_000 });
+      await quiet(page);
+    },
+  }, async (p) =>
+    w(p, 'times-up', 'Time’s up (a child’s daily watch time used)', KB, { only: (l) => l.key.startsWith('times-up-') })
+  );
+
   // The player, and the panel over it. Played from the film's page with OK;
   // the fake mpv is playing, and each arrow wakes the controls.
   const intoPlayer = async (p: Page): Promise<boolean> => {

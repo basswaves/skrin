@@ -117,10 +117,12 @@ async function evaluate(expression) {
   return result.result.value;
 }
 
-async function waitForHooks(timeoutMs) {
+async function waitForHooks(timeoutMs, picker = false) {
   const until = Date.now() + timeoutMs;
+  // Under `picker` the hooks come with Home, after someone is picked: the picker is "up".
+  const up = picker ? "!!window.__kinemaSelfTest || !!document.querySelector('.profile-picker')" : '!!window.__kinemaSelfTest';
   while (Date.now() < until) {
-    if (await evaluate('!!window.__kinemaSelfTest').catch(() => false)) return;
+    if (await evaluate(up).catch(() => false)) return;
     await sleep(250);
   }
   throw new Error('the page came up but the self-test hooks did not (is the exe older than the code?)');
@@ -140,7 +142,7 @@ function newestExe() {
   return builds[0] ?? join(root, 'src-tauri', 'target', 'release', 'skrin.exe');
 }
 
-async function start({ fresh = false, exe, env = {} } = {}) {
+async function start({ fresh = false, exe, env = {}, picker, profile } = {}) {
   if (app) return { already: true, ...status() };
   const exePath = resolve(exe ?? newestExe());
   if (!existsSync(exePath)) throw new Error(`no exe at ${exePath}; build it (npx tauri build --no-bundle)`);
@@ -151,6 +153,9 @@ async function start({ fresh = false, exe, env = {} } = {}) {
     if (/^shot-\d+\.png$/.test(name)) rmSync(join(work, name), { force: true });
   }
   const plan = { interactive: true, path: '', fileId: null, titleId: null, seconds: 0 };
+  // Profiles (PROFILES.md §5): "Who's watching?" at start as a person sees it, or a profile to start as.
+  if (picker) plan.picker = true;
+  if (profile !== undefined) plan.profile = profile;
   writeFileSync(planFile, JSON.stringify(plan));
   const port = await freePort();
   const child = spawn(exePath, [], {
@@ -170,7 +175,7 @@ async function start({ fresh = false, exe, env = {} } = {}) {
     if (app?.process === child) app = null;
   });
   cdp = await connect(await pageSocketUrl(port, 30000));
-  await waitForHooks(20000);
+  await waitForHooks(20000, !!picker);
   return status();
 }
 
@@ -499,9 +504,13 @@ async function runStep(step) {
     const value = await evaluate(`window.__kinemaSelfTest.probe(${JSON.stringify(step.mpv)})`);
     return `mpv ${short(value)}`;
   }
-  if (step.call) {
-    const value = await TOOLS.find((t) => t.name === 'kinema_call').run({ fn: step.call, args: step.args });
-    return `call ${step.call} = ${short(value)}`;
+  if (step.call || step.profile !== undefined) {
+    const value = await TOOLS.find((t) => t.name === 'kinema_call').run({
+      fn: step.call,
+      args: step.args,
+      profile: step.profile,
+    });
+    return `call ${step.call ?? 'profile'} = ${short(value)}`;
   }
   if (step.logs) {
     const { matched, lines } = logs(step.logs);
@@ -556,6 +565,8 @@ const TOOLS = [
           description: 'attach: the adb serial (true for the only device); logs and SQL are then read from the device.',
         },
         exe: { type: 'string', description: 'Another skrin.exe to run.' },
+        picker: { type: 'boolean', description: "start: show \"Who's watching?\" at start (more than one profile), as a person sees it; call and profile steps work once someone is picked." },
+        profile: { type: ['string', 'number'], description: 'start: run as this profile (name or id).' },
         env: {
           type: 'object',
           additionalProperties: { type: 'string' },
@@ -574,7 +585,7 @@ const TOOLS = [
       'A whole check in one call: steps run in order, one result line each, stopping at the first failure (with what is on screen). Prefer this to separate kinema_input/kinema_state calls. Each step has one of: ' +
       '{keys:[...],waitMs} | {text} | {click:selector,button} | {hover:selector} (the pointer moved onto it, no click) | {wait:ms} | {until:js,timeoutMs} (poll until truthy, default 10 s) | ' +
       '{expect:js, equals?} (truthy, or equal to `equals`) | {read:js} | {state:true} | {sql,params,rows?} (rows: expected count) | ' +
-      '{mpv:[props]} | {call:fn,args} | {logs:{file,grep,last,matches?}}; any step may have a `label`. `keepGoing` runs on past failures.',
+      '{mpv:[props]} | {call:fn,args,profile?} | {profile:name|id} (switch, no picker) | {logs:{file,grep,last,matches?}}; any step may have a `label`. `keepGoing` runs on past failures.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -635,13 +646,21 @@ const TOOLS = [
   {
     name: 'kinema_call',
     description:
-      "Call the app as a self-test plan's `call` does: `fn` is one of selftest.ts CALLABLE (fn 'names' lists them), or 'play' ({path,fileId,titleId,label} opens the player), 'seek' (seconds).",
+      "Call the app as a self-test plan's `call` does: `fn` is one of selftest.ts CALLABLE (fn 'names' lists them), or 'play' ({path,fileId,titleId,label} opens the player), 'seek' (seconds). `profile` (a name or id) switches to that profile first, without the picker; with no `fn` it only switches.",
     inputSchema: {
       type: 'object',
-      properties: { fn: { type: 'string' }, args: { type: 'array' } },
-      required: ['fn'],
+      properties: {
+        fn: { type: 'string' },
+        args: { type: 'array' },
+        profile: { type: ['string', 'number'], description: 'Switch to this profile (name or id) first.' },
+      },
     },
-    run: ({ fn, args = [] }) => {
+    run: async ({ fn, args = [], profile }) => {
+      if (profile !== undefined) {
+        const id = await evaluate(`window.__kinemaSelfTest.call('profile', [${JSON.stringify(profile)}])`);
+        if (!fn) return `profile ${id}`;
+        await sleep(500);
+      }
       const a = JSON.stringify(args);
       if (fn === 'names') return evaluate('window.__kinemaSelfTest.names()');
       if (fn === 'play') return evaluate(`(window.__kinemaSelfTest.play(...${a}), 'opened')`);

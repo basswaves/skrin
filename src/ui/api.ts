@@ -48,6 +48,10 @@ export interface Title {
    * search. Absent, null or the same as `title` otherwise.
    */
   english_title?: string | null;
+  /** Every country's age rating, tab-separated `DK=15` (a child's ceiling, child.ts). */
+  certifications?: string | null;
+  /** The library folders its files are in (a child's folders). */
+  root_ids?: number[];
 }
 
 export interface Episode {

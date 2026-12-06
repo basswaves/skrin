@@ -19,6 +19,7 @@ import { refreshStereo, setStereoTestScreen, stereoShown } from './player/stereo
 import { listAllVideos, videoFrame } from './library/videos';
 import { addToPlaylist, createPlaylist, playlistEntries } from './library/playlists';
 import { invoke } from '@tauri-apps/api/core';
+import { switchProfileTo } from './profiles/profiles';
 import {
   availableMonitors,
   currentMonitor,
@@ -182,6 +183,9 @@ async function refetchTitle(titleId: number): Promise<number> {
 }
 
 const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
+  // Switch to a profile by name or id without the picker (profiles.ts), as
+  // the Kinema MCP's `profile` does; Home is drawn again for that person.
+  profile: (which: string | number) => switchProfileTo(which),
   // The update button's two halves (updates.rs), for an old build updating to
   // a test release (SKRIN_UPDATE_FEED): is there one, and press Update.
   latestRelease: () => invoke('latest_release'),
@@ -502,6 +506,17 @@ export interface SelfTestPlan {
    * `current-ao`, `audio-out-params/channel-count` and so on.
    */
   probe?: string[];
+  /**
+   * The profile to run as (PROFILES.md §5): a name or an id; the last one
+   * used when absent. Set before Home is drawn.
+   */
+  profile?: string | number;
+  /**
+   * Show "Who's watching?" at start as a person sees it (with more than one
+   * profile), instead of skipping it as a self-test otherwise does: the way
+   * the start picker is checked in the real app.
+   */
+  picker?: boolean;
 }
 
 interface Entry {

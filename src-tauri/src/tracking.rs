@@ -14,7 +14,7 @@
 
 use crate::settings::setting;
 use crate::util::{now_secs, to_string_err};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -125,6 +125,32 @@ pub fn save_user(conn: &Connection, service: &str, user: Option<&str>) -> Result
         Some(name) => store(conn, &key(service, USER), name),
         None => clear(conn, &key(service, USER)),
     }
+}
+
+/// The profiles signed in to `service`: the background senders send each
+/// one's rows with its own token, whoever is on screen (PROFILES.md §4).
+pub fn signed_in_profiles(conn: &Connection, service: &str) -> rusqlite::Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT s.profile_id FROM profile_settings s JOIN profiles p ON p.id = s.profile_id
+          WHERE s.key = ?1 ORDER BY s.profile_id",
+    )?;
+    let rows = stmt.query_map([key(service, ACCESS)], |r| r.get(0))?;
+    rows.collect()
+}
+
+/// The name of another profile already signed in to this account, if any.
+/// One account on two profiles is refused: two refreshers of one grant cut
+/// each other off.
+pub fn account_elsewhere(conn: &Connection, service: &str, user: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT p.name FROM profile_settings s JOIN profiles p ON p.id = s.profile_id
+          WHERE s.key = ?1 AND s.value = ?2 COLLATE NOCASE AND s.profile_id <> ?3
+          ORDER BY p.id LIMIT 1",
+        params![key(service, USER), user, crate::profiles::current()],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .map(|n| n.map(|n| if n.is_empty() { "Me".to_string() } else { n }))
 }
 
 pub fn status(conn: &Connection, service: &str, available: bool) -> Status {
@@ -490,6 +516,9 @@ pub enum PollOutcome {
     Refused,
     /// Anything else, including being offline. Worth trying again.
     Failed,
+    /// The account is already signed in on another profile (its name); the
+    /// sign-in was not kept.
+    Taken(String),
 }
 
 #[derive(serde::Serialize)]

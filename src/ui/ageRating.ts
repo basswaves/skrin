@@ -54,18 +54,20 @@ export function systemLanguages(): string[] {
 }
 
 let asked: Promise<string | null> | null = null;
+/** The answer, once there is one (a page drawn later starts with it). */
+let known: string | null = null;
 
 /** Asked once per run: the system's country. */
-function systemCountry(): Promise<string | null> {
+export function systemCountry(): Promise<string | null> {
   asked ??= invoke<string | null>('system_region')
     .catch(() => null)
-    .then((region) => chooseCountry(region, systemLanguages()));
+    .then((region) => (known = chooseCountry(region, systemLanguages())));
   return asked;
 }
 
 /** The country the age rating follows; null until the system has answered, and after it if none. */
 export function useSystemCountry(): string | null {
-  const [country, setCountry] = useState<string | null>(null);
+  const [country, setCountry] = useState<string | null>(known);
   useEffect(() => {
     let live = true;
     void systemCountry().then((c) => {

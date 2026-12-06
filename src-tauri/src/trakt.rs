@@ -382,7 +382,7 @@ pub async fn send_waiting(app: &tauri::AppHandle) {
     if !tracking::allowed() || SENDING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let result = send_all(app).await;
+    let result = send_every_profile(app).await;
     SENDING.store(false, Ordering::SeqCst);
     if let Err(e) = result {
         crate::log!("trakt: {e}");
@@ -399,6 +399,21 @@ fn classify(result: Result<(u16, Value), String>) -> Sent {
         Ok((status, body)) => Sent::Rejected(format!("{status} {body}")),
         Err(e) => Sent::Later(e),
     }
+}
+
+/// Each signed-in profile's rows with that profile's token (PROFILES.md §4).
+async fn send_every_profile(app: &tauri::AppHandle) -> Result<(), String> {
+    let profiles = {
+        let db = app.state::<Db>();
+        let conn = db.0.lock().map_err(to_string_err)?;
+        tracking::signed_in_profiles(&conn, TRAKT).map_err(to_string_err)?
+    };
+    for profile in profiles {
+        if let Err(e) = crate::profiles::scoped(profile, send_all(app)).await {
+            crate::log!("trakt: profile {profile}: {e}");
+        }
+    }
+    Ok(())
 }
 
 async fn send_all(app: &tauri::AppHandle) -> Result<(), String> {
@@ -717,6 +732,16 @@ pub async fn trakt_poll_connect(app: tauri::AppHandle) -> Result<PollOutcome, St
     {
         let db = app.state::<Db>();
         let conn = db.0.lock().map_err(to_string_err)?;
+        if let Some(other) = user
+            .as_deref()
+            .map(|u| tracking::account_elsewhere(&conn, TRAKT, u))
+            .transpose()
+            .map_err(to_string_err)?
+            .flatten()
+        {
+            crate::log!("trakt: this account is already on another profile; the sign-in was not kept");
+            return Ok(PollOutcome::Taken(other));
+        }
         save_tokens(&conn, TRAKT, &tokens)?;
         tracking::save_user(&conn, TRAKT, user.as_deref())?;
         // Compared with the account and sent by the sender, not here: see

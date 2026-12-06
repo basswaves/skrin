@@ -18,6 +18,7 @@ import { INTRODB_APP_ENABLED_KEY, INTRODB_ENABLED_KEY } from '../library/api';
 import { UPDATE_CHECK_KEY } from './updates';
 import { useCapabilities, type Capabilities } from '../capabilities';
 import { DISCORD_KEY } from '../player/useDiscordPresence';
+import { useProfiles } from '../profiles/profiles';
 import { useOfflineState } from '../net/offline';
 
 type Service = (typeof page.services)[number] & {
@@ -62,9 +63,12 @@ async function readStates(): Promise<States> {
 }
 
 /** What the state says, in the service's own terms. */
-function stateWords(state: string, on: boolean): string {
+function stateWords(state: string, on: boolean, profiled = false): string {
   if (state === 'opensubtitles') return on ? 'Forced subtitles: on' : 'Only when you ask';
-  if (state === 'simkl' || state === 'trakt') return on ? 'Connected' : 'Not connected';
+  if (state === 'simkl' || state === 'trakt') {
+    const words = on ? 'Connected' : 'Not connected';
+    return profiled ? `${words} on this profile` : words;
+  }
   if (state === 'omdb') return on ? 'In use: a key is set' : 'Off: no key';
   return on ? 'On' : 'Off';
 }
@@ -79,6 +83,8 @@ export default function WhatLeavesSection({
 }) {
   const can = useCapabilities();
   const privacy = useOfflineState();
+  /** More than one profile: the accounts are said to be per profile (PROFILES.md §4). */
+  const profiled = useProfiles().list.length > 1;
   const [states, setStates] = useState<States>({});
   useEffect(() => {
     let live = true;
@@ -121,7 +127,7 @@ export default function WhatLeavesSection({
                 s.state &&
                 s.state in states && (
                 <span className={`what-leaves-state ${states[s.state] ? 'on' : 'off'}`}>
-                  {stateWords(s.state, states[s.state])}
+                  {stateWords(s.state, states[s.state], profiled)}
                 </span>
                 )
               )}
@@ -134,6 +140,15 @@ export default function WhatLeavesSection({
               <dt>Stops it</dt>
               <dd>{s.stop}</dd>
             </dl>
+            {profiled && (s.id === 'simkl' || s.id === 'trakt') && (
+              <p className="muted">
+                Per profile: each profile signs in on its own, and what a profile finishes goes to its
+                own account only.
+              </p>
+            )}
+            {profiled && s.id === 'discord' && (
+              <p className="muted">Per profile, and never on a child&apos;s profile.</p>
+            )}
             {s.hosts.length > 0 && <p className="muted what-leaves-hosts">{s.hosts.join(' · ')}</p>}
             {s.section && sectionNames[s.section] && (
               <FocusGroup kind="row" className="settings-row">

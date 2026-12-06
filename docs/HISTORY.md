@@ -5461,3 +5461,34 @@ Windows (Android's key store there), so the four digits are never kept. Five
 wrong tries cost a 30 s wait counted in Rust, so reloading the page does not
 start the count again. Grown-ups' profiles stay open (answer 6).
 
+## Profiles: a child's rules, accounts per profile, Move FORMAT 2 (round 17 B2, 2026-12-06)
+
+A child's rules are applied in the page, where the library reaches it,
+rather than in the library query: the ceiling is in the system country's
+own steps, and that country is the page's (`ageRating.ts`, the system's
+region, else the first language's) — one place decides it, as it already
+did for the rating shown on a title's page. The title list carries the
+ratings and folders it needs. A title with no rating for here shows only
+from a folder allowed for the child (owner's answer 2); since every title a
+child sees must be in one of its folders anyway, the rule bites on Videos
+folders and unmatched files, which a child's profile does not get at first.
+
+Watch time is counted by the player only while a film plays, in 15 s steps,
+never more than ten minutes per report (a clock jump), on a day that starts
+at 04:00 local so a late film is not cut at midnight. When it is used, what
+plays finishes and nothing new starts (owner's answer 3): Play and Up next
+show "Time's up", where the household PIN gives 30 minutes.
+
+The background senders send for every signed-in profile, not only the one
+on screen, each profile's rows with its own token. One account on two
+profiles is refused at sign-in: two refreshers of one grant cut each other
+off — the reason self-tests never talk to SIMKL or Trakt either.
+
+Move to a new computer writes FORMAT 2, with each profile's own history,
+My list, playlists and settings and a child's rules and folders; a profile
+is matched by uid, then by name, else made, and a FORMAT 1 file goes into
+the first profile as before. Neither the household PIN nor any sign-in is
+in the file. A self-test plan may name its `profile`, and `picker: true`
+shows "Who's watching?" at start as a person sees it, which is how the start
+picker is proven in the real app.
+

@@ -3,8 +3,9 @@
  * own coloured letter tile), rename, colour, delete. Adding the second one
  * also asks the profile in use for a name. Delete says what goes with it;
  * the last profile cannot be deleted. A child's profile is chosen when it is
- * made, and the first one makes the household PIN (PinPad.tsx); the child
- * rules themselves come with round 17 B2.
+ * made, and the first one makes the household PIN (PinPad.tsx). A child's
+ * rules (round 17 B2, child.ts): the highest age rating in the system
+ * country's own steps, the library folders it may see, minutes a day.
  *
  * Everything on the focus engine, the same by mouse, keyboard, remote and
  * controller.
@@ -19,6 +20,10 @@ import PinPad from './PinPad';
 import { navFocus, useClaim } from './focusStore';
 import { ProfileLetter } from './ProfilePicker';
 import { userError } from './errors';
+import { useSystemCountry } from './ageRating';
+import { stepsFor } from '../profiles/child';
+import { listLibraryRoots, type LibraryRoot } from '../library/api';
+import { lastPart } from '../library/videos';
 import {
   COLOURS,
   addProfile,
@@ -26,7 +31,10 @@ import {
   loadProfiles,
   nameOf,
   pinStatus,
+  profileRoots,
   renameProfile,
+  setChildRules,
+  setProfileRoots,
   updateProfile,
   useProfiles,
   type Profile,
@@ -35,7 +43,17 @@ import {
 const ADD_KEY = 'profiles-add';
 const colourChoices = COLOURS.map((c, i) => ({ value: String(i), label: c.name }));
 
-type Editing = { id: number; what: 'rename' | 'colour' } | null;
+type What = 'rename' | 'colour' | 'rules';
+type Editing = { id: number; what: What } | null;
+
+const MINUTES = [
+  { value: '', label: 'No limit' },
+  { value: '30', label: '30 min' },
+  { value: '60', label: '1 hour' },
+  { value: '90', label: '1½ hours' },
+  { value: '120', label: '2 hours' },
+  { value: '180', label: '3 hours' },
+];
 
 export default function ProfilesSection() {
   const { list } = useProfiles();
@@ -121,14 +139,15 @@ function ProfileRow({
 }: {
   profile: Profile;
   last: boolean;
-  editing: 'rename' | 'colour' | null;
-  onEdit: (what: 'rename' | 'colour') => void;
+  editing: What | null;
+  onEdit: (what: What) => void;
   onClose: (key: string) => void;
   onError: (e: unknown) => void;
 }) {
   const [name, setName] = useState(p.name);
   const renameKey = `profile:${p.id}:rename`;
   const colourKey = `profile:${p.id}:colour`;
+  const rulesKey = `profile:${p.id}:rules`;
   // Opened, the ring goes into the name box (Rename itself stays: no claim would take it).
   useEffect(() => {
     if (editing === 'rename') navFocus(`${renameKey}-field`);
@@ -157,6 +176,11 @@ function ProfileRow({
         <FocusButton focusKey={colourKey} className="choice" onSelect={() => onEdit('colour')}>
           Colour
         </FocusButton>
+        {p.is_child && (
+          <FocusButton focusKey={rulesKey} className="choice" onSelect={() => onEdit('rules')}>
+            What they see
+          </FocusButton>
+        )}
         {!last && (
           <ConfirmButton
             focusKey={`profile:${p.id}:delete`}
@@ -190,6 +214,9 @@ function ProfileRow({
             Cancel
           </FocusButton>
         </FocusGroup>
+      )}
+      {editing === 'rules' && (
+        <ChildRulesForm profile={p} onClose={() => onClose(rulesKey)} onError={onError} />
       )}
       {editing === 'colour' && (
         <ChoiceRow
@@ -292,6 +319,87 @@ function AddProfile({
           onCancel={() => setMakingPin(false)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * A child's rules: the highest age rating (the system country's own steps;
+ * a title with none known here shows only from an allowed folder), the
+ * library folders it may see (Videos folders off at first: home videos have
+ * no rating), and minutes a day.
+ */
+function ChildRulesForm({
+  profile: p,
+  onClose,
+  onError,
+}: {
+  profile: Profile;
+  onClose: () => void;
+  onError: (e: unknown) => void;
+}) {
+  const country = useSystemCountry();
+  const [roots, setRoots] = useState<LibraryRoot[]>([]);
+  const [allowed, setAllowed] = useState<number[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([listLibraryRoots(), profileRoots(p.id)])
+      .then(([all, mine]) => {
+        if (!live) return;
+        setRoots(all);
+        setAllowed(mine);
+      })
+      .catch(onError);
+    return () => {
+      live = false;
+    };
+  }, [p.id, onError]);
+
+  const steps = stepsFor(country).steps;
+  const ratings = [{ value: '', label: 'No limit' }, ...steps.map((s) => ({ value: s, label: s }))];
+  const saveRules = (ceiling: string | null, minutes: number | null) =>
+    void setChildRules(p.id, ceiling, minutes)
+      .then(() => loadProfiles())
+      .catch(onError);
+  const toggle = (root: number, on: boolean) => {
+    const next = on ? [...(allowed ?? []), root] : (allowed ?? []).filter((r) => r !== root);
+    setAllowed(next);
+    void setProfileRoots(p.id, next)
+      .then(() => loadProfiles())
+      .catch(onError);
+  };
+  if (allowed === null) return null;
+  return (
+    <div className="profile-rules">
+      <ChoiceRow
+        label={`Highest age rating${country ? ` (${country})` : ''}`}
+        choices={ratings}
+        value={p.rating_ceiling ?? ''}
+        onChange={(v) => saveRules(v || null, p.daily_minutes)}
+        note="A title with no age rating known here is shown only from a folder allowed below."
+      />
+      {roots.map((r) => (
+        <ChoiceRow
+          key={r.id}
+          label={`${r.name || lastPart(r.path)}${r.kind === 'videos' ? ' (Videos)' : ''}`}
+          choices={[
+            { value: 'yes', label: 'Allowed' },
+            { value: 'no', label: 'Not allowed' },
+          ]}
+          value={allowed.includes(r.id) ? 'yes' : 'no'}
+          onChange={(v) => toggle(r.id, v === 'yes')}
+        />
+      ))}
+      <ChoiceRow
+        label="Watch time a day"
+        choices={MINUTES}
+        value={p.daily_minutes ? String(p.daily_minutes) : ''}
+        onChange={(v) => saveRules(p.rating_ceiling, v ? Number(v) : null)}
+        note="Counted only while something plays; a new day starts at 4 in the morning. When it runs out, what plays finishes and nothing new starts."
+      />
+      <FocusButton className="btn-secondary" onSelect={onClose}>
+        Done
+      </FocusButton>
     </div>
   );
 }

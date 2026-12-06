@@ -7,6 +7,7 @@ import { useEffect, type RefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getSetting } from '../metadata/api';
 import type { Session } from './session';
+import { currentProfile, profilesNow } from '../profiles/profiles';
 
 export const DISCORD_KEY = 'discord_presence';
 
@@ -17,7 +18,8 @@ export const discordClear = () => invoke('discord_clear');
 
 export function useDiscordPresence(fileId: number | null, sessionRef: RefObject<Session>) {
   useEffect(() => {
-    if (fileId === null) return;
+    // Never on a child's profile (PROFILES.md §4).
+    if (fileId === null || currentProfile(profilesNow())?.is_child) return;
     let left = false;
     let timer: number | undefined;
     const quiet = (e: unknown) => console.warn('discord status', e);

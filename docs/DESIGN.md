@@ -246,6 +246,33 @@ asks for a new one. It exists once the first child's profile is made, and
 then guards Settings (`SettingsLock`) and leaving a child's profile. Five
 wrong tries → a 30 s wait, counted in the running Skrin.
 
+A child's profile (round 17 B2, `src/profiles/child.ts`): the title list
+carries every country's rating and the folders a title's files are in
+(`TITLE_SELECT`: `certifications`, `root_ids`), and the page filters where
+the library reaches it — Browse's title list (so Home, rails, search and
+collections follow), its Continue row, folders and Videos search, a title
+page's "More like this" and collection. A title shows when one of its
+folders is the child's (`profile_roots`; made with every film and show
+folder, no Videos folder) and its rating for the system's country is not
+over the ceiling; with no rating known there, the folder alone decides.
+Daily watch time (`watch_time`) is counted by the player every 15 s while
+playing, on a day that starts at 04:00 local (`profiles::watch_day`, the
+page's own UTC offset); once used, Play and Up next show "Time's up"
+(`TimesUp.tsx`; the PIN gives 30 minutes), and what plays finishes. A child
+sees no review count, no "Identify / Edit metadata", no version choice, no
+Discord switch, and Skrin opens no file from outside on its profile.
+
+SIMKL and Trakt send per profile: the senders loop the profiles signed in
+(`tracking::signed_in_profiles`) and run each inside `profiles::scoped`, a
+task-local current profile (a thread-local would not survive `.await`), so
+each profile's `watch_outbox` rows go with its own token while another is
+on screen. A sign-in whose account another profile already has is refused
+(`tracking::account_elsewhere`) and not kept. Move writes FORMAT 2: each
+profile (uid, name, colour, child rules, a child's folders by path) with its
+own history, My list, playlists and settings, and the household's around
+them; taken in, a profile is found by uid, then name, else made; a FORMAT 1
+file goes into the first profile. The PIN and sign-ins never travel.
+
 ### Platforms
 
 Windows, Linux and Android (an early version since 0.10.0) ship from the same

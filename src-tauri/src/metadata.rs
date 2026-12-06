@@ -185,6 +185,10 @@ pub struct Title {
     /// TMDB's English title when `title` is a translation (the details
     /// language), for search to match on too. None or the same otherwise.
     pub english_title: Option<String>,
+    /// Every country's age rating, tab-separated `DK=15` (a child's ceiling).
+    pub certifications: Option<String>,
+    /// The library folders its files are in (a child's folders).
+    pub root_ids: Vec<i64>,
 }
 
 #[derive(Serialize)]
@@ -602,7 +606,12 @@ pub(crate) const TITLE_SELECT: &str = "
            (SELECT r.rating FROM imdb_ratings r WHERE r.imdb_id = t.imdb_id),
            (SELECT r.votes  FROM imdb_ratings r WHERE r.imdb_id = t.imdb_id),
            (SELECT s.tomatometer FROM omdb_scores s WHERE s.imdb_id = t.imdb_id),
-           t.english_title
+           t.english_title,
+           -- A child's profile (profiles/child.ts): every country's age
+           -- rating, and the folders the title's files are in.
+           t.certifications,
+           (SELECT GROUP_CONCAT(DISTINCT m.root_id) FROM media_files m
+             WHERE m.title_id = t.id AND m.missing = 0)
       FROM titles t";
 
 pub(crate) fn map_title(r: &rusqlite::Row) -> rusqlite::Result<Title> {
@@ -648,6 +657,11 @@ pub(crate) fn map_title(r: &rusqlite::Row) -> rusqlite::Result<Title> {
         imdb_votes: r.get(26)?,
         tomatometer: r.get(27)?,
         english_title: r.get(28)?,
+        certifications: r.get(29)?,
+        root_ids: r
+            .get::<_, Option<String>>(30)?
+            .map(|ids| ids.split(',').filter_map(|i| i.trim().parse().ok()).collect())
+            .unwrap_or_default(),
     })
 }
 

@@ -609,6 +609,10 @@
       "9": { "U": "6", "D": "Delete a digit", "L": "8", "R": "·" },
       "Cancel": { "U": "7", "D": "·", "L": "·", "R": "0" },
       "Delete a digit": { "U": "9", "D": "·", "L": "0", "R": "·" }
+    },
+    "times-up": {
+      "Back to Home": { "U": "30 more minutes (household PIN)", "D": "30 more minutes (household PIN)", "L": "·", "R": "·" },
+      "30 more minutes (household PIN)": { "U": "Back to Home", "D": "Back to Home", "L": "·", "R": "·" }
     }
   },
   "linux": {
@@ -1201,6 +1205,10 @@
       "9": { "U": "6", "D": "Delete a digit", "L": "8", "R": "·" },
       "Cancel": { "U": "7", "D": "·", "L": "·", "R": "0" },
       "Delete a digit": { "U": "9", "D": "·", "L": "0", "R": "·" }
+    },
+    "times-up": {
+      "Back to Home": { "U": "30 more minutes (household PIN)", "D": "30 more minutes (household PIN)", "L": "·", "R": "·" },
+      "30 more minutes (household PIN)": { "U": "Back to Home", "D": "Back to Home", "L": "·", "R": "·" }
     }
   },
   "android": {
@@ -1689,6 +1697,10 @@
       "9": { "U": "6", "D": "Delete a digit", "L": "8", "R": "·" },
       "Cancel": { "U": "7", "D": "·", "L": "·", "R": "0" },
       "Delete a digit": { "U": "9", "D": "·", "L": "0", "R": "·" }
+    },
+    "times-up": {
+      "Back to Home": { "U": "30 more minutes (household PIN)", "D": "30 more minutes (household PIN)", "L": "·", "R": "·" },
+      "30 more minutes (household PIN)": { "U": "Back to Home", "D": "Back to Home", "L": "·", "R": "·" }
     }
   }
 }
