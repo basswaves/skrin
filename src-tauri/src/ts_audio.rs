@@ -157,6 +157,12 @@ impl Ts {
         Ok(ts)
     }
 
+    /// The earliest time stamp near the start (90 kHz): what `blocks` counts
+    /// its seconds from.
+    pub fn base_pts(&self) -> u64 {
+        self.base
+    }
+
     /// Reads the packet at `at` (its sync byte onward); `None` past the end.
     fn packet_at(&mut self, at: u64, buf: &mut [u8; 192]) -> Option<()> {
         if at + self.packet > self.len {
@@ -424,7 +430,7 @@ impl crate::audio_source::AudioSource for Ts {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::audio_source::AudioSource;
 
@@ -451,6 +457,13 @@ mod tests {
     /// sound PES every 0.1 s for 60 s, each "t=<tenths>", behind a video
     /// packet that fills the bytes between.
     fn sample_file() -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("skrin-ts-{}.m2ts", std::process::id()));
+        std::fs::write(&p, sample_bytes()).unwrap();
+        p
+    }
+
+    /// The bytes of `sample_file` (also a disc's clip, audio_source.rs).
+    pub(crate) fn sample_bytes() -> Vec<u8> {
         let mut f = Vec::new();
         let mut pat = vec![0, 0x00, 0xB0, 13, 0, 1, 0xC1, 0, 0, 0, 1, 0xE1, 0x00];
         pat.extend_from_slice(&[0; 4]);
@@ -474,9 +487,7 @@ mod tests {
             a.extend_from_slice(format!("t={k:03}").as_bytes());
             f.extend(packet(0x1100, true, &a));
         }
-        let p = std::env::temp_dir().join(format!("skrin-ts-{}.m2ts", std::process::id()));
-        std::fs::write(&p, f).unwrap();
-        p
+        f
     }
 
     #[test]

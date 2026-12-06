@@ -62,3 +62,27 @@ test('a TrueHD Atmos film shows its objects moving', async ({ page }) => {
   await body.getByRole('button', { name: /Smaller/ }).click();
   await expect(dots).toHaveCount(4);
 });
+
+// A Blu-ray disc folder plays as `bd://` (GOTCHAS): the tab reads the disc's
+// own folder, not the address (owner's finding, round 17 F).
+test('a film on a disc folder shows its objects too', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.removeItem('kinemaMockSystem');
+    localStorage.setItem('kinemaMockDisc', '1');
+  });
+  await page.goto('/');
+  await expect.poll(() => focused(page)).toContain('Play');
+  await press(page, 'Enter');
+  await expect(page.locator('.player')).toBeAttached();
+  await press(page, 'i');
+  const tab = page.locator('.sw-tab', { hasText: 'Sound objects' });
+  await expect(tab).toBeVisible();
+  await expect(async () => {
+    const names = await page.locator('.sw-tab').allTextContents();
+    await press(page, String(names.findIndex((n) => n.includes('Sound objects')) + 1));
+    await expect(tab).toHaveClass(/current/, { timeout: 1000 });
+  }).toPass({ timeout: 15000 });
+  const body = page.locator('.sw-body[data-tab="objects"]');
+  await expect(body).toContainText('4 objects and 1 fixed channel (LFE)');
+  await expect(body.locator('.sw-object-dot')).toHaveCount(4);
+});

@@ -359,6 +359,10 @@ comma in a folder name would need quoting. Two things follow:
   open path with the file it meant to open (`samePath`) refuses it, and the
   file never counts as open. `openPath` in engine.ts answers with the disc's
   own path instead.
+  So does anything that reads the film itself by `path`: the Sound objects
+  tab said "cannot be shown" for every disc folder until it asked
+  `openPath` (round 17 F); the disc's film is then its longest playlist,
+  read clip by clip in the playlist's time (`audio_source::Disc`).
 - **Why a disc did not open is not in any event.** An encrypted disc gives
   the same bare `error` as a missing one; the reason is a log line,
   `[e][bd] AACS encryption detected but cannot find libaacs.` (Windows) or,

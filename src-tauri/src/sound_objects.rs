@@ -372,7 +372,8 @@ fn read_eac3(src: &mut dyn AudioSource, track: u64, from: f64, to: f64) -> Resul
 /// Tauri command: the sound objects of a track in `from..from+seconds`.
 /// `stream` is the track's place among the file's tracks (mpv's
 /// `current-tracks/audio/ff-index`). Nothing (`None`) when the file is not
-/// Matroska on a local or mapped disk, or the track is neither TrueHD nor
+/// a film file (Matroska, MP4, M2TS) or a Blu-ray disc folder on a local or
+/// mapped disk or a share, or the track is neither TrueHD nor
 /// Dolby Digital Plus — the tab
 /// then says it cannot read this film's objects.
 #[tauri::command]

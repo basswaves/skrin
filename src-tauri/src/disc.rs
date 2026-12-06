@@ -146,6 +146,79 @@ pub fn readable(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+// ---- the film's playlist -------------------------------------------------
+
+/// One stretch of the film: a clip from `in_pts` to `out_pts` (90 kHz, the
+/// clip's own time stamps), shown from `start` seconds of the playlist.
+#[derive(Debug, Clone)]
+pub struct PlayItem {
+    pub clip: PathBuf,
+    pub start: f64,
+    pub in_pts: u64,
+    pub out_pts: u64,
+}
+
+impl PlayItem {
+    pub fn seconds(&self) -> f64 {
+        self.out_pts.saturating_sub(self.in_pts) as f64 / 90_000.0
+    }
+}
+
+/// A playlist's PlayItems — clip name, IN and OUT on the 45 kHz clock — the
+/// layout libbluray reads (`mpls_parse.c`). A multi-angle item's first
+/// angle is the one named first, the one played.
+pub fn mpls_items(b: &[u8]) -> Option<Vec<(String, u32, u32)>> {
+    if b.get(..4)? != b"MPLS" {
+        return None;
+    }
+    let list = u32_at(b, 8)?;
+    let count = u16_at(b, list + 6)? as usize;
+    let mut at = list + 10;
+    let mut items = Vec::with_capacity(count);
+    for _ in 0..count {
+        let len = u16_at(b, at)? as usize;
+        let name = std::str::from_utf8(b.get(at + 2..at + 7)?).ok()?.to_string();
+        let tin = u32_at(b, at + 14)? as u32;
+        let tout = u32_at(b, at + 18)? as u32;
+        items.push((name, tin, tout));
+        at += 2 + len;
+    }
+    Some(items)
+}
+
+/// The disc's film: its longest playlist, the one mpv plays for `bd://`
+/// (libbluray's longest title), as clips in the playlist's time. `dir` is
+/// the disc folder or its `BDMV`. `None` when no playlist can be read or a
+/// clip it names is missing.
+pub fn main_playlist(dir: &Path) -> Option<Vec<PlayItem>> {
+    let bdmv = if dir.file_name().and_then(|n| n.to_str()).is_some_and(is_bdmv_name) {
+        child(dir, "index.bdmv").filter(|p| p.is_file())?;
+        dir.to_path_buf()
+    } else {
+        bdmv_of(dir)?
+    };
+    let stream = child(&bdmv, "STREAM")?;
+    let longest = std::fs::read_dir(child(&bdmv, "PLAYLIST")?)
+        .ok()?
+        .flatten()
+        .filter_map(|e| mpls_items(&std::fs::read(e.path()).ok()?))
+        .max_by_key(|items| items.iter().map(|(_, i, o)| o.saturating_sub(*i) as u64).sum::<u64>())?;
+    let mut start = 0.0;
+    longest
+        .into_iter()
+        .map(|(name, tin, tout)| {
+            let item = PlayItem {
+                clip: child(&stream, &format!("{name}.m2ts")).filter(|p| p.is_file())?,
+                start,
+                in_pts: tin as u64 * 2,
+                out_pts: tout as u64 * 2,
+            };
+            start += item.seconds();
+            Some(item)
+        })
+        .collect()
+}
+
 // ---- languages from a clip's CLPI -----------------------------------------
 
 /// The CLPI beside a loose clip: `00800.m2ts` with `BDMV/CLIPINF/00800.clpi`

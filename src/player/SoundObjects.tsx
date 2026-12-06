@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import FocusButton from '../ui/FocusButton';
 import { isLightLook } from '../ui/lightLook';
 import { capabilitiesNow } from '../capabilities';
-import { mpvCommand, readProperty } from './engine';
+import { mpvCommand, openPath, readProperty } from './engine';
 import { flatScene, over, parseColour, room3dScene, sceneToAss, type Palette } from './objectsAss';
 import { OBJECTS_OVERLAY_ID, overlayArea, setOverlayHoles } from './overlay';
 import {
@@ -79,7 +79,8 @@ export default function SoundObjects() {
 
     const ask = async () => {
       const [path, stream, t, paused] = await Promise.all([
-        readProperty<string>('path', 'string'),
+        // A disc plays as `bd://`; the disc's own folder is what can be read.
+        openPath(),
         readProperty<number>('current-tracks/audio/ff-index', 'int64'),
         readProperty<number>('time-pos', 'double'),
         readProperty<boolean>('pause', 'flag'),
@@ -165,7 +166,7 @@ export default function SoundObjects() {
           {state.kind === 'reading'
             ? 'Reading where the sound objects are…'
             : state.kind === 'cannot'
-              ? 'Skrin reads sound objects from Dolby TrueHD, Dolby Digital Plus, DTS or 24-bit PCM in an MKV, MP4 or Blu-ray (M2TS) file on this computer, a mapped drive or a network share. This film is not one of those, so they cannot be shown.'
+              ? 'Skrin reads sound objects from Dolby TrueHD, Dolby Digital Plus, DTS or 24-bit PCM in an MKV, MP4 or Blu-ray (M2TS) file, or a Blu-ray disc folder, on this computer, a mapped drive or a network share. This film is not one of those, so they cannot be shown.'
               : `The sound objects could not be read: ${state.error}`}
         </p>
       </div>

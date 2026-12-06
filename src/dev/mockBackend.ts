@@ -2887,7 +2887,13 @@ const handlers: Record<string, Handler> = {
     };
   },
   // No Blu-ray discs in the fake library: every file opens as itself.
-  disc_source: () => ({ disc: false, languages: {}, log_mark: null }),
+  // `kinemaMockDisc`: every film plays as a Blu-ray disc folder would, as
+  // `bd://` (e2e/sound-objects).
+  disc_source: () => ({
+    disc: typeof localStorage !== 'undefined' && localStorage.getItem('kinemaMockDisc') === '1',
+    languages: {},
+    log_mark: null,
+  }),
   disc_failure: () => null,
   // `kinemaMockFfmpegLacks=hevc,eac3`: an ffmpeg like Fedora's ffmpeg-free.
   ffmpeg_lacks: () => (flag('kinemaMockFfmpegLacks') ?? '').split(',').filter(Boolean),
@@ -2904,6 +2910,8 @@ const handlers: Record<string, Handler> = {
   // Three objects circling the seat at different heights and one parked
   // overhead (drawn as a ring), 20 moments a second.
   sound_objects: (a) => {
+    // As sound_objects.rs: an address (a disc's `bd://`) has no file to read.
+    if (String(a.path).includes('://')) return null;
     const from = Number(a.from);
     const to = from + Number(a.seconds);
     const moments = [];
