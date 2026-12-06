@@ -7,10 +7,20 @@ makes no stability promises.
 
 ## [Unreleased]
 
+## [0.24.0] — 2026-12-06
+
 ### New
 
+- **Profiles.** Settings → Profiles adds one for each person at home. Each has its own watched marks, resume points, My list, playlists, ratings, personal settings and sign-ins (SIMKL, Trakt, Discord); the libraries are shared. With more than one, Skrin asks who is watching when it starts. What you had before belongs to the first profile, and with only one profile Skrin looks as before.
+- **A profile for a child.** Choose the highest age rating and the folders it may see; set a daily watch time if you like (a note 10 minutes before the end, the film finishes, nothing new starts). Settings and leaving the child's profile ask for a household PIN. The PIN is a lock for the living room, not security: whoever can use the computer can reach its files.
+- **Copy a library to another device.** Settings → Advanced: **Receive a library** on one device shows a code, **Copy this library to another device** on the other finds it on your home network. Watched marks, resume points, lists, matches and profiles are merged into what the other device has; passwords, sign-ins and the PIN are never sent. The copy goes directly over your home network and is not encrypted. Windows and Linux; not yet tried on Android.
+- **3D in 3D.** On a 3D screen set to its frame-packing mode (1920×2205 or 1280×1470) a 3D film is sent frame packed; for screens, headsets or glasses that take side by side or top and bottom, choose that under Settings → Picture & sound → Screen → 3D. Subtitles and the controls are drawn for each eye. Full screen only; picture subtitles are drawn once. Anything else plays in 2D as before. Windows only for now: on Linux a 3D film plays in 2D (the left eye), and Settings and the details panel say so. Not yet tried on an HDMI 3D screen or glasses.
+- **Change the sound output from the player.** The Audio tab of Audio & subtitles lists your sound devices; choosing one switches at once, is the same choice as in Settings, and uses that device's own settings. Windows and Linux.
+- **Subtitles for a whole season in one press.** On a show's page, **Find subtitles for season N** says how many it needs and how many OpenSubtitles downloads are left today, fetches what fits and picks up the rest on a later press. Episodes with no good match are listed, never guessed, and nothing is written beside your videos.
 - **Discord status.** Switch on “Show what I am watching on Discord” in Settings → Keep track of what I watch, and your Discord profile shows the film or show, the episode, the time left and the poster while it plays. Off unless you switch it on; never for your own videos or files that are not matched; needs the Discord program running. Windows and Linux.
-- **Playback speed.** `[` and `]` step from 0.5× to 2×, `\` goes back to 1×, and the end of Audio & subtitles has Slower, Faster and 1× for a mouse, remote or controller. Voices keep their own pitch; the bar shows the speed while it is not 1×, and every film starts at 1×. Sound sent untouched to a receiver cannot be sped up, so while not at 1× it is decoded instead (Atmos plays as plain surround) and Playback details says so; at 1× it goes to the receiver untouched again.
+- **Episodes list in the player.** While a show's episode plays, an **Episodes** button beside Chapters lists the season with a picture, number, name, length and watched mark for each episode you have. The other seasons are one step away, and choosing an episode plays it with the same version, sound and subtitles.
+- **Choose sound and subtitles before Play.** A button beside Play on a title's page offers the languages the file actually holds (for a show, the episode Play will start), and the choice is kept like one made while watching.
+- **Playback speed.** `[` and `]` step from 0.5× to 2×, `\` goes back to 1×, and the More tab of Audio & subtitles has Slower, Faster and 1× for a mouse, remote or controller. Voices keep their own pitch; the bar shows the speed while it is not 1×, and every film starts at 1×. Sound sent untouched to a receiver cannot be sped up, so while not at 1× it is decoded instead (Atmos plays as plain surround) and Playback details says so; at 1× it goes to the receiver untouched again.
 - **The player says what a key just did.** A key that changes something shows one short line with the result and the key — “Sound off · M”, “Volume 80 · +”, “Subtitles 0.2 s later · X”, “Sound 10 ms earlier · Ctrl −” — taken from what the player actually did, replaced by the next press and gone after a moment. If a key did nothing (the receiver has the volume) the line says so. Pause and seeking are left to the bar.
 - **Jump by letter.** Order Movies, TV shows or a See-all shelf A–Z (or open a long Videos folder with no subfolders) and a strip of letters appears on the right edge. Click a letter, or press Right from the last column and OK on one; Left goes back. Works with mouse, keyboard, remote and controller, and typing still narrows the page.
 - **Subtitle colour, outline and shadow.** Settings → Language & subtitles now has white or yellow text, a normal or strong outline, and a shadow on or off, beside size and the dark box, kept per screen. They are for reading subtitles more easily, so there is no font choice: a font without your language's letters would show empty boxes. Text subtitles only; on computers.
@@ -19,21 +29,30 @@ makes no stability promises.
 - **Arrange Home.** Settings → Home lists Home's rows (Continue watching, My list, Playlists, your collections, Recently added, TV shows and Movies, the picture and sound collections, genres). Move them up or down, or hide the ones you don't want. **Put back as it was** undoes it all. Works the same with a mouse, a keyboard or a remote.
 - **Your own details for a title added without a match.** Its page's **Edit details** (was Rename) now takes a description as well as the name and year, and **Choose a poster…** / **Choose a background…** take any picture on your computer (JPEG, PNG or WebP). Kept in Skrin's library only: nothing is written beside your files, and a scan keeps the pictures you chose. Not on Android, which has no file picker for this.
 
+### Changed
+
+- **Audio & subtitles has three tabs:** Audio, Subtitles and More (speed, playback details, add to a playlist), so nothing is below the fold. It opens on the tab you used last; LB / RB switch tabs on a game controller.
+- **My list and playlists say what each is for.** My list keeps films and shows to watch later; a playlist plays films, episodes and videos in your order. The card menu, the playlist picker and the empty Playlists page now say so.
+- **The Skrin logo in the top bar goes Home** when clicked.
+- **Settings shows Skrin's version at the bottom** of the section list, as other apps do, instead of right under the last section.
+- **Grab and drag the rows with the mouse.** Home's rows and the rows on a title's page (cast, more like this, extras) scroll when you hold the button and drag sideways, and a quick flick carries on a little. A press that moved is not a click, so the card under it does not open. Touch screens scroll as before. Pages of cards (Movies, TV shows, Library) scroll with the wheel and scrollbar as before.
+
 ### Fixed
 
+- **Sound objects on a Blu-ray disc folder** stayed empty. They now show.
+- **The stats panel says when there is more below**, and every way of using Skrin can scroll down a tab: mouse, keyboard (the tab's number again), remote and controller.
+- **The play bar holds still while the pointer is in the stats panel**, so the panel no longer jumps up and down as you read it.
+- **The sound check called it the TV's fault when Windows blocked the sound.** It now says Windows does not let Skrin have the device to itself, and what to change; the stats panel's sound line gives the cause too.
 - **Android phones: the status bar no longer stays over a playing film.** The system's bars hide while a film plays; a swipe from the edge brings them back for a moment. Nothing changes on a TV.
 - **A Dolby Vision profile 5 episode was marked "SDR".** Profile 5 has no HDR10 picture inside, and in a season of other Dolby Vision episodes its row said "SDR", which it is not. It now says "Profile 5". It always played correctly.
 - **Web links on Android TV** (a guide, a free key, a sign-in page) now show the address and a QR code to open on your phone, instead of trying a browser the TV has no use for. Android phones still open the browser.
 - **"1 file could not be read" after a scan** now names the file, says what it means (it stays in your library and plays if it can; only its picture and sound details are missing; if it won't play either, it is probably damaged or not fully copied), and Home offers **Show the file**.
 - **TV mode stays full screen after a trailer.** Leaving a YouTube trailer's own full screen could leave Skrin in a window in TV mode, and films then played in that window without switching the screen. In TV mode a trailer now has Skrin's own **Full screen** button (Back makes it smaller again) in place of YouTube's, so the window never leaves full screen; and a film's start puts full screen back if anything else took it.
 - **Linux: the stats panel said surround reached the speakers when it did not.** Sound that goes through the sound server (PipeWire or PulseAudio) is folded to what the server's output takes, and a 7.1 film on a stereo screen was shown as "all 8 channels kept". The panel now asks the sound server and says what the speakers get, for example "2 ch · HDMI stereo", or that the server did not say.
-
-### Changed
-
-- **My list and playlists say what each is for.** My list keeps films and shows to watch later; a playlist plays films, episodes and videos in your order. The card menu, the playlist picker and the empty Playlists page now say so.
-- **The Skrin logo in the top bar goes Home** when clicked.
-- **Settings shows Skrin's version at the bottom** of the section list, as other apps do, instead of right under the last section.
-- **Grab and drag the rows with the mouse.** Home's rows and the rows on a title's page (cast, more like this, extras) scroll when you hold the button and drag sideways, and a quick flick carries on a little. A press that moved is not a click, so the card under it does not open. Touch screens scroll as before. Pages of cards (Movies, TV shows, Library) scroll with the wheel and scrollbar as before.
+- **The subtitle timing buttons are readable** in Audio & subtitles; they showed "−…" and "+…".
+- **Linux: a tap on the player's controls works** (GitHub #40). A touchpad tap reached the player as a press and a release at the same moment, and the controls never heard it. If clicks on the controls still pause the film on your desktop, the log now says where the first click landed, which helps find out why.
+- **Dolby Vision on Blu-ray style files** (M2TS, disc folders, ISO) with the enhancement layer as its own stream: the stats panel said plain HDR and the automatic step-down did not see profile 7. Both now do.
+- **Dolby Vision profile 5: the details panel no longer says "converted to HDR10"** on an SDR screen. It says the picture is reshaped by its own metadata.
 
 ## [0.23.0] — 2026-11-30
 
