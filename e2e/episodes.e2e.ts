@@ -8,6 +8,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { mpv, pause } from './kb';
+import { padTap } from './pad';
 
 /** The control with the ring, by the name a screen reader says (its label, else its text). */
 function focused(page: Page): Promise<string | undefined> {
@@ -139,33 +140,19 @@ test('episodes by controller: LB / RB switch season from inside the list', async
     });
   }
   );
-  // A standard pad's button pressed for two frames, then let go (GOTCHAS).
-  const pad = async (index: number | null) =>
-    page.evaluate(async (index) => {
-      const w = window as unknown as { __pads: unknown[] };
-      const first = w.__pads.length === 0;
-      const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === index, value: 0 }));
-      w.__pads = [{ id: 'stub', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
-      if (first) window.dispatchEvent(new Event('gamepadconnected'));
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    }, index);
-  const tap = async (index: number) => {
-    await pad(index);
-    await pad(null);
-  };
   const A = 0;
   const LB = 4;
   const RB = 5;
 
   await toButton(page, 'Episodes');
-  await tap(A);
+  await padTap(page, A);
   await expect(panel(page)).toBeVisible();
   await expect.poll(() => focused(page)).toBe('1. Episode 1, playing');
-  await tap(RB);
+  await padTap(page, RB);
   await expect(panel(page).locator('.track-tab.current')).toHaveText('2');
-  await tap(RB);
+  await padTap(page, RB);
   await expect(panel(page).locator('.track-tab.current')).toHaveText('2');
-  await tap(LB);
+  await padTap(page, LB);
   await expect(panel(page).locator('.track-tab.current')).toHaveText('1');
   // Still in the player, the ring still in the panel: LB / RB moved no page.
   await expect(page.locator('.player')).toBeAttached();

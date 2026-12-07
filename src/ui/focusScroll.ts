@@ -444,7 +444,11 @@ export function nearest(leaf: HTMLElement, duration: number): void {
   const top = contentTop(leaf, page);
   const bottom = top + leaf.offsetHeight;
   const at = settled(page, 'y');
-  if (top - gap < at) glide(page, 'y', Math.max(0, top - gap), duration);
+  // On a fading list's last row, as far down as the ring allows: in columns
+  // another one can reach lower, and its foot would stay under the fade.
+  const rows = padding > 0 ? page.querySelectorAll('[data-nav-key]') : null;
+  if (rows && rows[rows.length - 1] === leaf) glide(page, 'y', Math.max(0, top - gap), duration);
+  else if (top - gap < at) glide(page, 'y', Math.max(0, top - gap), duration);
   else if (bottom + gap > at + page.clientHeight) glide(page, 'y', bottom + gap - page.clientHeight, duration);
 }
 

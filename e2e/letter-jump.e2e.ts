@@ -6,7 +6,8 @@
  * narrows the page.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { open as openAs, pause, press, settled } from './kb';
+import { open as openAs, press, settled } from './kb';
+import { padTap } from './pad';
 
 /** The key of the control holding the ring. */
 const ringKey = (page: Page) =>
@@ -98,28 +99,10 @@ test('a controller: D-pad to the letters and A jumps', async ({ page }) => {
   await movies(page);
   await page.getByRole('button', { name: /^A–Z/ }).click();
   await press(page, 'ArrowDown');
-  const tap = async (button: number) => {
-    for (const down of [true, false]) {
-      await page.evaluate(
-        ([index, held]) => {
-          const pad = {
-            id: 'Stub pad', index: 0, connected: true, mapping: 'standard', axes: [0, 0],
-            buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held === 1 && i === index, value: 0 })),
-          };
-          const w = window as unknown as { __pads: unknown[] };
-          const first = w.__pads.length === 0;
-          w.__pads = [pad];
-          if (first) window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: pad }));
-        },
-        [button, down ? 1 : 0]
-      );
-      await pause(page, 100, 'input pacing: the controller is read once a frame');
-    }
-  };
-  for (let i = 0; i < 20 && !(await ringKey(page)).startsWith('letter:'); i++) await tap(15);
+  for (let i = 0; i < 20 && !(await ringKey(page)).startsWith('letter:'); i++) await padTap(page, 15);
   expect(await ringKey(page)).toMatch(/^letter:/);
-  await tap(13);
-  await tap(0);
+  await padTap(page, 13);
+  await padTap(page, 0);
   await expect.poll(() => ringKey(page)).toMatch(/^grid:/);
 });
 

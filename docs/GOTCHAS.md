@@ -2332,9 +2332,22 @@ The Gamepad API has no button events; Skrin reads the pads once a frame
 (gamepad.ts). A test that sets a stubbed pad's button down and up again in
 two quick `page.evaluate` calls often does both between two frames, and the
 press is simply not there: no key, no error, and it looks like the mapping
-is wrong (round 13 C, every A/B/LB/RB flow failed this way first). **Do:**
-after changing a stubbed pad, wait two `requestAnimationFrame`s before the
-next change (`pad()` in e2e/gamepad.e2e.ts).
+is wrong (round 13 C). Milliseconds do not help either: 100 ms down and up
+passed everywhere but a starved CI runner, where frames took longer and the
+ring never moved (round 17 K, letter-jump). And a release sent as its own
+call can arrive after the 400 ms repeat delay: an extra step. **Do:** tap
+with `padTap` (e2e/pad.ts), which presses and releases inside the page,
+down for exactly one read. Hold a button only in a test about holding.
+
+### A glided scroll is not there yet when the next scripted press lands
+
+A press and its two frames take less time than the scroll's glide, so a loop
+of "press Down until the list is at its end" presses once more from the last
+row, leaves the list, and reads the position mid-glide (round 17 K, the
+details panel on CI). **Do:** walk until the ring is on the row meant, then
+`expect.poll` the scroll position. And in CSS columns the last row of the
+list need not be the lowest one: which column reaches furthest depends on
+the fonts (5 px apart on one Linux, none on CI).
 
 ### Two key presses 25 ms apart are one key press
 

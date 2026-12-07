@@ -8,6 +8,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openTrackTab, pause } from './kb';
+import { padTap } from './pad';
 
 async function press(page: Page, key: string, times = 1): Promise<void> {
   for (let i = 0; i < times; i++) {
@@ -156,38 +157,24 @@ test('tabs by controller: LB / RB from inside a tab, stopping at the ends', asyn
   });
   await play(page);
   const panel = await openByRemote(page);
-  // A standard pad's button pressed for two frames, then let go (GOTCHAS).
-  const pad = async (index: number | null) =>
-    page.evaluate(async (index) => {
-      const w = window as unknown as { __pads: unknown[] };
-      const first = w.__pads.length === 0;
-      const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === index, value: 0 }));
-      w.__pads = [{ id: 'stub', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
-      if (first) window.dispatchEvent(new Event('gamepadconnected'));
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    }, index);
-  const tap = async (index: number) => {
-    await pad(index);
-    await pad(null);
-  };
   const LB = 4;
   const RB = 5;
 
   // The ring in Audio's rows, then RB: Subtitles, the ring on its tab.
   await press(page, 'ArrowDown');
   await expect(page.locator('.track-body .focused')).toHaveCount(1);
-  await tap(RB);
+  await padTap(page, RB);
   await expect(current(page)).toHaveText('Subtitles');
   await expect(page.locator('.track-tabs .track-tab.focused')).toHaveText('Subtitles');
   await expect(panel.locator('.track-option', { hasText: /^Off$/ })).toBeVisible();
-  await tap(RB);
+  await padTap(page, RB);
   await expect(current(page)).toHaveText('More');
-  await tap(RB);
+  await padTap(page, RB);
   await expect(current(page)).toHaveText('More');
-  await tap(LB);
+  await padTap(page, LB);
   await expect(current(page)).toHaveText('Subtitles');
-  await tap(LB);
-  await tap(LB);
+  await padTap(page, LB);
+  await padTap(page, LB);
   await expect(current(page)).toHaveText('Audio');
   // Still in the player, the ring still in the panel: LB / RB moved no page.
   await expect(page.locator('.player')).toBeAttached();

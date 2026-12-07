@@ -9,6 +9,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openTrackTab, pause } from './kb';
+import { padTap } from './pad';
 
 interface FakeMpv {
   path: string | null;
@@ -166,18 +167,8 @@ test('by controller: A on a device', async ({ page }) => {
   await openAudioTab(page);
   await downTo(page, 'Sound to Windows default');
   await press(page, 'ArrowRight', 2);
-  const button = async (down: boolean) =>
-    page.evaluate(async (down) => {
-      const w = window as unknown as { __pads: unknown[] };
-      const first = w.__pads.length === 0;
-      const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 0, value: 0 }));
-      w.__pads = [{ id: 'stub', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
-      if (first) window.dispatchEvent(new Event('gamepadconnected'));
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    }, down);
   await expect.poll(() => focused(page)).toBe('Sound to Mock onboard speakers');
-  await button(true);
-  await button(false);
+  await padTap(page, 0);
   await expect.poll(() => fake(page, (f) => f.audioDevice)).toBe('wasapi/mock-onboard');
 });
 

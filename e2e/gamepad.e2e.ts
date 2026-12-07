@@ -6,6 +6,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { pause } from './kb';
+import { padTap } from './pad';
 
 type Button = 'a' | 'b' | 'y' | 'lb' | 'rb' | 'up' | 'down' | 'left' | 'right';
 const INDEX: Record<Button, number> = { a: 0, b: 1, y: 3, lb: 4, rb: 5, up: 12, down: 13, left: 14, right: 15 };
@@ -72,9 +73,8 @@ test('D-pad and stick move, a held direction repeats', async ({ page }) => {
   await pad(page);
   await keys(page);
   const before = await focused(page);
-  await pad(page, ['right']);
+  await padTap(page, INDEX.right);
   await expect.poll(() => focused(page)).not.toBe(before);
-  await pad(page);
   expect(await keys(page)).toEqual(['ArrowRight']);
 
   await pad(page, [], [-0.9, 0.2]);
@@ -95,8 +95,7 @@ test('A chooses and B goes back, once each however long held; Y plays and pauses
   await pad(page);
   expect((await keys(page)).filter((k) => k.startsWith('Enter'))).toEqual(['Enter']);
 
-  await pad(page, ['y']);
-  await pad(page);
+  await padTap(page, INDEX.y);
   expect(await keys(page)).toContain('MediaPlayPause');
 
   await pad(page, ['b']);
@@ -109,20 +108,15 @@ test('A chooses and B goes back, once each however long held; Y plays and pauses
 test('LB and RB switch the top tabs, stopping at the ends', async ({ page }) => {
   const active = () => page.locator('.top-nav .active').innerText();
   await pad(page);
-  await pad(page, ['rb']);
-  await pad(page);
+  await padTap(page, INDEX.rb);
   await expect.poll(active).toBe('Movies');
-  await pad(page, ['rb']);
-  await pad(page);
+  await padTap(page, INDEX.rb);
   await expect.poll(active).toBe('TV shows');
-  await pad(page, ['lb']);
-  await pad(page);
+  await padTap(page, INDEX.lb);
   await expect.poll(active).toBe('Movies');
-  await pad(page, ['lb']);
-  await pad(page);
+  await padTap(page, INDEX.lb);
   await expect.poll(active).toBe('Home');
-  await pad(page, ['lb']);
-  await pad(page);
+  await padTap(page, INDEX.lb);
   await pause(page, 200, 'a few frames for a press that should do nothing');
   await expect.poll(active).toBe('Home');
 });

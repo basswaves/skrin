@@ -12,6 +12,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { pause } from './kb';
+import { padTap } from './pad';
 
 function focused(page: Page): Promise<string | undefined> {
   return page.evaluate(() => {
@@ -132,20 +133,9 @@ test('by controller: A on the button, A on Fetch', async ({ page }) => {
   await press(page, 'ArrowUp');
   await press(page, 'ArrowRight');
   await expect.poll(() => focused(page)).toBe('Find English subtitles for season 1');
-  const a = async (down: boolean) =>
-    page.evaluate(async (down) => {
-      const w = window as unknown as { __pads: unknown[] };
-      const first = w.__pads.length === 0;
-      const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 0, value: 0 }));
-      w.__pads = [{ id: 'stub', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
-      if (first) window.dispatchEvent(new Event('gamepadconnected'));
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    }, down);
-  await a(true);
-  await a(false);
+  await padTap(page, 0);
   await expect(note(page)).toHaveText('Needs 3, 5 left today.');
   await expect.poll(() => focused(page)).toBe('Fetch 3');
-  await a(true);
-  await a(false);
+  await padTap(page, 0);
   await expect(note(page)).toContainText('Fetched English subtitles for 2 episodes.');
 });

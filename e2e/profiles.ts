@@ -6,6 +6,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { afterPress, focusKey, focused } from './kb';
+import { padTap } from './pad';
 
 export type Way = 'remote' | 'keyboard' | 'controller' | 'mouse';
 export const WAYS: Way[] = ['remote', 'keyboard', 'controller', 'mouse'];
@@ -34,26 +35,10 @@ export async function prepare(page: Page, way: Way, flags: Record<string, string
   );
 }
 
-async function padPress(page: Page, button: number): Promise<void> {
-  for (const down of [true, false]) {
-    await page.evaluate(
-      async ({ button, down }) => {
-        const w = window as unknown as { __pads: unknown[] };
-        const first = w.__pads.length === 0;
-        const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === button, value: 0 }));
-        w.__pads = [{ id: 'stub', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
-        if (first) window.dispatchEvent(new Event('gamepadconnected'));
-        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      },
-      { button, down }
-    );
-  }
-}
-
 /** One press of `move` the way `way` makes it (not the mouse). */
 export async function step(page: Page, way: Way, move: Move, times = 1): Promise<void> {
   for (let i = 0; i < times; i++) {
-    if (way === 'controller') await padPress(page, PAD[move]);
+    if (way === 'controller') await padTap(page, PAD[move]);
     else if (way === 'mouse') throw new Error('the mouse clicks');
     else if (KEY[way][move] === 'BrowserBack') {
       // A remote's Back: no key a desktop keyboard has, sent as the system sends it.

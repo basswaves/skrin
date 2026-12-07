@@ -109,8 +109,13 @@ for (const way of WAYS) {
         await step(page, way, 'right');
         if ((await ring()) === was || !(await inBody())) break;
       }
-      for (let i = 0; i < 40 && (await inBody()) && !(await atEnd(body)); i++) await step(page, way, 'down');
-      expect(await atEnd(body)).toBe(true);
+      // To the last row, not "until the end": the scroll glides, so one press
+      // more could leave the body while it is still on its way.
+      const onLast = () =>
+        body.evaluate((b) => Array.from(b.querySelectorAll('.sw-row')).pop()?.classList.contains('focused'));
+      for (let i = 0; i < 40 && !(await onLast()); i++) await step(page, way, 'down');
+      expect(await onLast()).toBe(true);
+      await expect.poll(() => atEnd(body)).toBe(true);
       await expect(body).not.toHaveClass(/more-below/);
       await expect(body).toHaveClass(/more-above/);
       return;

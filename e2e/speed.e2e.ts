@@ -7,6 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openTrackTab, pause } from './kb';
+import { padTap } from './pad';
 
 interface FakeMpv {
   path: string | null;
@@ -182,18 +183,7 @@ test('speed by controller: A on Faster in the panel', async ({ page }) => {
     await press(page, 'ArrowDown');
   }
   await press(page, 'ArrowRight');
-  // A on a standard pad: pressed for two frames, then let go.
-  const button = async (down: boolean) =>
-    page.evaluate(async (down) => {
-      const w = window as unknown as { __pads: unknown[] };
-      const first = w.__pads.length === 0;
-      const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 0, value: 0 }));
-      w.__pads = [{ id: 'stub', index: 0, connected: true, mapping: 'standard', buttons, axes: [0, 0, 0, 0] }];
-      if (first) window.dispatchEvent(new Event('gamepadconnected'));
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    }, down);
   await expect.poll(() => focused(page)).toBe('Faster');
-  await button(true);
-  await button(false);
+  await padTap(page, 0);
   await expect.poll(() => fake(page, (f) => f.playSpeed)).toBe(1.25);
 });
