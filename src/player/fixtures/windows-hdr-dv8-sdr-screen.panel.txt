@@ -1,0 +1,163 @@
+## Output check
+Picture size: in a window: 3840×2160 drawn at 2560×1440
+    Fix: Fullscreen (f) shows it at the size of the screen.
+HDR: HDR video tone mapped for an SDR screen
+    This screen cannot show HDR; the conversion keeps the video’s look as closely as SDR allows.
+Motion: judders, 24 fps on 59.972 Hz
+    The screen’s refresh rate does not divide evenly by the video’s, so pans judder. This screen offers an even rate only at 1920×1080, and Skrin will not lower the resolution to get it.
+Colour depth: ✓ 10-bit RGB to the screen
+! Sound: folded from 6 to 2 channels
+    Windows’s speaker setup for this device has fewer channels than the soundtrack. Fix: Settings → Picture & sound → Sound → Send sound straight to the receiver, or set the speaker setup in Windows.
+
+## Source
+Resolution: 3840 × 2160
+    4K / UHD
+Video codec: hevc
+    H.265 / HEVC (High Efficiency Video Coding)
+Pixel format: p010
+    10-bit · in a d3d11 surface
+Frame rate: 24.000 fps
+    24.000 fps measured
+Video bitrate: 17.23 Mb/s
+Scan: progressive
+    nothing to weave; the deinterlacer never runs
+
+## Display
+Monitor: 2560 × 1600
+Refresh: 59.972 Hz
+    as the system reports it; mpv measures the real rate only while frames follow the display clock
+Output surface: 2560 × 1529
+Video rectangle: 2560 × 1440
+    letterboxed inside the surface; this, not the window, is what the frame is scaled to
+! Cadence: 3:2 pulldown, uneven
+    frames alternate between 3 and 2 refreshes; judders on pans
+! Frame drift: 1 frame dropped every 89 s
+    forecast from the 59.972 Hz the system reports and the film's 24.000 fps; the sound card's clock moves it a little; measuring both clocks (10 s of 30). A 60.000 Hz mode would remove it
+Frame timing: audio
+    timed to the audio clock; the only mode compatible with bitstream passthrough
+Reported range: standard (SDR)
+    what the webview thinks the panel can show
+
+## Rendering
+Path: gpu-next · d3d11
+    vendor-neutral: identical on NVIDIA, AMD and Intel
+Hardware decode: d3d11va
+Luma scaling: downscale 0.667× · mitchell
+    correct- and linear-downscaling: resampled in linear light
+Chroma upscaling: spline36
+    subsampled source, so this runs on every frame regardless of resolution
+Debanding: off
+    off on purpose: debanding alters the image to hide a source artifact
+Dither: auto
+
+## Colour
+Cable: 2560 × 1600 at 59.972 Hz · 10-bit RGB · SDR
+    as the graphics driver set up the link
+HDR pipeline: tone mapped to SDR (gamma2.2) · bt.2390
+    this screen is SDR, or HDR is off in Windows; measured frame peak
+    why: Skrin's one curve for every film (BT.2390): it fits the film's light into what the screen shows, keeps the film's look and invents nothing. There is no setting to change it, on purpose.
+Dolby Vision: profile 8 → HDR10 base layer
+    made to fall back to HDR10 (or HLG), which is shown with its Dolby Vision metadata applied; Skrin cannot send Dolby Vision itself
+Dynamic metadata: used for tone mapping
+    this frame is tone mapped from 231 nits, its own HDR10+ peak, as mpv reports it
+Scene light (DV L1): peak 183 nits (57 % PQ) · average 10 nits (30 % PQ)
+    this scene’s own Dolby Vision metadata, as mpv passes it on
+Scene light (HDR10+): max R 231 · G 229 · B 164 nits · average 16 nits
+    this scene’s own HDR10+ metadata, as mpv passes it on
+Picture now: peak 183 nits (57 % PQ) · average 10 nits (30 % PQ)
+    what mpv’s renderer works from
+Transfer: pq
+Primaries: bt.2020
+    converted to bt.709 for the display
+Matrix: dolbyvision
+Levels: limited
+Chroma siting: mpeg2/4/h264
+Mastering display: 0.000104 – 1001 nits
+    the range of the screen the film was graded on
+Content light: — not tagged in the file
+Target: bt.709 · gamma2.2
+Colour-space hint: no · source
+    an HDR display gets the video's own metadata
+
+## Audio
+Sound track: English · 5.1 · Dolby Digital Plus Atmos
+    why: the film's own language, as the file sets it (Settings)
+Subtitles: off
+    why: subtitles off in Settings
+Codec: eac3
+Bitrate: 768 kb/s
+Source: 5.1(side) · 48000 Hz · floatp
+! To device: stereo · 48000 Hz · float
+    channels differ from the source: the layout is being remapped or downmixed
+Path: decoded · through the Windows mixer
+    mixed to Windows's speaker setup; no Atmos or DTS:X
+Output: wasapi
+Delay: Sound in step, no delay
+Levelling: none
+Subtitle timing: Subtitles at their own timing
+
+## Health
+Start: 1.47 s
+    to the first picture: measured from opening the file to the engine reporting its first frame
+! Dropped frames: 4 output · 0 decoder
+    anything above zero is worth chasing
+Late frames: 0 late
+    shown after their time; a few around a seek or a pause are normal
+Queues: GPU 56 %
+    no bars: mpv does not report decoder or present queue depths; the GPU’s share of a refresh, the demuxer cache and late frames stand in
+    why: Players that draw queue bars read how many frames wait to be decoded, drawn and shown. mpv does not report those numbers, so Skrin draws no bars rather than guess. What it does measure stands in for them: how far the file is read ahead (the source and decoder side), the GPU’s time for a frame against the time between refreshes (the drawing side), and frames shown late (the presenting side).
+A/V sync: 0.000 s
+Demuxer cache: 753.9 s · reading 185.62 Mb/s
+    how far ahead the file is read; low values over SMB mean the share is the limit
+
+## System
+CPU: 92 %
+    the whole computer, not only Skrin
+GPU: 8 %
+    the busiest part of the GPU, from Windows' GPU engine counters
+Video decoder: 8 %
+    the GPU’s decoding unit, apart from its shaders
+Reading these: 1.30 ms a second
+    only while this panel is open
+
+## Render passes (last frame)
+All passes: 9.35 ms of 16.67 ms
+    56 % of the time between screen refreshes, on average
+    why: The GPU time libplacebo measured for each pass, added up, against how long the screen waits between refreshes. Near 100 %, a frame can miss its refresh and come late or be dropped; then the passes taking the largest share are the ones to make cheaper.
+map frame (hwdec): 1.64 ms
+    last 319.5 µs · peak 5.57 ms · 18 %
+ortho (vert) upscaling (spline36): 1.03 ms
+    last 574.5 µs · peak 6.04 ms · 11 %
+ortho (horiz) upscaling (spline36), color decoding, reshaping: 2.64 ms
+    last 1.21 ms · peak 14.66 ms · 28 %
+ortho (vert) downscaling (mitchell): 2.16 ms
+    last 753.7 µs · peak 9.36 ms · 23 %
+ortho (horiz) downscaling (mitchell), bt2390 tone map (231 -> 85), gamut map (perceptual), color encoding, dithering (10 bits): 1.88 ms
+    last 1.03 ms · peak 8.88 ms · 20 %
+
+## Graph sample
+{
+ "videoBps": 17232181,
+ "audioBps": 767969,
+ "hdr": true,
+ "peakNits": 182.72609239204343,
+ "averageNits": 10.053774643611748,
+ "dvPeakNits": 182.72609239204343,
+ "hdr10PlusPeakNits": 231.1999969482422,
+ "measuring": true,
+ "screenPeak": null,
+ "avsyncMs": 0.011024268203846388,
+ "dropped": 4,
+ "late": 0,
+ "pos": 19.042,
+ "display": "2560 × 1600 at 59.97 Hz, SDR",
+ "sound": "stereo, PCM via wasapi",
+ "soundDevice": "auto/<device>",
+ "step": {
+  "level": 0,
+  "label": ""
+ },
+ "cacheS": 753.875,
+ "buffering": false,
+ "renderShare": 0.56
+}

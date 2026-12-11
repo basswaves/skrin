@@ -50,6 +50,8 @@ import {
   showSubtitles,
   startEngine,
 } from './player/engine';
+import { lastStatsFacts } from './player/stats';
+import { shareableFacts } from './player/statsFacts';
 import { missingFrom, partParents, partsNotSeen } from './player/mpvProps';
 import type { PlaybackTarget } from './player/api';
 import { capabilitiesNow } from './capabilities';
@@ -193,6 +195,12 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
   profile: (which: string | number) => switchProfileTo(which),
   // The catalogue (mpvProps.ts) against this mpv, as a run's report has it.
   mpvNames: () => checkMpvNames(),
+  // The stats panel's last snapshot, names taken out (statsFacts.ts): what
+  // the fixtures in src/player/fixtures are recorded from.
+  statsFacts: async () => {
+    const facts = lastStatsFacts();
+    return facts && shareableFacts(facts);
+  },
   // The ring put on a control by its focus key, for a plan that then presses
   // Enter (`key`) on it: a screen reached without counting arrows, as the
   // Linux test PC's run of Copy a library opens Receive a library.

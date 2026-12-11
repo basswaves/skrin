@@ -37,53 +37,42 @@
  * measure the actual screen, which mpv only knows about indirectly.
  */
 import { pqNits, type GraphSample, type ScreenPeak } from './statsGraph';
-import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { readProperty as readDirect, mpvGet, readPeak, readPixelFormat } from './engine';
-import type { MpvReadable, ValueOf } from './mpvProps';
+import { peakOf, pixelFormatOf } from './engine';
+import type { ValueOf } from './mpvProps';
 import { statsBatch } from './propBatch';
-
-/** The panel's reads, answered from one batched call where they can be (propBatch.ts). */
-const readProperty = <W extends MpvReadable>(name: W): Promise<ValueOf<W> | null> =>
-  statsBatch.read(name);
-import { outputCheck, type OutputFacts } from './outputCheck';
 import {
-  pictureScreen,
-  readSwitchPolicies,
-  screenIdOf,
-  switchOutcome,
-  switchSettingsFor,
-} from './displaySwitch';
-import { clocksFor, measuredDrift, type ClockReading } from './clocks';
+  readStatsFacts,
+  webviewScreen,
+  type ScreenNow,
+  type StatsFacts,
+  type StatsRead,
+  type WebviewScreen,
+} from './statsFacts';
+import { outputCheck, type OutputFacts } from './outputCheck';
+import { measuredDrift, type ClockReading } from './clocks';
 import { describeDelay } from './audioDelay';
-import { appliedSubDelay, describeSubDelay } from './subDelay';
-import { appliedLevel, describeLevel, passesThrough } from './soundLevel';
-import { spdifHeldForSpeed } from './speed';
-import { startRow } from './startTime';
-import { goesDirect, readAudioSettings, targetDevice } from './audioOutput';
-import { soundServerOutput, type ServerOutput } from './soundServer';
-import { getEquipment, type DisplayMode } from './equipment';
-import { capabilitiesNow, screenOwner } from '../capabilities';
+import { describeSubDelay } from './subDelay';
+import { describeLevel, passesThrough } from './soundLevel';
+import { startRowFor } from './startTime';
+import type { ServerOutput } from './soundServer';
+import { screenOwner } from '../capabilities';
 import {
   describeDolbyVision,
   dolbyVisionProfile,
   describeDynamicToneMapping,
   describeFileMetadata,
-  enhancementLayerSupported,
   mergedEnhancementLayer,
   pqToNits,
   toneMapInput,
 } from './dolbyVision';
 import type { VideoDetails } from '../ui/badges';
-import { CLEAN_FILMS, currentStepDown, stepsInForce, type StepState } from './stepDown';
-import { trackReasons } from './trackChoice';
-import { describeStereo, stereoShown } from './stereoView';
+import { CLEAN_FILMS, stepsInForce, type StepState } from './stepDown';
+import { describeStereo } from './stereoView';
 import { bitstreamFor } from './outputCheck';
 import {
   bothValues,
   formatBothValues,
   formatFact,
-  NO_CORRECTIONS,
   pcmFact,
   peakFact,
   type Corrections,
@@ -132,31 +121,6 @@ export interface StatGroup {
    * libplacebo describes its passes in full sentences, not field names.
    */
   wideLabels?: boolean;
-}
-
-/**
- * Like `safeGet`, but keeps the failure. Only worth the extra plumbing where an
- * absent value is itself the finding — a property that never answers should say
- * why rather than leaving a hole the reader has to guess at.
- */
-async function probe<W extends MpvReadable>(
-  name: W
-): Promise<{ value: ValueOf<W> | null; error: string | null }> {
-  try {
-    const value = await mpvGet(name);
-    return { value: value ?? null, error: null };
-  } catch (e) {
-    return { value: null, error: e instanceof Error ? e.message : String(e) };
-  }
-}
-
-/** The first of these properties that exists, for names that moved upstream. */
-async function firstOf<W extends MpvReadable>(names: W[]): Promise<ValueOf<W> | null> {
-  for (const name of names) {
-    const value = await readProperty(name);
-    if (value !== null) return value;
-  }
-  return null;
 }
 
 const DASH = '—';
@@ -847,8 +811,7 @@ function throughMixerNote(system: string, device: AudioDevice | null, codec: str
 }
 
 /** Levelling and the dialogue lift (soundLevel.ts): what mpv's `af` holds now. */
-function levellingRow(): StatRow {
-  const { af, level, layout, notApplied } = appliedLevel();
+function levellingRow({ af, level, layout, notApplied }: StatsFacts['level']): StatRow {
   if (notApplied === 'passthrough' && (level.levelling !== 'off' || level.dialogue)) {
     return {
       label: 'Levelling',
@@ -1025,7 +988,7 @@ function renderTotal(totalNs: number, refreshHz: number | null): StatRow {
  * the two likeliest causes of a drop besides those — the file not read
  * ahead, and the GPU near a whole refresh. Read only for the samples.
  */
-async function eventFacts(f: {
+function eventFacts(f: {
   panelW: number | null;
   panelH: number | null;
   displayFps: number | null;
@@ -1037,18 +1000,16 @@ async function eventFacts(f: {
   stepLabel: string;
   cache: number | null;
   renderShare: number | null;
-}): Promise<Pick<GraphSample, 'display' | 'sound' | 'soundDevice' | 'step' | 'cacheS' | 'buffering' | 'renderShare'>> {
-  const [device, buffering] = await Promise.all([
-    readProperty('audio-device'),
-    readProperty('paused-for-cache'),
-  ]);
+  device: string | null;
+  buffering: boolean | null;
+}): Pick<GraphSample, 'display' | 'sound' | 'soundDevice' | 'step' | 'cacheS' | 'buffering' | 'renderShare'> {
   return {
     display: describeDisplayMode(f.panelW, f.panelH, f.displayFps, f.targetGamma),
     sound: describeSoundOut(f.outChannels, f.outFormat, f.ao),
-    soundDevice: device,
+    soundDevice: f.device,
     step: { level: f.level, label: f.stepLabel },
     cacheS: f.cache,
-    buffering,
+    buffering: f.buffering,
     renderShare: f.renderShare,
   };
 }
@@ -1084,13 +1045,15 @@ export function describeSoundOut(
   return `${channels ?? 'unknown layout'}, PCM${via}`;
 }
 
-async function readRenderPasses(refreshHz: number | null): Promise<{
+function renderPasses(
+  { value, error }: StatsFacts['passes'],
+  refreshHz: number | null
+): {
   rows: StatRow[];
   unavailable: string | null;
   mergedEl: boolean;
   toneMapFrom: number | null;
-}> {
-  const { value, error } = await probe('vo-passes');
+} {
   const rows = parseRenderPasses(value, refreshHz);
   const mergedEl = mergedEnhancementLayer(value);
   const toneMapFrom = toneMapInput(value);
@@ -1119,7 +1082,8 @@ export function displayGroup(
     clock?: ClockReading | null;
   } = {},
   /** mpv's `display-width` / `display-height`: the screen's own pixels. */
-  panel: { width: number; height: number } | null = null
+  panel: { width: number; height: number } | null = null,
+  page: WebviewScreen = webviewScreen()
 ): StatGroup {
   const hz = timing.exact || refreshHz;
   const drift = describeDrift(
@@ -1132,18 +1096,14 @@ export function displayGroup(
   );
   const screenClock =
     timing.clock?.screenHz != null ? { hz: timing.clock.screenHz, error: timing.clock.screenError } : null;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = page.dpr || 1;
   // The screen's pixels as mpv has them; the webview's figure only without.
   // Linux's WebKitGTK rounds a fractional scale up (125 % reads as 2×), so
   // its width × scale made a 1920 × 1080 screen "3072 × 1728" (2026-11-28).
-  const screenW = panel?.width ?? Math.round(window.screen.width * dpr);
-  const screenH = panel?.height ?? Math.round(window.screen.height * dpr);
-  const scale = panel && window.screen.width > 0 ? Math.round((panel.width / window.screen.width) * 100) / 100 : dpr;
-
-  // Chromium exposes whether the *browser* believes the display can show high
-  // dynamic range. It is the only HDR signal available on this side, and it
-  // describes the panel rather than what mpv chose to send it.
-  const hdrCapable = window.matchMedia?.('(dynamic-range: high)').matches ?? false;
+  const screenW = panel?.width ?? Math.round(page.width * dpr);
+  const screenH = panel?.height ?? Math.round(page.height * dpr);
+  const scale = panel && page.width > 0 ? Math.round((panel.width / page.width) * 100) / 100 : dpr;
+  const hdrCapable = page.hdr;
 
   return {
     heading: 'Display',
@@ -1186,20 +1146,6 @@ export function displayGroup(
   };
 }
 
-interface ScreenNowRaw {
-  gdi_name: string;
-  width: number;
-  height: number;
-  hdr: 'unknown' | 'unsupported' | 'off' | 'on';
-  link_bits: number | null;
-  link_encoding: string | null;
-  modes: DisplayMode[];
-  /** The current mode's rate as the exact fraction the system reports (24000/1001 → 23.976024). */
-  exact_rate?: number;
-  /** The signal on the cable — width, height, rate — where the system says (Windows). */
-  signal?: [number, number, number] | null;
-}
-
 /**
  * What goes down the cable, in one row (STATS-PANEL.md step 5): the signal's
  * size and exact rate, bits per colour and colour format, HDR10 or SDR — as
@@ -1209,7 +1155,7 @@ interface ScreenNowRaw {
  * HDR10.
  */
 export function describeCable(
-  screen: Pick<ScreenNowRaw, 'width' | 'height' | 'hdr' | 'link_bits' | 'link_encoding' | 'signal' | 'exact_rate'>,
+  screen: Pick<ScreenNow, 'width' | 'height' | 'hdr' | 'link_bits' | 'link_encoding' | 'signal' | 'exact_rate'>,
   dolbyVision: number | null
 ): StatRow {
   const [w, h, rate] = screen.signal ?? [screen.width, screen.height, screen.exact_rate ?? 0];
@@ -1242,12 +1188,12 @@ interface OutputExtra {
 
 /**
  * The output check (step 5 of the native-output plan): a verdict per part of
- * the chain, with the reason and the fix, at the top of the panel. The facts
- * mpv knows come in from the caller; the rest — fullscreen, the screen and its
- * link, the settings, the sound device — are gathered here. Any of them
- * failing leaves that check out rather than the panel empty.
+ * the chain, with the reason and the fix, at the top of the panel. What mpv
+ * says comes worked out from the caller; the screen, its link, the settings
+ * and the sound device come from the snapshot. One that did not answer leaves
+ * that check out rather than the panel empty.
  */
-async function readOutputCheck(from: {
+function outputCheckGroup(f: StatsFacts, from: {
   source: OutputFacts['source'];
   drawn: OutputFacts['drawn'];
   fps: number | null;
@@ -1260,34 +1206,9 @@ async function readOutputCheck(from: {
   outFormat: string | null;
   /** mpv's channel layouts in and out, for the speaker drawing. */
   layouts?: { source: string | null; out: string | null };
-}, out?: OutputExtra): Promise<StatGroup | null> {
-  const [fullscreen, screen, policies, audioSettings, equipment, inCount, outCount] =
-    await Promise.all([
-      // Where mpv has a window of its own it is started full screen (engine.ts);
-      // Skrin's own window is not the one on show.
-      capabilitiesNow()?.mpv_video.own_window
-        ? Promise.resolve(true)
-        : getCurrentWindow()
-            .isFullscreen()
-            .catch(() => false),
-      invoke<ScreenNowRaw>('screen_now').catch(() => null),
-      readSwitchPolicies(),
-      readAudioSettings(),
-      getEquipment().catch(() => null),
-      readProperty('audio-params/channel-count'),
-      readProperty('audio-out-params/channel-count'),
-    ]);
-  // The settings as they apply to this screen and this sound device.
-  const switches = switchSettingsFor(policies, screen && screenIdOf(equipment, screen.gdi_name));
-  const device = targetDevice(equipment, audioSettings.deviceId);
-  const direct = goesDirect(audioSettings, device);
-  // Through a sound server (Linux): where the sound really ends up.
-  const server =
-    direct || from.outFormat?.startsWith('spdif-') ? undefined : await soundServerOutput();
-  const corrections = audioSettings.corrections ?? NO_CORRECTIONS;
-  const display =
-    (screen && equipment?.displays.find((d) => d.connected && d.gdi_name === screen.gdi_name)) ||
-    null;
+}, out?: OutputExtra): StatGroup | null {
+  const { fullscreen, screen, display, switches, device, direct, corrections } = f;
+  const server = direct || from.outFormat?.startsWith('spdif-') ? undefined : f.server;
   const checks = outputCheck({
     fullscreen,
     source: from.source,
@@ -1296,9 +1217,7 @@ async function readOutputCheck(from: {
       width: screen.width,
       height: screen.height,
       hdr: screen.hdr,
-      screenHdr:
-        equipment?.displays.find((d) => d.connected && d.gdi_name === screen.gdi_name)
-          ?.screen_hdr === true,
+      screenHdr: display?.screen_hdr === true,
       linkBits: screen.link_bits,
       linkEncoding: screen.link_encoding,
       modes: screen.modes,
@@ -1310,19 +1229,19 @@ async function readOutputCheck(from: {
     hdrOut: from.hdrOut,
     dolbyVision: from.dolbyVision,
     switches,
-    switched: switchOutcome(),
+    switched: f.switched,
     audio: {
       codec: from.codec,
       outFormat: from.outFormat,
-      inChannels: inCount,
-      outChannels: outCount,
+      inChannels: f.mpv['audio-params/channel-count'] ?? null,
+      outChannels: f.mpv['audio-out-params/channel-count'] ?? null,
       direct,
       device,
       corrections: soundCorrections(corrections, device, from.codec, direct),
       pcmCorrected: direct ? pcmFact(corrections, device).corrected : null,
       server,
     },
-    system: capabilitiesNow()?.system,
+    system: f.system ?? undefined,
   });
   if (out) {
     // For the brightness graph (statsGraph.ts): the peak Skrin works with.
@@ -1438,90 +1357,82 @@ export function describeDrawing(d: PageDrawing | null): StatRow | null {
   return null;
 }
 
+let lastFacts: StatsFacts | null = null;
+
+/** The snapshot behind the panel's last refresh; null before the panel has been open. */
+export const lastStatsFacts = (): StatsFacts | null => lastFacts;
+
 /**
  * The panel's groups, from mpv — plus, for the file in the library, what the
  * probe read from the file itself (`file`, its video details), which mpv
- * does not know.
+ * does not know. Reads the snapshot (statsFacts.ts), then words it.
  */
-/**
- * One sample of each clock for the measured frame drift (clocks.ts): the
- * screen's next refresh (vblank.rs) and mpv's `audio-pts`, timed by the page's
- * clock either side of the read. A paused, seeking or buffering film, or a
- * speed other than 1, starts the sound's line again.
- */
-async function sampleClocks(): Promise<ClockReading | null> {
-  const path = await readProperty('path');
-  if (!path) return null;
-  const clocks = clocksFor(path);
-  const screen = await pictureScreen().catch(() => null);
-  const vblank = invoke<{ t: number; count: number | null }>('vblank_sample', { screen }).catch(() => null);
-  const before = performance.now();
-  const pts = await readDirect('audio-pts');
-  const after = performance.now();
-  const idle = await readProperty('core-idle');
-  const seeking = await readProperty('seeking');
-  const speed = await readProperty('speed');
-  const hz = await readProperty('display-fps');
-  clocks.addSound((before + after) / 2000, pts, idle === false && seeking !== true && speed === 1);
-  const v = await vblank;
-  if (v) clocks.addScreen(v.t, v.count, hz);
-  return clocks.reading();
-}
-
 export async function readPlaybackStats(
   file?: VideoDetails | null,
-  /** Given the graphs' sample from this same read (usePanels.ts); nothing extra is asked of mpv when absent. */
+  /** Given the graphs' sample from this same read (usePanels.ts). */
   sample?: (s: Omit<GraphSample, 't'>) => void
 ): Promise<StatGroup[]> {
   await statsBatch.begin();
+  let facts: StatsFacts;
   try {
-    return await readAll(file, sample);
+    facts = await readStatsFacts(file);
   } finally {
     statsBatch.end();
   }
+  lastFacts = facts;
+  const panel = describeStats(facts);
+  sample?.(panel.sample);
+  return panel.groups;
 }
 
-async function readAll(
-  file: VideoDetails | null | undefined,
-  sample: ((s: Omit<GraphSample, 't'>) => void) | undefined
-): Promise<StatGroup[]> {
-  // The two clocks first: the screen's sample waits for a refresh (up to one
-  // frame), so it runs while the rest is read.
-  const clockRead = sampleClocks();
+/**
+ * The panel from one snapshot: its groups, and the graphs' sample. Reads
+ * nothing, so a recorded snapshot rebuilds the panel exactly (stats.test.ts).
+ */
+export function describeStats(f: StatsFacts): {
+  groups: StatGroup[];
+  sample: Omit<GraphSample, 't'>;
+} {
+  const m = <K extends StatsRead>(name: K) => (f.mpv[name] ?? null) as ValueOf<K> | null;
   // ---- source ----
-  const videoCodec = await readProperty('video-codec');
-  const videoFormat = await readProperty('video-format');
-  const sourceW = await readProperty('video-params/w');
-  const sourceH = await readProperty('video-params/h');
+  const videoCodec = m('video-codec');
+  const videoFormat = m('video-format');
+  const sourceW = m('video-params/w');
+  const sourceH = m('video-params/h');
   // The frame's format, not the hardware decoder's surface type (engine.ts).
-  const { format: pixelFormat, surface: surfaceFormat } = await readPixelFormat(readProperty);
-  const containerFps = await readProperty('container-fps');
-  const actualFps = await readProperty('estimated-vf-fps');
-  const videoBitrate = await readProperty('video-bitrate');
-  const interlaced = await readProperty('video-frame-info/interlaced');
-  const deinterlaceActive = await readProperty('deinterlace-active');
-  const deinterlace = await readProperty('deinterlace');
+  const { format: pixelFormat, surface: surfaceFormat } = pixelFormatOf(
+    m('video-params/pixelformat'),
+    m('video-params/hw-pixelformat')
+  );
+  const containerFps = m('container-fps');
+  const actualFps = m('estimated-vf-fps');
+  const videoBitrate = m('video-bitrate');
+  const interlaced = m('video-frame-info/interlaced');
+  const deinterlaceActive = m('deinterlace-active');
+  const deinterlace = m('deinterlace');
   // A 3D film: what it is and which eye is shown (stereoView.ts).
-  const stereo = describeStereo(stereoShown());
+  const stereo = describeStereo(f.stereo);
 
   // ---- colour ----
-  const colormatrix = await readProperty('video-params/colormatrix');
-  const primaries = await readProperty('video-params/primaries');
-  const gamma = await readProperty('video-params/gamma');
-  const levels = await readProperty('video-params/colorlevels');
-  const chromaLocation = await readProperty('video-params/chroma-location');
+  const colormatrix = m('video-params/colormatrix');
+  const primaries = m('video-params/primaries');
+  const gamma = m('video-params/gamma');
+  const levels = m('video-params/colorlevels');
+  const chromaLocation = m('video-params/chroma-location');
   // `max-luma` is the newer name and is in nits; `sig-peak` is the older one and
   // is relative to SDR reference white. Neither exists on every build.
-  const maxLuma = await readPeak('video-params/max-luma', readProperty);
+  const maxLuma = peakOf(m('video-params/max-luma'));
   // The video track's own word; `dolbyVisionProfile` below adds the probe and
   // the merge pass for a file whose enhancement layer is a stream of its own.
-  const trackDolbyVision = await readProperty(
-    'current-tracks/video/dolby-vision-profile');
-  const sigPeak = await readPeak('video-params/sig-peak', readProperty);
+  const trackDolbyVision = m('current-tracks/video/dolby-vision-profile');
+  const sigPeak = peakOf(m('video-params/sig-peak'));
   // The rest of the file's static HDR metadata (nits; 0 when untagged).
-  const minLuma = await readProperty('video-params/min-luma');
-  const maxCll = await readProperty('video-params/max-cll');
-  const maxFall = await readProperty('video-params/max-fall');
+  const minLuma = m('video-params/min-luma');
+  const maxCll = m('video-params/max-cll');
+  const maxFall = m('video-params/max-fall');
+  // yes / no / auto: `auto` is left to libplacebo, so not known from here.
+  const computePeakText = m('hdr-compute-peak');
+  const computePeak = computePeakText === 'yes' ? true : computePeakText === 'no' ? false : null;
   // The frame's own dynamic metadata as mpv passes it to libplacebo:
   // Dolby Vision L1 (PQ) and HDR10+ scene peaks (nits). Absent without.
   // A Blu-ray-style file's L1 is joined to the frame only by the merge
@@ -1529,41 +1440,37 @@ async function readAll(
   // input does, and with peak detection off that is the L1 itself (with it
   // on, a measured peak — so not used then). Seen 2026-12-05 on an M2TS.
   const maxPqY =
-    (await readProperty('video-params/max-pq-y')) ??
-    ((await readProperty('hdr-compute-peak')) === 'no'
-      ? await readProperty('video-out-params/max-pq-y')
-      : null);
-  const sceneMaxRgb = await Promise.all(
-    (['r', 'g', 'b'] as const).map((c) => readProperty(`video-params/scene-max-${c}`))
-  );
+    m('video-params/max-pq-y') ?? (computePeakText === 'no' ? m('video-out-params/max-pq-y') : null);
+  const sceneMaxRgb = [
+    m('video-params/scene-max-r'),
+    m('video-params/scene-max-g'),
+    m('video-params/scene-max-b'),
+  ];
   const sceneMax = sceneMaxRgb.some((v) => v !== null)
     ? Math.max(...sceneMaxRgb.map((v) => v ?? 0))
     : null;
-  const avgPqY = await readProperty('video-params/avg-pq-y');
-  const sceneAvg = await readProperty('video-params/scene-avg');
+  const avgPqY = m('video-params/avg-pq-y');
+  const sceneAvg = m('video-params/scene-avg');
   // What mpv rendered *for*. The property is `video-target-params`; this read
   // `target-params` for months, which does not exist — see describeHdr.
-  const targetGamma = await readProperty('video-target-params/gamma');
-  const targetPrimaries = await readProperty('video-target-params/primaries');
-  const targetPeak = await readPeak('video-target-params/max-luma', readProperty);
+  const targetGamma = m('video-target-params/gamma');
+  const targetPrimaries = m('video-target-params/primaries');
+  const targetPeak = peakOf(m('video-target-params/max-luma'));
 
   // ---- rendering options, read live rather than assumed ----
-  const vo = await readProperty('current-vo');
-  const gpuApi = await readProperty('gpu-api');
-  const hwdec = await readProperty('hwdec-current');
-  const scale = await readProperty('scale');
-  const dscale = await readProperty('dscale');
-  const cscale = await readProperty('cscale');
-  const resizesOnly = await readProperty('scaler-resizes-only');
-  const deband = await readProperty('deband');
-  const dither = await readProperty('dither-depth');
-  const toneMapping = await readProperty('tone-mapping');
-  // yes / no / auto: `auto` is left to libplacebo, so not known from here.
-  const computePeakText = await readProperty('hdr-compute-peak');
-  const computePeak = computePeakText === 'yes' ? true : computePeakText === 'no' ? false : null;
-  const colorspaceHint = await readProperty('target-colorspace-hint');
-  const colorspaceHintMode = await readProperty('target-colorspace-hint-mode');
-  const videoSync = await readProperty('video-sync');
+  const vo = m('current-vo');
+  const gpuApi = m('gpu-api');
+  const hwdec = m('hwdec-current');
+  const scale = m('scale');
+  const dscale = m('dscale');
+  const cscale = m('cscale');
+  const resizesOnly = m('scaler-resizes-only');
+  const deband = m('deband');
+  const dither = m('dither-depth');
+  const toneMapping = m('tone-mapping');
+  const colorspaceHint = m('target-colorspace-hint');
+  const colorspaceHintMode = m('target-colorspace-hint-mode');
+  const videoSync = m('video-sync');
 
   // ---- output ----
   // `osd-dimensions` is the whole output surface, margins included. A 2.40:1
@@ -1572,64 +1479,61 @@ async function readAll(
   // a 3840×1600 scope master in a 2560×1600 window came out as "downscale
   // 1.000×", which is both wrong and self-contradictory. Subtract the margins.
   // The screen's own size as mpv's window system reports it (not everywhere).
-  const panelW = await readProperty('display-width');
-  const panelH = await readProperty('display-height');
-  const outW = await readProperty('osd-dimensions/w');
-  const outH = await readProperty('osd-dimensions/h');
-  const marginL = (await readProperty('osd-dimensions/ml')) ?? 0;
-  const marginR = (await readProperty('osd-dimensions/mr')) ?? 0;
-  const marginT = (await readProperty('osd-dimensions/mt')) ?? 0;
-  const marginB = (await readProperty('osd-dimensions/mb')) ?? 0;
+  const panelW = m('display-width');
+  const panelH = m('display-height');
+  const outW = m('osd-dimensions/w');
+  const outH = m('osd-dimensions/h');
+  const marginL = m('osd-dimensions/ml') ?? 0;
+  const marginR = m('osd-dimensions/mr') ?? 0;
+  const marginT = m('osd-dimensions/mt') ?? 0;
+  const marginB = m('osd-dimensions/mb') ?? 0;
   const videoW = outW === null ? null : outW - marginL - marginR;
   const videoH = outH === null ? null : outH - marginT - marginB;
   const letterboxed = marginL + marginR + marginT + marginB > 2;
-  // Renamed upstream; try both rather than showing nothing on one of them.
-  const displayFps = await firstOf(
-    ['display-fps', 'estimated-display-fps', 'display-fps-override'] as const
-  );
+  // Renamed upstream; the first that answers rather than showing nothing on one of them.
+  const displayFps =
+    m('display-fps') ?? m('estimated-display-fps') ?? m('display-fps-override');
   // mpv's own measurement of the refresh; answers only while frames follow
   // the display clock (checked on Windows, mpv 0.42: null under `audio`).
-  const measuredFps = await readProperty('estimated-display-fps');
-  const audioSpeed = await readProperty('audio-speed-correction');
-  const duration = await readProperty('duration');
+  const measuredFps = m('estimated-display-fps');
+  const audioSpeed = m('audio-speed-correction');
+  const duration = m('duration');
 
-  const drawingRow = describeDrawing(await invoke<PageDrawing>('webkit_drawing').catch(() => null));
-  const system = systemGroup(await invoke<SystemLoad>('system_load').catch(() => null));
+  const drawingRow = describeDrawing(f.drawing);
+  const system = systemGroup(f.load);
 
   // ---- audio ----
-  const audioCodec = await readProperty('audio-codec-name');
-  const audioBitrate = await readProperty('audio-bitrate');
-  const inChannels = await readProperty('audio-params/channels');
-  const inRate = await readProperty('audio-params/samplerate');
-  const inFormat = await readProperty('audio-params/format');
-  const outChannels = await readProperty('audio-out-params/channels');
-  const outRate = await readProperty('audio-out-params/samplerate');
-  const outFormat = await readProperty('audio-out-params/format');
-  const exclusive = await readProperty('audio-exclusive');
+  const audioCodec = m('audio-codec-name');
+  const audioBitrate = m('audio-bitrate');
+  const inChannels = m('audio-params/channels');
+  const inRate = m('audio-params/samplerate');
+  const inFormat = m('audio-params/format');
+  const outChannels = m('audio-out-params/channels');
+  const outRate = m('audio-out-params/samplerate');
+  const outFormat = m('audio-out-params/format');
+  const exclusive = m('audio-exclusive');
   // The device the sound goes to, for the cause behind the Path line (#25).
-  const audioDevice = await Promise.all([getEquipment().catch(() => null), readAudioSettings()])
-    .then(([equipment, settings]) => targetDevice(equipment, settings.deviceId))
-    .catch(() => null);
-  const ao = await readProperty('current-ao');
+  const audioDevice = f.device;
+  const ao = m('current-ao');
   // What mpv is doing, not what was asked: the panel says only what is known.
-  const audioDelay = await readProperty('audio-delay');
+  const audioDelay = m('audio-delay');
 
   // ---- health ----
-  const dropped = await readProperty('frame-drop-count');
-  const decoderDropped = await readProperty('decoder-frame-drop-count');
-  const avsync = await readProperty('avsync');
-  const cache = await readProperty('demuxer-cache-duration');
+  const dropped = m('frame-drop-count');
+  const decoderDropped = m('decoder-frame-drop-count');
+  const avsync = m('avsync');
+  const cache = m('demuxer-cache-duration');
   // Bytes a second the cache is being filled at: a share's real speed.
-  const cacheSpeed = await readProperty('cache-speed');
-  const delayed = await readProperty('vo-delayed-frame-count');
-  const mistimed = await readProperty('mistimed-frame-count');
-  const jitter = await readProperty('vsync-jitter');
+  const cacheSpeed = m('cache-speed');
+  const delayed = m('vo-delayed-frame-count');
+  const mistimed = m('mistimed-frame-count');
+  const jitter = m('vsync-jitter');
   const lateRow = describeLateFrames(delayed, mistimed, jitter);
 
-  const passes = await readRenderPasses(displayFps);
+  const passes = renderPasses(f.passes, displayFps);
   const dolbyVision = dolbyVisionProfile(
     trackDolbyVision,
-    file?.dolby_vision?.profile,
+    f.file?.dolby_vision?.profile,
     passes.mergedEl
   );
 
@@ -1649,10 +1553,9 @@ async function readAll(
   const hdrSource = isHdr(gamma);
   // A profile 7 film whose enhancement layer this mpv can merge: the one
   // kind of film the step-down ladder's first rung is for (stepDown.ts).
-  const elFilm = dolbyVision === 7 && enhancementLayerSupported() !== false;
-  const elSteppedDown = stepsInForce(currentStepDown().level, hdrSource, elFilm).some(
-    (s) => s.elOnly
-  );
+  const elFilm = dolbyVision === 7 && f.elSupported !== false;
+  const inForce = stepsInForce(f.stepDown.level, hdrSource, elFilm);
+  const elSteppedDown = inForce.some((s) => s.elOnly);
   const peak = !hdrSource
     ? 'n/a, SDR source'
     : maxLuma !== null && maxLuma > 0
@@ -1676,15 +1579,11 @@ async function readAll(
 
   const downmixed = Boolean(inChannels && outChannels && inChannels !== outChannels);
   // Not sent straight and not passed through: the sound server's (Linux).
-  const viaServer = !exclusive && !outFormat?.startsWith('spdif-') ? soundServerOutput() : undefined;
-  const serverOut = viaServer === undefined ? undefined : await viaServer;
-  const outCount =
-    serverOut === undefined
-      ? null
-      : await readProperty('audio-out-params/channel-count');
+  const serverOut = !exclusive && !outFormat?.startsWith('spdif-') ? f.server : undefined;
+  const outCount = serverOut === undefined ? null : m('audio-out-params/channel-count');
 
   const outExtra: OutputExtra = {};
-  const check = await readOutputCheck({
+  const check = outputCheckGroup(f, {
     source: sourceW && sourceH ? { width: sourceW, height: sourceH } : null,
     drawn: videoW && videoH ? { width: videoW, height: videoH } : null,
     fps: displayedFps,
@@ -1707,44 +1606,40 @@ async function readAll(
 
   // The picture's peak and average as mpv's renderer had them: measured, with
   // peak detection on, where the frame carries no scene metadata of its own.
-  // Read only for the graphs, and only on HDR.
+  // Only on HDR.
   const measured = hdrSource
-    ? await Promise.all([
-        readProperty('video-out-params/max-pq-y'),
-        readProperty('video-out-params/avg-pq-y'),
-      ])
+    ? [m('video-out-params/max-pq-y'), m('video-out-params/avg-pq-y')]
     : [null, null];
-  if (sample) {
-    sample({
-      videoBps: videoBitrate !== null && videoBitrate > 0 ? videoBitrate : null,
-      audioBps: audioBitrate !== null && audioBitrate > 0 ? audioBitrate : null,
-      hdr: gamma === null ? null : hdrSource,
-      peakNits: pqNits(measured[0]),
-      averageNits: pqNits(measured[1]),
-      dvPeakNits: hdrSource ? pqNits(maxPqY) : null,
-      hdr10PlusPeakNits: hdrSource && sceneMax !== null && sceneMax > 0 ? sceneMax : null,
-      measuring: computePeak,
-      screenPeak: outExtra.screenPeak ?? null,
-      avsyncMs: avsync === null ? null : avsync * 1000,
-      dropped: dropped === null && decoderDropped === null ? null : (dropped ?? 0) + (decoderDropped ?? 0),
-      late: delayed === null && mistimed === null ? null : (delayed ?? 0) + (mistimed ?? 0),
-      pos: await readProperty('time-pos'),
-      ...(await eventFacts({
-        panelW,
-        panelH,
-        displayFps,
-        targetGamma,
-        ao,
-        outChannels,
-        outFormat,
-        level: currentStepDown().level,
-        stepLabel:
-          stepsInForce(currentStepDown().level, hdrSource, elFilm).slice(-1)[0]?.label ?? '',
-        cache,
-        renderShare: renderShareOf(passes.rows),
-      })),
-    });
-  }
+  const sample: Omit<GraphSample, 't'> = {
+    videoBps: videoBitrate !== null && videoBitrate > 0 ? videoBitrate : null,
+    audioBps: audioBitrate !== null && audioBitrate > 0 ? audioBitrate : null,
+    hdr: gamma === null ? null : hdrSource,
+    peakNits: pqNits(measured[0]),
+    averageNits: pqNits(measured[1]),
+    dvPeakNits: hdrSource ? pqNits(maxPqY) : null,
+    hdr10PlusPeakNits: hdrSource && sceneMax !== null && sceneMax > 0 ? sceneMax : null,
+    measuring: computePeak,
+    screenPeak: outExtra.screenPeak ?? null,
+    avsyncMs: avsync === null ? null : avsync * 1000,
+    dropped: dropped === null && decoderDropped === null ? null : (dropped ?? 0) + (decoderDropped ?? 0),
+    late: delayed === null && mistimed === null ? null : (delayed ?? 0) + (mistimed ?? 0),
+    pos: m('time-pos'),
+    ...eventFacts({
+      panelW,
+      panelH,
+      displayFps,
+      targetGamma,
+      ao,
+      outChannels,
+      outFormat,
+      level: f.stepDown.level,
+      stepLabel: inForce.slice(-1)[0]?.label ?? '',
+      cache,
+      renderShare: renderShareOf(passes.rows),
+      device: m('audio-device'),
+      buffering: m('paused-for-cache'),
+    }),
+  };
 
   const groups: StatGroup[] = [
     ...(check ? [check] : []),
@@ -1813,9 +1708,10 @@ async function readAll(
         measured: measuredFps,
         duration,
         audioSpeed,
-        clock: await clockRead,
+        clock: f.clock,
       },
-      panelW && panelH ? { width: panelW, height: panelH } : null
+      panelW && panelH ? { width: panelW, height: panelH } : null,
+      f.webview
     ),
     {
       heading: 'Rendering',
@@ -1833,7 +1729,7 @@ async function readAll(
         },
         describeScaling(sourceW, sourceH, videoW, videoH, scale, dscale, resizesOnly),
         chromaRow,
-        ...[describeStepDown(currentStepDown(), hdrSource, elFilm)].filter(
+        ...[describeStepDown(f.stepDown, hdrSource, elFilm)].filter(
           (r): r is StatRow => r !== null
         ),
         // An absent value is itself the finding here, so it says so rather than
@@ -1871,21 +1767,21 @@ async function readAll(
             toneMapping,
             computePeak,
           },
-          capabilitiesNow()?.system
+          f.system ?? undefined
         ),
         // A file labelled Dolby Vision with no RPU in it: the row below
         // ("none in the file") says what it is; this one would say its
         // metadata was applied.
         ...[
-          file?.dolby_vision?.metadata?.rpus === 0
+          f.file?.dolby_vision?.metadata?.rpus === 0
             ? null
             : describeDolbyVision(dolbyVision, {
                 merged: passes.mergedEl,
-                supported: enhancementLayerSupported(),
+                supported: f.elSupported,
                 steppedDown: elSteppedDown,
               }),
         ].filter((r): r is StatRow => r !== null),
-        ...describeFileMetadata(file),
+        ...describeFileMetadata(f.file),
         ...[describeDynamicToneMapping(passes.toneMapFrom, maxPqY, sceneMax)].filter(
           (r): r is StatRow => r !== null
         ),
@@ -1934,7 +1830,7 @@ async function readAll(
             colorspaceHintMode === 'source'
               ? "an HDR display gets the video's own metadata"
               : colorspaceHintMode === 'target'
-                ? `HDR is adapted to the peak ${screenOwner(capabilitiesNow()?.system)} reports before it is sent`
+                ? `HDR is adapted to the peak ${screenOwner(f.system ?? undefined)} reports before it is sent`
                 : undefined,
         },
       ],
@@ -1942,7 +1838,7 @@ async function readAll(
     {
       heading: 'Audio',
       rows: [
-        ...trackRows(),
+        ...trackRows(f.tracks),
         { label: 'Codec', value: text(audioCodec) },
         { label: 'Bitrate', value: bitrate(audioBitrate) },
         {
@@ -1964,8 +1860,8 @@ async function readAll(
         describeAudioPath(
           outFormat,
           exclusive,
-          capabilitiesNow()?.system,
-          passesThrough(audioCodec, spdifHeldForSpeed() ?? ''),
+          f.system ?? undefined,
+          passesThrough(audioCodec, f.spdifHeld ?? ''),
           audioDevice,
           audioCodec
         ),
@@ -1979,14 +1875,14 @@ async function readAll(
                   audioDelay !== 0 ? ' for this device' : ''
                 }`,
         },
-        levellingRow(),
-        subTimingRow(),
+        levellingRow(f.level),
+        subTimingRow(f.subDelay),
       ],
     },
     {
       heading: 'Health',
       rows: [
-        startRow(),
+        startRowFor(f.start),
         ...(drawingRow ? [drawingRow] : []),
         {
           label: 'Dropped frames',
@@ -2019,12 +1915,11 @@ async function readAll(
     groups.push({ heading: 'Render passes (last frame)', rows: passes.rows, wideLabels: true });
   }
 
-  return groups;
+  return { groups, sample };
 }
 
 /** The tracks playing, and why they are the ones (trackChoice.ts). */
-export function trackRows(): StatRow[] {
-  const { audio, sub } = trackReasons();
+export function trackRows({ audio, sub }: StatsFacts['tracks']): StatRow[] {
   const rows: StatRow[] = [];
   if (audio) rows.push({ label: 'Sound track', value: audio.track, why: audio.why });
   if (sub) rows.push({ label: 'Subtitles', value: sub.track, why: sub.why });
@@ -2036,8 +1931,7 @@ export function trackRows(): StatRow[] {
  * "Fix timing automatically" found one — a speed is only ever found, never
  * set by hand.
  */
-function subTimingRow(): StatRow {
-  const { ms, speed } = appliedSubDelay();
+function subTimingRow({ ms, speed }: StatsFacts['subDelay']): StatRow {
   const speedNote =
     speed === 1
       ? ''

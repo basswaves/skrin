@@ -1,0 +1,173 @@
+{
+ "clock": {
+  "screenError": null,
+  "screenHz": null,
+  "seconds": 0,
+  "soundError": null,
+  "soundRate": null
+ },
+ "corrections": {
+  "devices": {},
+  "migrated": true
+ },
+ "device": null,
+ "direct": false,
+ "display": null,
+ "drawing": {
+  "mode": "card",
+  "since": null,
+  "stopped_now": false,
+  "value": null
+ },
+ "elSupported": false,
+ "file": null,
+ "fullscreen": true,
+ "level": {
+  "af": "",
+  "boost": null,
+  "layout": "unknown1",
+  "level": {
+   "dialogue": false,
+   "levelling": "off"
+  },
+  "notApplied": null,
+  "ready": true
+ },
+ "load": {
+  "cpu_percent": 24.1,
+  "decode_percent": null,
+  "gpu_percent": null,
+  "gpu_source": null,
+  "read_ms": 0.07
+ },
+ "mpv": {
+  "audio-bitrate": 68831,
+  "audio-codec-name": "aac",
+  "audio-delay": 0,
+  "audio-device": "auto/<device>",
+  "audio-exclusive": false,
+  "audio-out-params/channel-count": 1,
+  "audio-out-params/channels": "mono",
+  "audio-out-params/format": "floatp",
+  "audio-out-params/samplerate": 44100,
+  "audio-params/channel-count": 1,
+  "audio-params/channels": "mono",
+  "audio-params/format": "floatp",
+  "audio-params/samplerate": 44100,
+  "audio-speed-correction": 1,
+  "avsync": 9.700000023704636e-06,
+  "cache-speed": 0,
+  "container-fps": 24,
+  "cscale": "spline36",
+  "current-ao": "pipewire",
+  "current-tracks/video/dolby-vision-profile": null,
+  "current-vo": "gpu-next",
+  "deband": false,
+  "decoder-frame-drop-count": 0,
+  "deinterlace": "no",
+  "deinterlace-active": null,
+  "demuxer-cache-duration": 8.783780045000002,
+  "display-fps": 60,
+  "display-fps-override": 0,
+  "display-height": 1600,
+  "display-width": 2560,
+  "dither-depth": "auto",
+  "dscale": "mitchell",
+  "duration": 20.023,
+  "estimated-display-fps": null,
+  "estimated-vf-fps": 24.00000038400005,
+  "frame-drop-count": 0,
+  "gpu-api": "auto",
+  "hdr-compute-peak": "yes",
+  "hwdec-current": "nvdec-copy",
+  "mistimed-frame-count": null,
+  "osd-dimensions/h": 1600,
+  "osd-dimensions/mb": 80,
+  "osd-dimensions/ml": 0,
+  "osd-dimensions/mr": 0,
+  "osd-dimensions/mt": 80,
+  "osd-dimensions/w": 2560,
+  "paused-for-cache": false,
+  "scale": "spline36",
+  "scaler-resizes-only": true,
+  "target-colorspace-hint": "yes",
+  "target-colorspace-hint-mode": null,
+  "time-pos": 11,
+  "tone-mapping": "bt.2390",
+  "video-bitrate": 5455240,
+  "video-codec": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+  "video-format": "h264",
+  "video-frame-info/interlaced": false,
+  "video-out-params/avg-pq-y": null,
+  "video-out-params/max-pq-y": null,
+  "video-params/avg-pq-y": null,
+  "video-params/chroma-location": "mpeg2/4/h264",
+  "video-params/colorlevels": "limited",
+  "video-params/colormatrix": "bt.709",
+  "video-params/gamma": "bt.1886",
+  "video-params/h": 1080,
+  "video-params/hw-pixelformat": null,
+  "video-params/max-cll": null,
+  "video-params/max-fall": null,
+  "video-params/max-luma": null,
+  "video-params/max-pq-y": null,
+  "video-params/min-luma": null,
+  "video-params/pixelformat": "nv12",
+  "video-params/primaries": "bt.709",
+  "video-params/scene-avg": null,
+  "video-params/scene-max-b": null,
+  "video-params/scene-max-g": null,
+  "video-params/scene-max-r": null,
+  "video-params/sig-peak": 0,
+  "video-params/w": 1920,
+  "video-sync": "audio",
+  "video-target-params/gamma": null,
+  "video-target-params/max-luma": null,
+  "video-target-params/primaries": null,
+  "vo-delayed-frame-count": 0,
+  "vsync-jitter": null
+ },
+ "passes": {
+  "error": null,
+  "value": "{\"fresh\":[{\"desc\":\"ortho (vert) upscaling (spline36)\",\"last\":38912,\"avg\":37892,\"peak\":86016,\"count\":256},{\"desc\":\"ortho (horiz) upscaling (spline36), color decoding\",\"last\":91136,\"avg\":149228,\"peak\":5495808,\"count\":256},{\"desc\":\"ortho (vert) upscaling (spline36)\",\"last\":1750016,\"avg\":326652,\"peak\":2311168,\"count\":256},{\"desc\":\"ortho (horiz) upscaling (spline36), color encoding, dithering (8 bits)\",\"last\":311296,\"avg\":407536,\"peak\":6443008,\"count\":256},{\"desc\":\"overlay, color decoding, color encoding\",\"last\":32768,\"avg\":32060,\"peak\":167936,\"count\":256}],\"redraw\":[{\"desc\":\"frame mixing (1 frame), color encoding, dithering (8 bits)\",\"last\":56320,\"avg\":62464,\"peak\":65536,\"count\":3},{\"desc\":\"overlay, color decoding, color encoding\",\"last\":11264,\"avg\":33280,\"peak\":55296,\"count\":2}]}"
+ },
+ "screen": null,
+ "server": null,
+ "spdifHeld": null,
+ "start": {
+  "ms": 1131,
+  "shown": true
+ },
+ "stepDown": {
+  "level": 0,
+  "percent": null
+ },
+ "stereo": null,
+ "subDelay": {
+  "ms": 0,
+  "speed": 1
+ },
+ "switched": null,
+ "switches": {
+  "hdr": false,
+  "refresh": false,
+  "resolution": "auto"
+ },
+ "system": "Linux",
+ "tracks": {
+  "audio": {
+   "track": "Mono · AAC",
+   "why": "the film's own language, as the file sets it (Settings)"
+  },
+  "sub": {
+   "track": "off",
+   "why": "the file's own: it has no English subtitles"
+  }
+ },
+ "webview": {
+  "dpr": 1,
+  "hdr": false,
+  "height": 1600,
+  "width": 2560
+ }
+}

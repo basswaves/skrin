@@ -1,0 +1,147 @@
+## Output check
+Picture size: in a window: 1920×1080 drawn at 2560×1440
+    Fix: Fullscreen (f) shows it at the size of the screen.
+HDR: ✓ SDR film, shown as SDR
+Motion: judders, 23.976 fps on 59.972 Hz
+    The screen’s refresh rate does not divide evenly by the video’s, so pans judder. This screen offers an even rate only at 1920×1080, and Skrin will not lower the resolution to get it.
+Colour depth: ✓ 10-bit RGB to the screen
+! Sound: folded from 6 to 2 channels
+    Windows’s speaker setup for this device has fewer channels than the soundtrack. Fix: Settings → Picture & sound → Sound → Send sound straight to the receiver, or set the speaker setup in Windows.
+
+## Source
+Resolution: 1920 × 1080
+    1080p
+Video codec: hevc
+    H.265 / HEVC (High Efficiency Video Coding)
+Pixel format: p010
+    10-bit · in a d3d11 surface
+Frame rate: 23.976 fps
+    23.976 fps measured
+Video bitrate: 1.21 Mb/s
+Scan: progressive
+    nothing to weave; the deinterlacer never runs
+
+## Display
+Monitor: 2560 × 1600
+Refresh: 59.972 Hz
+    as the system reports it; mpv measures the real rate only while frames follow the display clock
+Output surface: 2560 × 1529
+Video rectangle: 2560 × 1440
+    letterboxed inside the surface; this, not the window, is what the frame is scaled to
+! Cadence: 3:2 pulldown, uneven
+    frames alternate between 3 and 2 refreshes; judders on pans
+! Frame drift: 1 frame repeated every 78 s
+    forecast from the 59.972 Hz the system reports and the film's 23.976 fps; the sound card's clock moves it a little; measuring both clocks (11 s of 30). A 59.940 Hz mode would remove it
+Frame timing: audio
+    timed to the audio clock; the only mode compatible with bitstream passthrough
+Reported range: standard (SDR)
+    what the webview thinks the panel can show
+
+## Rendering
+Path: gpu-next · d3d11
+    vendor-neutral: identical on NVIDIA, AMD and Intel
+Hardware decode: d3d11va
+Luma scaling: upscale 1.333× · spline36
+    classical resampling in sigmoidised light; no ML, nothing invented
+Chroma upscaling: spline36
+    subsampled source, so this runs on every frame regardless of resolution
+Debanding: off
+    off on purpose: debanding alters the image to hide a source artifact
+Dither: auto
+
+## Colour
+Cable: 2560 × 1600 at 59.972 Hz · 10-bit RGB · SDR
+    as the graphics driver set up the link
+HDR pipeline: SDR source, nothing to map
+    transfer bt.1886
+Transfer: bt.1886
+Primaries: bt.709
+Matrix: bt.709
+Levels: limited
+Chroma siting: mpeg2/4/h264
+Mastering peak: n/a, SDR source
+Target: bt.709 · bt.1886
+Colour-space hint: no · source
+    an HDR display gets the video's own metadata
+
+## Audio
+Sound track: English · 5.1 · AAC
+    why: your choice for this title, made while watching it
+Subtitles: off
+    why: subtitles off: your choice for this title
+Codec: aac
+Bitrate: 218 kb/s
+Source: 5.1 · 48000 Hz · floatp
+! To device: stereo · 48000 Hz · float
+    channels differ from the source: the layout is being remapped or downmixed
+Path: decoded · through the Windows mixer
+    mixed to Windows's speaker setup; no Atmos or DTS:X
+Output: wasapi
+Delay: Sound in step, no delay
+Levelling: none
+Subtitle timing: Subtitles at their own timing
+
+## Health
+Start: 0.85 s
+    to the first picture: measured from opening the file to the engine reporting its first frame
+Dropped frames: 0 output · 0 decoder
+Late frames: 0 late
+    shown after their time; a few around a seek or a pause are normal
+Queues: GPU 25 %
+    no bars: mpv does not report decoder or present queue depths; the GPU’s share of a refresh, the demuxer cache and late frames stand in
+    why: Players that draw queue bars read how many frames wait to be decoded, drawn and shown. mpv does not report those numbers, so Skrin draws no bars rather than guess. What it does measure stands in for them: how far the file is read ahead (the source and decoder side), the GPU’s time for a frame against the time between refreshes (the drawing side), and frames shown late (the presenting side).
+A/V sync: -0.000 s
+Demuxer cache: 1268.1 s
+    how far ahead the file is read; low values over SMB mean the share is the limit
+
+## System
+CPU: 38 %
+    the whole computer, not only Skrin
+GPU: 8 %
+    the busiest part of the GPU, from Windows' GPU engine counters
+Video decoder: 8 %
+    the GPU’s decoding unit, apart from its shaders
+Reading these: 1.41 ms a second
+    only while this panel is open
+
+## Render passes (last frame)
+All passes: 4.21 ms of 16.67 ms
+    25 % of the time between screen refreshes, on average
+    why: The GPU time libplacebo measured for each pass, added up, against how long the screen waits between refreshes. Near 100 %, a frame can miss its refresh and come late or be dropped; then the passes taking the largest share are the ones to make cheaper.
+map frame (hwdec): 546.8 µs
+    last 520.2 µs · peak 2.42 ms · 13 %
+ortho (vert) upscaling (spline36): 226.0 µs
+    last 234.5 µs · peak 784.4 µs · 5 %
+ortho (horiz) upscaling (spline36), color decoding: 802.5 µs
+    last 1.03 ms · peak 2.63 ms · 19 %
+ortho (vert) upscaling (spline36): 1.12 ms
+    last 1.29 ms · peak 3.63 ms · 27 %
+ortho (horiz) upscaling (spline36), color encoding, dithering (10 bits): 1.52 ms
+    last 1.49 ms · peak 8.33 ms · 36 %
+
+## Graph sample
+{
+ "videoBps": 1209750,
+ "audioBps": 217515,
+ "hdr": false,
+ "peakNits": null,
+ "averageNits": null,
+ "dvPeakNits": null,
+ "hdr10PlusPeakNits": null,
+ "measuring": true,
+ "screenPeak": null,
+ "avsyncMs": -0.03981789512069733,
+ "dropped": 0,
+ "late": 0,
+ "pos": 19.561208333333333,
+ "display": "2560 × 1600 at 59.97 Hz, SDR",
+ "sound": "stereo, PCM via wasapi",
+ "soundDevice": "auto/<device>",
+ "step": {
+  "level": 0,
+  "label": ""
+ },
+ "cacheS": 1268.1001666666666,
+ "buffering": false,
+ "renderShare": 0.25
+}

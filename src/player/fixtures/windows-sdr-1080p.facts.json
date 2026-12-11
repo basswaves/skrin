@@ -1,0 +1,1119 @@
+{
+ "clock": {
+  "screenError": null,
+  "screenHz": null,
+  "seconds": 11.038318699997037,
+  "soundError": null,
+  "soundRate": null
+ },
+ "corrections": {
+  "devices": {},
+  "migrated": true
+ },
+ "device": {
+  "bitstream": [
+   {
+    "codec": "ac3",
+    "detail": null,
+    "label": "Dolby Digital",
+    "remembered": false,
+    "result": "no"
+   },
+   {
+    "codec": "eac3",
+    "detail": null,
+    "label": "Dolby Digital Plus (incl. Atmos)",
+    "remembered": false,
+    "result": "no"
+   },
+   {
+    "codec": "dts",
+    "detail": null,
+    "label": "DTS",
+    "remembered": false,
+    "result": "no"
+   },
+   {
+    "codec": "dts-hd",
+    "detail": null,
+    "label": "DTS-HD Master Audio (incl. DTS:X)",
+    "remembered": false,
+    "result": "no"
+   },
+   {
+    "codec": "truehd",
+    "detail": null,
+    "label": "Dolby TrueHD (incl. Atmos)",
+    "remembered": false,
+    "result": "no"
+   }
+  ],
+  "connected": true,
+  "connection": "speakers",
+  "first_seen": 1790272174,
+  "id": "<device>",
+  "is_default": true,
+  "last_seen": 1796995426,
+  "max_pcm_channels": 8,
+  "mix_channels": 2,
+  "mix_layout": "stereo",
+  "mix_rate": 48000,
+  "name": "<device>",
+  "new": false,
+  "notes": [
+   "Takes no compressed surround formats: everything has to be decoded."
+  ],
+  "spatial_detail": "dynamic=0 static-mask=0xffffe stream=ok",
+  "spatial_objects": null
+ },
+ "direct": false,
+ "display": {
+  "bits_per_color": 10,
+  "connected": true,
+  "connection": "DisplayPort",
+  "first_seen": 1796995426,
+  "full_frame_nits": null,
+  "gdi_name": "\\\\.\\DISPLAY3",
+  "hdr": "unsupported",
+  "height": 1600,
+  "id": "<screen>",
+  "last_seen": 1796995426,
+  "min_nits": null,
+  "modes": [
+   {
+    "height": 1600,
+    "hz": 60,
+    "rate": 60,
+    "width": 2560
+   },
+   {
+    "height": 1440,
+    "hz": 60,
+    "rate": 60,
+    "width": 2560
+   },
+   {
+    "height": 1536,
+    "hz": 60,
+    "rate": 60,
+    "width": 2048
+   },
+   {
+    "height": 1440,
+    "hz": 60,
+    "rate": 60,
+    "width": 1920
+   },
+   {
+    "height": 1200,
+    "hz": 60,
+    "rate": 60,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 60,
+    "rate": 60,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 50,
+    "rate": 50,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 24,
+    "rate": 24,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1920
+   },
+   {
+    "height": 1200,
+    "hz": 60,
+    "rate": 60,
+    "width": 1600
+   },
+   {
+    "height": 1050,
+    "hz": 60,
+    "rate": 60,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 50,
+    "rate": 50,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 24,
+    "rate": 24,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1680
+   },
+   {
+    "height": 1024,
+    "hz": 60,
+    "rate": 60,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 50,
+    "rate": 50,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 24,
+    "rate": 24,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1600
+   },
+   {
+    "height": 1080,
+    "hz": 60,
+    "rate": 60,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 50,
+    "rate": 50,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 24,
+    "rate": 24,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 60,
+    "rate": 60,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 50,
+    "rate": 50,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 24,
+    "rate": 24,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 75,
+    "rate": 75,
+    "width": 1280
+   },
+   {
+    "height": 1024,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 900,
+    "hz": 60,
+    "rate": 60,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 50,
+    "rate": 50,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 24,
+    "rate": 24,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1440
+   },
+   {
+    "height": 960,
+    "hz": 75,
+    "rate": 75,
+    "width": 1280
+   },
+   {
+    "height": 960,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 50,
+    "rate": 50,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 24,
+    "rate": 24,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 50,
+    "rate": 50,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 24,
+    "rate": 24,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1360
+   },
+   {
+    "height": 800,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 864,
+    "hz": 75,
+    "rate": 75,
+    "width": 1152
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 720,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 720,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1280
+   },
+   {
+    "height": 720,
+    "hz": 50,
+    "rate": 50,
+    "width": 1280
+   },
+   {
+    "height": 768,
+    "hz": 75,
+    "rate": 75,
+    "width": 1024
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1024
+   },
+   {
+    "height": 664,
+    "hz": 60,
+    "rate": 60,
+    "width": 1176
+   },
+   {
+    "height": 664,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1176
+   },
+   {
+    "height": 664,
+    "hz": 50,
+    "rate": 50,
+    "width": 1176
+   },
+   {
+    "height": 600,
+    "hz": 75,
+    "rate": 75,
+    "width": 800
+   },
+   {
+    "height": 600,
+    "hz": 60,
+    "rate": 60,
+    "width": 800
+   },
+   {
+    "height": 576,
+    "hz": 50,
+    "rate": 50,
+    "width": 720
+   },
+   {
+    "height": 480,
+    "hz": 60,
+    "rate": 60,
+    "width": 720
+   },
+   {
+    "height": 480,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 720
+   },
+   {
+    "height": 480,
+    "hz": 75,
+    "rate": 75,
+    "width": 640
+   },
+   {
+    "height": 480,
+    "hz": 60,
+    "rate": 60,
+    "width": 640
+   },
+   {
+    "height": 480,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 640
+   }
+  ],
+  "name": "<screen>",
+  "new": true,
+  "notes": [
+   "SDR screen: HDR videos are converted to SDR.",
+   "A 24 Hz mode is only offered at a lower resolution: 23.976 / 24 Hz at 1920×1080."
+  ],
+  "peak_nits": null,
+  "refresh_den": 1000,
+  "refresh_num": 59972,
+  "screen_hdr": false,
+  "width": 2560
+ },
+ "drawing": {
+  "mode": "none",
+  "since": null,
+  "stopped_now": false,
+  "value": null
+ },
+ "elSupported": true,
+ "file": {
+  "aspect_ratio": 1.7777777777777777,
+  "bit_depth": 10,
+  "codec": "hevc",
+  "dolby_vision": null,
+  "frame_rate": 23.976023976023978,
+  "hdr10_plus": false,
+  "hdr10_plus_metadata": null,
+  "height": 1080,
+  "interlaced": false,
+  "mastering_peak_nits": null,
+  "max_cll": null,
+  "max_fall": null,
+  "profile": "Main 10",
+  "stereo": null,
+  "stream_index": 0,
+  "transfer": "sdr",
+  "width": 1920
+ },
+ "fullscreen": false,
+ "level": {
+  "af": "",
+  "boost": null,
+  "layout": "5.1",
+  "level": {
+   "dialogue": false,
+   "levelling": "off"
+  },
+  "notApplied": null,
+  "ready": true
+ },
+ "load": {
+  "cpu_percent": 37.7,
+  "decode_percent": 8.3,
+  "gpu_percent": 8.3,
+  "gpu_source": "Windows' GPU engine counters",
+  "read_ms": 1.41
+ },
+ "mpv": {
+  "audio-bitrate": 217515,
+  "audio-codec-name": "aac",
+  "audio-delay": 0,
+  "audio-device": "auto/<device>",
+  "audio-exclusive": false,
+  "audio-out-params/channel-count": 2,
+  "audio-out-params/channels": "stereo",
+  "audio-out-params/format": "float",
+  "audio-out-params/samplerate": 48000,
+  "audio-params/channel-count": 6,
+  "audio-params/channels": "5.1",
+  "audio-params/format": "floatp",
+  "audio-params/samplerate": 48000,
+  "audio-speed-correction": 1,
+  "avsync": -3.981789512069733e-05,
+  "cache-speed": 0,
+  "container-fps": 23.976024627685547,
+  "cscale": "spline36",
+  "current-ao": "wasapi",
+  "current-tracks/video/dolby-vision-profile": null,
+  "current-vo": "gpu-next",
+  "deband": false,
+  "decoder-frame-drop-count": 0,
+  "deinterlace": "auto",
+  "deinterlace-active": false,
+  "demuxer-cache-duration": 1268.1001666666666,
+  "display-fps": 59.972,
+  "display-fps-override": 0,
+  "display-height": 1600,
+  "display-width": 2560,
+  "dither-depth": "auto",
+  "dscale": "mitchell",
+  "duration": 1288.127,
+  "estimated-display-fps": null,
+  "estimated-vf-fps": 23.976023976024017,
+  "frame-drop-count": 0,
+  "gpu-api": "d3d11",
+  "hdr-compute-peak": "yes",
+  "hwdec-current": "d3d11va",
+  "mistimed-frame-count": null,
+  "osd-dimensions/h": 1529,
+  "osd-dimensions/mb": 45,
+  "osd-dimensions/ml": 0,
+  "osd-dimensions/mr": 0,
+  "osd-dimensions/mt": 44,
+  "osd-dimensions/w": 2560,
+  "paused-for-cache": false,
+  "scale": "spline36",
+  "scaler-resizes-only": true,
+  "target-colorspace-hint": "no",
+  "target-colorspace-hint-mode": "source",
+  "time-pos": 19.561208333333333,
+  "tone-mapping": "bt.2390",
+  "video-bitrate": 1209750,
+  "video-codec": "H.265 / HEVC (High Efficiency Video Coding)",
+  "video-format": "hevc",
+  "video-frame-info/interlaced": false,
+  "video-out-params/avg-pq-y": null,
+  "video-out-params/max-pq-y": null,
+  "video-params/avg-pq-y": null,
+  "video-params/chroma-location": "mpeg2/4/h264",
+  "video-params/colorlevels": "limited",
+  "video-params/colormatrix": "bt.709",
+  "video-params/gamma": "bt.1886",
+  "video-params/h": 1080,
+  "video-params/hw-pixelformat": "p010",
+  "video-params/max-cll": null,
+  "video-params/max-fall": null,
+  "video-params/max-luma": null,
+  "video-params/max-pq-y": null,
+  "video-params/min-luma": null,
+  "video-params/pixelformat": "d3d11",
+  "video-params/primaries": "bt.709",
+  "video-params/scene-avg": null,
+  "video-params/scene-max-b": null,
+  "video-params/scene-max-g": null,
+  "video-params/scene-max-r": null,
+  "video-params/sig-peak": 0,
+  "video-params/w": 1920,
+  "video-sync": "audio",
+  "video-target-params/gamma": "bt.1886",
+  "video-target-params/max-luma": 80,
+  "video-target-params/primaries": "bt.709",
+  "vo-delayed-frame-count": 0,
+  "vsync-jitter": null
+ },
+ "passes": {
+  "error": null,
+  "value": "{\"fresh\":[{\"desc\":\"map frame (hwdec)\",\"last\":520192,\"avg\":546836,\"peak\":2422784,\"count\":256},{\"desc\":\"ortho (vert) upscaling (spline36)\",\"last\":234496,\"avg\":226036,\"peak\":784384,\"count\":256},{\"desc\":\"ortho (horiz) upscaling (spline36), color decoding\",\"last\":1033216,\"avg\":802536,\"peak\":2630656,\"count\":256},{\"desc\":\"ortho (vert) upscaling (spline36)\",\"last\":1288192,\"avg\":1121924,\"peak\":3632128,\"count\":256},{\"desc\":\"ortho (horiz) upscaling (spline36), color encoding, dithering (10 bits)\",\"last\":1492992,\"avg\":1516944,\"peak\":8333312,\"count\":256}],\"redraw\":[{\"desc\":\"frame mixing (1 frame), color encoding, dithering (10 bits)\",\"last\":0,\"avg\":0,\"peak\":0,\"count\":0}]}"
+ },
+ "screen": {
+  "exact_rate": 59.972,
+  "gdi_name": "\\\\.\\DISPLAY3",
+  "hdr": "unsupported",
+  "height": 1600,
+  "hz": 60,
+  "link_bits": 10,
+  "link_encoding": "RGB",
+  "modes": [
+   {
+    "height": 1600,
+    "hz": 60,
+    "rate": 60,
+    "width": 2560
+   },
+   {
+    "height": 1440,
+    "hz": 60,
+    "rate": 60,
+    "width": 2560
+   },
+   {
+    "height": 1536,
+    "hz": 60,
+    "rate": 60,
+    "width": 2048
+   },
+   {
+    "height": 1440,
+    "hz": 60,
+    "rate": 60,
+    "width": 1920
+   },
+   {
+    "height": 1200,
+    "hz": 60,
+    "rate": 60,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 60,
+    "rate": 60,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 50,
+    "rate": 50,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 24,
+    "rate": 24,
+    "width": 1920
+   },
+   {
+    "height": 1080,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1920
+   },
+   {
+    "height": 1200,
+    "hz": 60,
+    "rate": 60,
+    "width": 1600
+   },
+   {
+    "height": 1050,
+    "hz": 60,
+    "rate": 60,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 50,
+    "rate": 50,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 24,
+    "rate": 24,
+    "width": 1680
+   },
+   {
+    "height": 1050,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1680
+   },
+   {
+    "height": 1024,
+    "hz": 60,
+    "rate": 60,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 50,
+    "rate": 50,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 24,
+    "rate": 24,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1600
+   },
+   {
+    "height": 1080,
+    "hz": 60,
+    "rate": 60,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 50,
+    "rate": 50,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 24,
+    "rate": 24,
+    "width": 1440
+   },
+   {
+    "height": 1080,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 60,
+    "rate": 60,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 50,
+    "rate": 50,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 24,
+    "rate": 24,
+    "width": 1600
+   },
+   {
+    "height": 900,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1600
+   },
+   {
+    "height": 1024,
+    "hz": 75,
+    "rate": 75,
+    "width": 1280
+   },
+   {
+    "height": 1024,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 900,
+    "hz": 60,
+    "rate": 60,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 50,
+    "rate": 50,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 24,
+    "rate": 24,
+    "width": 1440
+   },
+   {
+    "height": 900,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1440
+   },
+   {
+    "height": 960,
+    "hz": 75,
+    "rate": 75,
+    "width": 1280
+   },
+   {
+    "height": 960,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 50,
+    "rate": 50,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 24,
+    "rate": 24,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1366
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 50,
+    "rate": 50,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 24,
+    "rate": 24,
+    "width": 1360
+   },
+   {
+    "height": 768,
+    "hz": 23,
+    "rate": 23.976023976023978,
+    "width": 1360
+   },
+   {
+    "height": 800,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 864,
+    "hz": 75,
+    "rate": 75,
+    "width": 1152
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 720,
+    "hz": 60,
+    "rate": 60,
+    "width": 1280
+   },
+   {
+    "height": 720,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1280
+   },
+   {
+    "height": 720,
+    "hz": 50,
+    "rate": 50,
+    "width": 1280
+   },
+   {
+    "height": 768,
+    "hz": 75,
+    "rate": 75,
+    "width": 1024
+   },
+   {
+    "height": 768,
+    "hz": 60,
+    "rate": 60,
+    "width": 1024
+   },
+   {
+    "height": 664,
+    "hz": 60,
+    "rate": 60,
+    "width": 1176
+   },
+   {
+    "height": 664,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 1176
+   },
+   {
+    "height": 664,
+    "hz": 50,
+    "rate": 50,
+    "width": 1176
+   },
+   {
+    "height": 600,
+    "hz": 75,
+    "rate": 75,
+    "width": 800
+   },
+   {
+    "height": 600,
+    "hz": 60,
+    "rate": 60,
+    "width": 800
+   },
+   {
+    "height": 576,
+    "hz": 50,
+    "rate": 50,
+    "width": 720
+   },
+   {
+    "height": 480,
+    "hz": 60,
+    "rate": 60,
+    "width": 720
+   },
+   {
+    "height": 480,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 720
+   },
+   {
+    "height": 480,
+    "hz": 75,
+    "rate": 75,
+    "width": 640
+   },
+   {
+    "height": 480,
+    "hz": 60,
+    "rate": 60,
+    "width": 640
+   },
+   {
+    "height": 480,
+    "hz": 59,
+    "rate": 59.94005994005994,
+    "width": 640
+   }
+  ],
+  "native": [
+   2560,
+   1600
+  ],
+  "rate": 60,
+  "signal": [
+   2560,
+   1600,
+   59.972
+  ],
+  "width": 2560
+ },
+ "spdifHeld": null,
+ "start": {
+  "ms": 850,
+  "shown": true
+ },
+ "stepDown": {
+  "level": 0,
+  "percent": null
+ },
+ "stereo": null,
+ "subDelay": {
+  "ms": 0,
+  "speed": 1
+ },
+ "switched": null,
+ "switches": {
+  "hdr": true,
+  "refresh": true,
+  "resolution": "auto"
+ },
+ "system": "Windows",
+ "tracks": {
+  "audio": {
+   "track": "English · 5.1 · AAC",
+   "why": "your choice for this title, made while watching it"
+  },
+  "sub": {
+   "track": "off",
+   "why": "subtitles off: your choice for this title"
+  }
+ },
+ "webview": {
+  "dpr": 1,
+  "hdr": false,
+  "height": 1600,
+  "width": 2560
+ }
+}

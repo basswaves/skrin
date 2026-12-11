@@ -5534,3 +5534,24 @@ again (larger, smaller). A controller (no number keys) goes down it from the
 panel opened through Audio & subtitles, where Down moves row by row; the
 player's `nearest` scroll now keeps the ring clear of the fade through the
 body's `scroll-padding`. Proven in e2e/details-panel (four ways, both engines).
+
+## The stats panel reads a snapshot, then words it (2026-12-11)
+
+The desktop panel's refresh was one 540-line function: about 80 mpv reads,
+the screen, the sound device, the settings and Skrin's own state, interleaved
+with the wording of every row. The small wording helpers were tested; the
+whole was not, because it could not run without mpv — and the panel's recent
+"said the wrong thing" fixes landed in exactly that part. It is now two steps,
+the shape Android already had (`playerFacts` → `media3Groups`):
+`readStatsFacts` (statsFacts.ts) reads one plain JSON snapshot, and
+`describeStats` (stats.ts) turns it into the rows, the output check and the
+graphs' sample, reading nothing — not even the webview's scale, which is in
+the snapshot too. Snapshots recorded on the real player (an HDR Dolby Vision
+film on an SDR screen and an SDR film on Windows, the test pattern on Linux)
+are kept in src/player/fixtures/ with each panel's whole text beside them, so
+a change to the wording is a diff to read; a test makes any other situation
+by editing one (24 Hz, an HDR screen). `shareableFacts` takes the screen's,
+the sound device's and the sound server's names out first, and the file's
+path never comes in. Proven unchanged by dumping every tab of the mock panel
+before and after, SDR and HDR: identical but for the start time, which varies
+from run to run anyway.

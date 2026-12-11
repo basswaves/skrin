@@ -7,7 +7,16 @@
  */
 import type { StatRow } from './stats';
 
-let last: { ms: number | null; shown: boolean } = { ms: null, shown: false };
+/** The start as this session knows it: the time to the first picture, and whether one came. */
+export interface StartState {
+  ms: number | null;
+  shown: boolean;
+}
+
+let last: StartState = { ms: null, shown: false };
+
+/** A copy of what is known now, for the stats panel's snapshot (statsFacts.ts). */
+export const startState = (): StartState => ({ ...last });
 
 /** What the session knows now; the log line once a figure arrives. */
 export function noteStart(ms: number | null, shown: boolean, path: string): void {
@@ -25,6 +34,11 @@ export function startWords(ms: number): string {
 
 /** The details panel's row. */
 export function startRow(): StatRow {
+  return startRowFor(last);
+}
+
+/** The Start row for a known state. */
+export function startRowFor(last: StartState): StatRow {
   if (last.ms !== null) {
     return {
       label: 'Start',

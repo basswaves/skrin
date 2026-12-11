@@ -201,22 +201,22 @@ export const MPV_PROPERTIES = {
   'video-params/colormatrix': { read: 'string' },
   'video-params/gamma': { read: 'string' },
   'video-params/h': { read: 'int64' },
-  /** The frame format under hardware decode; read it with readPixelFormat() (engine.ts). */
+  /** The frame format under hardware decode; read it with pixelFormatOf() (engine.ts). */
   'video-params/hw-pixelformat': { read: 'string' },
   'video-params/max-cll': { read: 'double' },
   'video-params/max-fall': { read: 'double' },
-  /** Reads 0 on SDR rather than going absent: read it with readPeak() (engine.ts). */
+  /** Reads 0 on SDR rather than going absent: read it with peakOf() (engine.ts). */
   'video-params/max-luma': { read: 'double' },
   'video-params/max-pq-y': { read: 'double' },
   'video-params/min-luma': { read: 'double' },
-  /** The surface type under hardware decode (d3d11); read it with readPixelFormat() (engine.ts). */
+  /** The surface type under hardware decode (d3d11); read it with pixelFormatOf() (engine.ts). */
   'video-params/pixelformat': { read: 'string' },
   'video-params/primaries': { read: 'string' },
   'video-params/scene-avg': { read: 'double' },
   'video-params/scene-max-b': { read: 'double' },
   'video-params/scene-max-g': { read: 'double' },
   'video-params/scene-max-r': { read: 'double' },
-  /** Reads 0 on SDR rather than going absent: read it with readPeak() (engine.ts). */
+  /** Reads 0 on SDR rather than going absent: read it with peakOf() (engine.ts). */
   'video-params/sig-peak': { read: 'double' },
   'video-params/w': { read: 'int64' },
   'video-sync': { read: 'string', set: true },
@@ -224,7 +224,7 @@ export const MPV_PROPERTIES = {
     read: 'string',
     olderMpv: 'Newer than mpv 0.37; the HDR row says not known.',
   },
-  /** Reads 0 when not known rather than going absent: read it with readPeak() (engine.ts). */
+  /** Reads 0 when not known rather than going absent: read it with peakOf() (engine.ts). */
   'video-target-params/max-luma': {
     read: 'double',
     olderMpv: 'Newer than mpv 0.37; the HDR row says not known.',

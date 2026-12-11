@@ -129,7 +129,7 @@ subsampled source test as not subsampled — which is exactly the sort of wrong
 answer a diagnostic panel must not give.
 
 **Do:** prefer `hw-pixelformat`, fall back to `pixelformat`.
-`readPixelFormat()` in engine.ts does it (2026-12-11).
+`pixelFormatOf()` in engine.ts does it (2026-12-11).
 
 ### A chapter with no title is titled "(unnamed)"
 
@@ -198,7 +198,7 @@ rely on it. mpv itself does read the stream's stereo tag
 null-check passes them straight through and the panel confidently states
 "0.00× SDR white". Treat non-positive as absent, and gate on the transfer
 function instead.
-`readPeak()` in engine.ts does it (2026-12-11).
+`peakOf()` in engine.ts does it (2026-12-11).
 
 ### Dropped frames the graphics card did not cause
 

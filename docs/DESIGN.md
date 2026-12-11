@@ -158,8 +158,12 @@ src/
                  are about mpv itself — stats, output check, sound routing,
                  HDR hint, frame timing — which another engine would
                  replace rather than imitate.
-                 its track and chapter readers and stats.ts read mpv as
-                 flat scalars only; on Android, media3.ts is the engine and
+                 its track and chapter readers and statsFacts.ts read mpv as
+                 flat scalars only; the stats panel is two steps, as on
+                 Android: statsFacts.ts reads one plain snapshot (mpv, the
+                 system, Skrin's own state) and stats.ts words it, reading
+                 nothing, so snapshots recorded on the real player replay
+                 in tests (src/player/fixtures/); on Android, media3.ts is the engine and
                  statsMedia3.ts builds the details panel from Media3's own
                  facts;
                  skip.ts continues the credits ladder past the marker Rust

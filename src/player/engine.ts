@@ -1122,33 +1122,25 @@ export async function readProperty<W extends MpvReadable>(name: W): Promise<Valu
   }
 }
 
-/** A read of catalogued properties: `readProperty`, or the stats panel's batch. */
-export type MpvReader = <W extends MpvReadable>(name: W) => Promise<ValueOf<W> | null>;
-
 /**
- * The picture's pixel format. Under hardware decode `video-params/pixelformat`
- * is the surface type (`d3d11`) and the frame's format is `hw-pixelformat`;
- * reading only the first loses the bit depth (GOTCHAS). `surface` is set only
- * when the two differ that way.
+ * The picture's pixel format from mpv's two answers. Under hardware decode
+ * `video-params/pixelformat` is the surface type (`d3d11`) and the frame's
+ * format is `hw-pixelformat`; reading only the first loses the bit depth
+ * (GOTCHAS). `surface` is set only when the two differ that way.
  */
-export async function readPixelFormat(
-  read: MpvReader = readProperty
-): Promise<{ format: string | null; surface: string | null }> {
-  const surface = await read('video-params/pixelformat');
-  const frame = await read('video-params/hw-pixelformat');
+export function pixelFormatOf(
+  surface: string | null,
+  frame: string | null
+): { format: string | null; surface: string | null } {
   return { format: frame ?? surface, surface: frame ? surface : null };
 }
 
 /**
- * A peak-brightness property, or null when there is none: mpv reads 0 on SDR
- * rather than going absent (GOTCHAS).
+ * A peak-brightness answer (`max-luma`, `sig-peak`), or null when there is
+ * none: mpv reads 0 on SDR rather than going absent (GOTCHAS).
  */
-export async function readPeak(
-  name: 'video-params/max-luma' | 'video-params/sig-peak' | 'video-target-params/max-luma',
-  read: MpvReader = readProperty
-): Promise<number | null> {
-  const value = await read(name);
-  return value !== null && value > 0 ? value : null;
+export function peakOf(value: number | null | undefined): number | null {
+  return value !== null && value !== undefined && value > 0 ? value : null;
 }
 
 /** mpv's own event stream, unfiltered — for the self-test's timeline only. */
