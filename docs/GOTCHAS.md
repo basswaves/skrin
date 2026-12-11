@@ -3865,3 +3865,13 @@ opened both ways a `key` per way, so the dialog is a new mount (Player.tsx).
 its ring moves up and down only. **Do:** put new controls on their own row,
 under the head (`.stats-copy`). Also: a test that finds a button by its name
 loses it when the label changes ("copy facts" → "copied"); find it by class.
+
+### ffprobe cannot see AV1 film grain, and `-color_trc` on the encoder is not enough
+
+AV1 film grain lives in the frame headers; `ffprobe -show_frames` shows no
+side data for it, so a badge for grain would be a guess. Say nothing. Also,
+making HDR test clips: `-color_trc smpte2084` on libsvtav1 / libvpx-vp9 left
+the file `unknown` (SDR to Skrin); set it in the filter instead
+(`setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc`,
+`scripts/make-format-clips.sh`). The Linux test PC has libmpv but no `mpv`
+binary: read its `decoder-list` through python ctypes on `libmpv.so.2`.

@@ -18,6 +18,7 @@ import type { Release } from '../library/release';
 import type { Studio } from './api';
 import { sourceLabel } from '../library/release';
 import { leftEye, stereoLayoutLabel, stereoOf } from '../library/stereo';
+import { badgeCodec, chromaLabel } from './codecNames';
 
 // ---- what Rust sends (probe.rs → MediaDetails, FileFacts) ------------------
 
@@ -67,6 +68,8 @@ export interface VideoDetails {
   width: number;
   height: number;
   bit_depth: number | null;
+  /** `4:2:0`, `4:2:2`, `4:4:4`, from the pixel format; absent before probe version 5 and on Android. */
+  chroma?: string | null;
   frame_rate: number | null;
   interlaced: boolean;
   aspect_ratio: number | null;
@@ -182,16 +185,6 @@ export function resolutionLabel(width: number, height: number, interlaced: boole
   if (width >= 1200 || height >= 700) return `720${scan}`;
   return `${height}${scan}`;
 }
-
-const CODECS: Record<string, string> = {
-  hevc: 'HEVC',
-  h264: 'AVC',
-  av1: 'AV1',
-  vp9: 'VP9',
-  vc1: 'VC-1',
-  mpeg2video: 'MPEG-2',
-  mpeg4: 'MPEG-4',
-};
 
 /** Rates as the industry names them; anything else to three decimals. */
 const FRAME_RATES = [23.976, 24, 25, 29.97, 30, 47.952, 48, 50, 59.94, 60, 100, 119.88, 120];
@@ -376,10 +369,13 @@ export function buildBadges(
     if (stereo) {
       picture.push({ label: '3D', value: stereoLayoutLabel(stereo, leftEye(stereo, video)) });
     }
-    const codec = CODECS[video.codec] ?? video.codec.toUpperCase();
+    const codec = badgeCodec(video.codec);
+    const chroma = chromaLabel(video.chroma);
     picture.push({
       label: 'Video',
-      value: video.bit_depth ? `${codec} ${video.bit_depth}-bit` : codec,
+      value: [video.bit_depth ? `${codec} ${video.bit_depth}-bit` : codec, chroma]
+        .filter(Boolean)
+        .join(' · '),
     });
     if (video.frame_rate) {
       picture.push({ label: 'Frame rate', value: frameRateLabel(video.frame_rate) });

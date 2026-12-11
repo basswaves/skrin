@@ -46,11 +46,12 @@ use tauri::{Emitter, Manager};
 /// 2: the video's stream index, which the aspect measurement needs.
 /// 3: Dolby Vision's and HDR10+'s own metadata (`dynamic_hdr.rs`).
 /// 4: 3D — the stream's stereo tag, MVC (`Video::stereo`).
+/// 5: the chroma (`Video::chroma`); a computer's library is read again.
 /// 5, Android only: Atmos inside TrueHD and E-AC-3, from the sound's own
 ///    bytes (`object_audio.rs`). ffprobe already said so on a computer, so a
 ///    computer's library is not read again for it.
 #[cfg(not(target_os = "android"))]
-pub const PROBE_VERSION: i64 = 4;
+pub const PROBE_VERSION: i64 = 5;
 #[cfg(target_os = "android")]
 pub const PROBE_VERSION: i64 = 5;
 
@@ -86,6 +87,11 @@ pub struct Video {
     pub width: u32,
     pub height: u32,
     pub bit_depth: Option<u8>,
+    /// `4:2:0`, `4:2:2` or `4:4:4`, from the pixel format. Absent before
+    /// version 5, for a pixel format that says no (palette) and on Android,
+    /// which is not told it.
+    #[serde(default)]
+    pub chroma: Option<String>,
     /// Frames per second: 23.976… is kept as 24000/1001 works out, not rounded.
     pub frame_rate: Option<f64>,
     pub interlaced: bool,
@@ -349,6 +355,25 @@ fn bit_depth(stream: &Stream) -> Option<u8> {
     }
 }
 
+/// The chroma layout, from the pixel format's own name: `yuv444p12le` is
+/// 4:4:4, `yuv422p10le` 4:2:2, `yuv420p`, `nv12` and `p010le` 4:2:0. RGB
+/// (`gbrp`, `rgb24`) keeps all three channels whole, so it is 4:4:4. A name
+/// not known gives nothing: never a guess.
+fn chroma(stream: &Stream) -> Option<String> {
+    let format = stream.pix_fmt.as_deref()?;
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| format.starts_with(p));
+    let layout = if starts(&["yuv444", "yuva444", "nv24", "nv42", "p410", "p416", "gbr", "rgb", "bgr"]) {
+        "4:4:4"
+    } else if starts(&["yuv422", "yuva422", "nv16", "p210", "p216"]) {
+        "4:2:2"
+    } else if starts(&["yuv420", "yuva420", "nv12", "nv21", "p010", "p012", "p016"]) {
+        "4:2:0"
+    } else {
+        return None;
+    };
+    Some(layout.to_string())
+}
+
 fn transfer(stream: &Stream) -> Transfer {
     match stream.color_transfer.as_deref() {
         Some("smpte2084") => Transfer::Pq,
@@ -585,6 +610,7 @@ fn details_from(probe: ProbeOutput, frames: Option<FramesOutput>) -> MediaDetail
             width,
             height,
             bit_depth: bit_depth(stream),
+            chroma: chroma(stream),
             frame_rate: frame_rate(stream),
             interlaced: stream
                 .field_order
@@ -1268,6 +1294,24 @@ mod tests {
     }
 
     #[test]
+    fn chroma_comes_from_the_pixel_format_and_is_never_guessed() {
+        let of = |fmt: &str| {
+            chroma(&Stream { pix_fmt: Some(fmt.into()), ..Default::default() })
+        };
+        assert_eq!(of("yuv420p").as_deref(), Some("4:2:0"));
+        assert_eq!(of("yuv420p10le").as_deref(), Some("4:2:0"));
+        assert_eq!(of("p010le").as_deref(), Some("4:2:0"));
+        assert_eq!(of("nv12").as_deref(), Some("4:2:0"));
+        assert_eq!(of("yuv422p10le").as_deref(), Some("4:2:2"));
+        assert_eq!(of("p210le").as_deref(), Some("4:2:2"));
+        assert_eq!(of("yuv444p12le").as_deref(), Some("4:4:4"));
+        assert_eq!(of("gbrp10le").as_deref(), Some("4:4:4"));
+        assert_eq!(of("pal8"), None);
+        assert_eq!(of("gray10le"), None);
+        assert_eq!(chroma(&Stream::default()), None);
+    }
+
+    #[test]
     fn bit_depth_comes_from_the_pixel_format_when_nothing_else_says() {
         let depth = |fmt: &str| {
             bit_depth(&Stream {
@@ -1751,5 +1795,42 @@ mod tests {
         assert_eq!(d.audio[0].codec, "ac3");
         assert_eq!(d.audio[0].channels, Some(6));
         assert_eq!(d.audio[0].language.as_deref(), Some("eng"));
+    }
+
+    /// The newer formats, read from files ffmpeg makes here (the same clips
+    /// as scripts/make-format-clips.sh): the names ffprobe gives them and
+    /// what the probe keeps.
+    #[test]
+    #[ignore = "needs ffmpeg with libvvenc, libsvtav1, libvpx-vp9, libx265 on PATH"]
+    fn reads_the_newer_formats() {
+        let dir = std::env::temp_dir().join(format!("kinema-formats-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |name: &str, vf: &str, encoder: &[&str]| {
+            let file = dir.join(name);
+            let status = Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24"])
+                .args(["-t", "1", "-vf", vf])
+                .args(encoder)
+                .arg(&file)
+                .status()
+                .expect("ffmpeg");
+            assert!(status.success(), "{name}");
+            probe(Path::new("ffmpeg"), &file).expect("probe").video.unwrap()
+        };
+        let hdr = "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,format=yuv420p10le";
+        let v = make("vvc.mkv", hdr, &["-c:v", "libvvenc", "-preset", "faster"]);
+        assert_eq!((v.codec.as_str(), v.bit_depth, v.transfer), ("vvc", Some(10), Transfer::Pq));
+        assert_eq!(v.chroma.as_deref(), Some("4:2:0"));
+        let v = make("av1.mkv", hdr, &["-c:v", "libsvtav1"]);
+        assert_eq!((v.codec.as_str(), v.bit_depth, v.transfer), ("av1", Some(10), Transfer::Pq));
+        let v = make("vp9.webm", hdr, &["-c:v", "libvpx-vp9", "-deadline", "realtime"]);
+        assert_eq!((v.codec.as_str(), v.bit_depth, v.transfer), ("vp9", Some(10), Transfer::Pq));
+        let v = make("12.mkv", "format=yuv420p12le", &["-c:v", "libx265", "-x265-params", "log-level=error"]);
+        assert_eq!((v.codec.as_str(), v.bit_depth), ("hevc", Some(12)));
+        let v = make("444.mkv", "format=yuv444p", &["-c:v", "libx264"]);
+        assert_eq!((v.codec.as_str(), v.chroma.as_deref()), ("h264", Some("4:4:4")));
+        let v = make("422.mov", "format=yuv422p10le", &["-c:v", "prores_ks"]);
+        assert_eq!((v.codec.as_str(), v.chroma.as_deref(), v.bit_depth), ("prores", Some("4:2:2"), Some(10)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

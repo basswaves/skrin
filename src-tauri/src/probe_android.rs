@@ -209,6 +209,8 @@ fn video_from(raw: &RawFacts, index: usize) -> Video {
         width,
         height,
         bit_depth,
+        // Media3 does not say it; no badge rather than a guess.
+        chroma: None,
         frame_rate: t.frame_rate.filter(|r| *r > 0.0).map(snap_rate),
         interlaced: false,
         // Only where the file states its pixels' shape; square is not assumed.

@@ -374,3 +374,27 @@ describe('the folder rule', () => {
     ).toEqual(['A.Film.2014.mp4']);
   });
 });
+
+describe('newer formats on the Video badge', () => {
+  const video = (extra: Partial<VideoDetails>): FileFacts =>
+    facts({ details: { ...facts().details!, video: { ...VIDEO_4K, ...extra } } });
+  const videoTile = (extra: Partial<VideoDetails>) =>
+    buildBadges(video(extra), null)
+      .flatMap((r) => r.badges)
+      .find((b) => b.label === 'Video')?.value;
+
+  it('names VVC and AV1 and VP9', () => {
+    expect(videoTile({ codec: 'vvc', bit_depth: 10 })).toBe('VVC 10-bit');
+    expect(videoTile({ codec: 'av1', bit_depth: 10 })).toBe('AV1 10-bit');
+    expect(videoTile({ codec: 'vp9', bit_depth: 10 })).toBe('VP9 10-bit');
+  });
+  it('says 12-bit and the chroma where it is not 4:2:0', () => {
+    expect(videoTile({ codec: 'hevc', bit_depth: 12 })).toBe('HEVC 12-bit');
+    expect(videoTile({ codec: 'h264', bit_depth: 8, chroma: '4:4:4' })).toBe('AVC 8-bit · 4:4:4');
+    expect(videoTile({ codec: 'prores', bit_depth: 10, chroma: '4:2:2' })).toBe('ProRes 10-bit · 4:2:2');
+  });
+  it('leaves 4:2:0 and an unread chroma unsaid', () => {
+    expect(videoTile({ codec: 'hevc', bit_depth: 10, chroma: '4:2:0' })).toBe('HEVC 10-bit');
+    expect(videoTile({ codec: 'hevc', bit_depth: 10, chroma: null })).toBe('HEVC 10-bit');
+  });
+});

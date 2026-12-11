@@ -32,6 +32,7 @@
  */
 import { mpvGet } from './engine';
 import { samePath } from './session';
+import { plainCodec } from '../ui/codecNames';
 
 /** What the check needs to know about one track, as mpv lists it. */
 export interface TrackFacts {
@@ -217,14 +218,6 @@ export function otherSoundPlays(
 // ---- words ---------------------------------------------------------------------
 
 const NAMES: Record<string, string> = {
-  hevc: 'HEVC',
-  h264: 'H.264',
-  av1: 'AV1',
-  vp9: 'VP9',
-  vp8: 'VP8',
-  vc1: 'VC-1',
-  mpeg2video: 'MPEG-2',
-  mpeg4: 'MPEG-4',
   eac3: 'E-AC-3',
   ac3: 'AC-3',
   dts: 'DTS',
@@ -244,7 +237,7 @@ const NAMES: Record<string, string> = {
 const LEFT_OUT = new Set(['hevc', 'h264', 'eac3', 'ac3', 'dts', 'truehd']);
 
 export function codecWords(codec: string): string {
-  return NAMES[codec] ?? codec.toUpperCase();
+  return plainCodec(codec) ?? NAMES[codec] ?? codec.toUpperCase();
 }
 
 function and(words: string[]): string {

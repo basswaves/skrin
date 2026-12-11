@@ -21,6 +21,7 @@ import {
   type FileFacts,
 } from '../ui/badges';
 import { initParser } from './parse';
+import { badgeCodec } from '../ui/codecNames';
 import { readRelease, sourceLabel, type Release } from './release';
 
 export interface VersionFile {
@@ -100,8 +101,6 @@ function hdrWord(facts: FileFacts | null): string | null {
   return null;
 }
 
-const CODEC_WORDS: Record<string, string> = { hevc: 'HEVC', h264: 'AVC', av1: 'AV1', vp9: 'VP9' };
-
 /**
  * Names each file in Skrin's words, from the badges' facts: resolution, HDR
  * and edition; where two would read the same, the video codec, then the
@@ -117,7 +116,7 @@ export function nameVersions(files: FileRead[]): Version[] {
     const hdr = hdrWord(facts);
     if (hdr) base.push(hdr);
     base.push(...(release?.editions ?? []));
-    const codec = video ? (CODEC_WORDS[video.codec] ?? video.codec.toUpperCase()) : null;
+    const codec = video ? (badgeCodec(video.codec)) : null;
     const source = release ? sourceLabel(release) : null;
     // Last, the file's own name: what tells two apart when nothing Skrin
     // reads does (an edition guessit does not know, two alike encodes).

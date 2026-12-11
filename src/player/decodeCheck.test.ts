@@ -228,3 +228,11 @@ describe('confirmNoFrames', () => {
     expect(confirmNoFrames(none, 'a.ts', null, 0).verdict).toEqual(none);
   });
 });
+
+describe('VVC wording', () => {
+  it('names VVC with its other name, and does not point to a "full build" for it', () => {
+    const notice = cannotDecodeNotice([{ kind: 'video', codec: 'vvc', profile: null, why: 'no-decoder' }], 'Linux');
+    expect(notice).toContain('cannot decode VVC (H.266) video, so there is no picture');
+    expect(notice).not.toMatch(/full build|leave/);
+  });
+});

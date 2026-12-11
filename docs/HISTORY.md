@@ -5637,3 +5637,31 @@ switch there would change nothing. Household setting, not per profile: it is
 about the computer at the desk. Skrin never lies, so the refresh-rate and HDR
 settings (Windows) and the details panel now say that matching waits for
 full screen while a video plays in a window, and where the switch is.
+
+## Newer formats named from the file (round 18 B, 2026-12-11)
+
+Names come from one table now (`src/ui/codecNames.ts`): the badge word
+(`AVC`, `VVC`, `ProRes`, `APV`) and the sentence word (`H.264`, `VVC
+(H.266)`) for badges, version names and the "cannot decode" line; a codec not
+in it shows its own name in capitals, never a guess. New: VVC, VP8, ProRes,
+APV. **Chroma** is a new probe fact (`Video::chroma`, from the pixel
+format's name; probe version 5 on computers): the Video tile says `· 4:2:2`
+or `· 4:4:4` and says nothing for 4:2:0, which is nearly every film. 12-bit
+needed nothing (the depth was already read). Android's Media3 does not say
+chroma, so its tile has none. **Not claimed, because the file cannot show
+it:** AV1 film grain (ffprobe shows no grain parameters; the decoder applies
+them — mpv does, grain is part of AV1's decoding), and Dolby Vision / HDR10+
+inside AV1, which the existing readers already name where ffprobe reports a
+DOVI record or HDR10+ frames; no clip with either could be generated (no
+encoder here), so those two are unproven.
+
+What decodes where (read from the real players, 2026-12-11): the shipped
+Windows libmpv plays VVC (native decoder, software, "not on hwdec whitelist"),
+AV1 (dav1d), VP9 10-bit HDR, HEVC 12-bit, H.264 4:4:4, ProRes and APV — every
+generated clip reached 1.7–2.0 s at once. The Linux test PC's system libmpv
+(Fedora, libavcodec-free 9) lists AV1, VP9, APV, ProRes, H.264, and **not VVC
+or HEVC**: decodeCheck already gates on mpv's `decoder-list`, so VVC there
+says "This system cannot decode VVC (H.266) video, so there is no picture" —
+without the "full build" pointer, which is kept to the formats known to be
+left out of such builds. Android: Media3's decoder list decides; the tile
+names what the file is, never whether it plays.
