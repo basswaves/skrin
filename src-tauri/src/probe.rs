@@ -46,7 +46,9 @@ use tauri::{Emitter, Manager};
 /// 2: the video's stream index, which the aspect measurement needs.
 /// 3: Dolby Vision's and HDR10+'s own metadata (`dynamic_hdr.rs`).
 /// 4: 3D — the stream's stereo tag, MVC (`Video::stereo`).
-/// 5: the chroma (`Video::chroma`); a computer's library is read again.
+/// 5: the chroma (`Video::chroma`). Not a re-read of everything: see
+///    [`MIN_VERSION`] — only files whose stored profile leaves 4:2:2 / 4:4:4
+///    possible are read again.
 /// 5, Android only: Atmos inside TrueHD and E-AC-3, from the sound's own
 ///    bytes (`object_audio.rs`). ffprobe already said so on a computer, so a
 ///    computer's library is not read again for it.
@@ -54,6 +56,21 @@ use tauri::{Emitter, Manager};
 pub const PROBE_VERSION: i64 = 5;
 #[cfg(target_os = "android")]
 pub const PROBE_VERSION: i64 = 5;
+
+/// Files read below this are read again, whatever they are. Below
+/// [`PROBE_VERSION`] but not below this, a file is read again only where
+/// the one new fact could differ (`pending`). On Android the two are one.
+#[cfg(not(target_os = "android"))]
+pub const MIN_VERSION: i64 = 4;
+#[cfg(target_os = "android")]
+pub const MIN_VERSION: i64 = 5;
+
+/// Profiles that are 4:2:0 by definition, so a file read before the chroma
+/// was kept, with one of these, has nothing new to learn. Anything else
+/// (`Rext`, `High 4:4:4 Predictive`, ProRes, no profile at all) is read again.
+const FOUR_TWO_ZERO_PROFILES: &str = "'Main','Main 10','Main Still Picture','High','High 10',\
+    'High 10 Intra','Constrained Baseline','Baseline','Extended','Profile 0','Profile 2',\
+    'Simple','Advanced Simple','Advanced'";
 
 /// Emitted once per file, so the scan can say how far it has got.
 pub(crate) const PROGRESS_EVENT: &str = "probe-progress";
@@ -824,7 +841,7 @@ pub(crate) struct Pending {
 /// version of this module. Matched files first: they are the ones with a
 /// detail page to show them on.
 pub(crate) fn pending(conn: &Connection) -> rusqlite::Result<Vec<Pending>> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT m.id, m.path, m.size_bytes, m.modified_at
            FROM media_files m
            LEFT JOIN media_probe p ON p.file_id = m.id
@@ -832,10 +849,14 @@ pub(crate) fn pending(conn: &Connection) -> rusqlite::Result<Vec<Pending>> {
             AND (p.file_id IS NULL
                  OR p.size_bytes <> m.size_bytes
                  OR p.modified_at <> m.modified_at
-                 OR p.probe_version < ?1)
-          ORDER BY (m.match_status = 'matched') DESC, m.id",
-    )?;
-    let rows = statement.query_map(params![PROBE_VERSION], |r| {
+                 OR p.probe_version < ?1
+                 OR (p.probe_version < ?2
+                     AND json_extract(p.details, '$.video.codec') IS NOT NULL
+                     AND COALESCE(json_extract(p.details, '$.video.profile'), '')
+                         NOT IN ({FOUR_TWO_ZERO_PROFILES})))
+          ORDER BY (m.match_status = 'matched') DESC, m.id"
+    ))?;
+    let rows = statement.query_map(params![MIN_VERSION, PROBE_VERSION], |r| {
         Ok(Pending {
             id: r.get(0)?,
             path: r.get(1)?,
@@ -1686,9 +1707,39 @@ mod tests {
         for file in pending(&conn).unwrap() {
             save(&conn, &file, &Ok(MediaDetails::default())).unwrap();
         }
-        conn.execute("UPDATE media_probe SET probe_version = ?1", [PROBE_VERSION - 1])
+        conn.execute("UPDATE media_probe SET probe_version = ?1", [MIN_VERSION - 1])
             .unwrap();
         assert_eq!(pending_ids(&conn), vec![1, 2]);
+    }
+
+    /// Version 5 added the chroma. Files read before it are read again only
+    /// where the stored profile leaves 4:2:2 / 4:4:4 possible; a plain Main /
+    /// High profile is 4:2:0 by definition, so nothing new would be learned.
+    #[test]
+    fn older_files_are_read_again_for_chroma_only_where_it_could_differ() {
+        let conn = library();
+        for file in pending(&conn).unwrap() {
+            save(&conn, &file, &Ok(MediaDetails::default())).unwrap();
+        }
+        let set = |id: i64, version: i64, video: &str| {
+            conn.execute(
+                "UPDATE media_probe SET probe_version = ?1, details = ?2 WHERE file_id = ?3",
+                params![version, format!("{{\"video\":{video}}}"), id],
+            )
+            .unwrap();
+        };
+        // 1: old read, Main 10 (always 4:2:0). 2: old read, Rext (could be 4:4:4).
+        set(1, MIN_VERSION, r#"{"codec":"hevc","profile":"Main 10"}"#);
+        set(2, MIN_VERSION, r#"{"codec":"hevc","profile":"Rext"}"#);
+        assert_eq!(pending_ids(&conn), vec![2]);
+        // A file read at the current version is never asked again, whatever it is.
+        set(2, PROBE_VERSION, r#"{"codec":"hevc","profile":"Rext"}"#);
+        assert!(pending_ids(&conn).is_empty());
+        // No profile stored: unknown, so read again; no video at all: nothing to learn.
+        set(1, MIN_VERSION, r#"{"codec":"prores","profile":null}"#);
+        assert_eq!(pending_ids(&conn), vec![1]);
+        conn.execute("UPDATE media_probe SET probe_version = ?1, details = '{\"video\":null}' WHERE file_id = 1", [MIN_VERSION]).unwrap();
+        assert!(pending_ids(&conn).is_empty());
     }
 
     /// A film in another film's folder does not take that folder's name;

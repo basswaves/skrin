@@ -500,7 +500,7 @@ SELECT kind, provider, provider_id, imdb_id, tmdb_id, season, episode, label,
 /// take seconds to answer. `size_bytes` and `modified_at` are the file as it
 /// was read: when either differs from `media_files`, the file is read again.
 /// `probe_version` does the same job for the reader itself — raising
-/// `probe::PROBE_VERSION` re-reads everything once.
+/// `probe::MIN_VERSION` re-reads everything once.
 ///
 /// `details` is NULL and `error` set when ffprobe could not read the file (a
 /// disc image, a damaged file). That is kept too, so the file is not tried on
