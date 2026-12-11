@@ -5582,3 +5582,7 @@ layout — and was turned down: the order already lived in one place, and
 Player.tsx was already mostly layout. Proven unchanged by recording every
 call to the mock backend and the player's screen while an episode started,
 plainly and in TV mode, before and after: identical.
+
+## Settings search, held to the screen (2026-12-11)
+
+The search list stays one hand-written list (settingsIndex.ts): only the open section is drawn, so it cannot be read off the screen, and rows declaring their own words would still need a check for the row someone forgot. The old guard only looked for each entry's words in the code and missed the other direction: Seek previews, Copy to another device and 3D could not be found. `e2e/settings-search-index.e2e.ts` now opens every section as Windows, Linux, Linux that can switch the screen, and Android, and fails on a setting on the screen search cannot find, an entry that lands nowhere, or one offered where its section leaves it out; text that is not a setting is named there with why.

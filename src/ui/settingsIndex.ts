@@ -5,8 +5,10 @@
  *
  * Written out rather than read from the screen, because only the open
  * section is drawn: the others are not there to read. The cost is drift, so
- * `settingsIndex.test.ts` checks that every `find` text is still written in
- * the Settings code, and the e2e flows jump to a few of them for real.
+ * `e2e/settings-search-index.e2e.ts` opens every section on every kind of
+ * system the mock can be and holds this list to what is drawn, both ways: a
+ * setting on the screen search cannot find fails, and so does an entry that
+ * lands nowhere or is offered where its section leaves it out.
  *
  * `find` is the text the jump looks for on the open section — a row's label,
  * a heading, a field's name, or a logo's name — when it is not `label`
@@ -139,6 +141,14 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     label: 'Turn HDR on for HDR videos',
     about: 'screen HDR10 Dolby Vision high dynamic range',
     when: (can) => can.display_switching,
+  },
+  {
+    section: 'picture',
+    label: '3D',
+    about: '3D films stereoscopic frame packing 3D TV projector glasses',
+    values: ['Auto', 'Side by side', 'Top and bottom'],
+    // Elsewhere the row only says 3D files play in 2D: nothing to set.
+    when: (can) => can.display_switching && can.stereo_output,
   },
   {
     section: 'picture',
@@ -413,9 +423,28 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   {
     section: 'advanced',
+    label: 'Seek previews',
+    // Its heading would land on the whole-library row below it.
+    find: 'Delete seek previews',
+    about: 'pictures above the seek bar thumbnails scrubbing storage space delete',
+    when: (can) => can.seek_previews,
+  },
+  {
+    section: 'advanced',
+    label: 'Make previews for the whole library',
+    about: 'seek previews pictures thumbnails all films in advance',
+    when: (can) => can.seek_previews && can.engine === 'mpv',
+  },
+  {
+    section: 'advanced',
     label: 'Move to a new computer',
     about: 'export import library file watch history settings playlists transfer migrate',
     when: (can) => can.folder_picker,
+  },
+  {
+    section: 'advanced',
+    label: 'Copy to another device',
+    about: 'send receive library TV home network watched where I stopped profiles playlists merge',
   },
   {
     section: 'advanced',
