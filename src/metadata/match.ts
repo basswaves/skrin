@@ -722,9 +722,9 @@ async function withAltTitles(
 /**
  * Decide which provider entry a group refers to. Deliberately fetches nothing
  * beyond the search: a group that fails to match should cost one request, and
- * the decision stays separate from the act of storing it.
+ * the decision stays separate from the act of storing it. (Exported for tests.)
  */
-async function resolveGroup(
+export async function resolveGroup(
   group: FileGroup,
   keys: ProviderKeys
 ): Promise<{
