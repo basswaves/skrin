@@ -5563,3 +5563,22 @@ rates and the start, which carry no names) as it is. `snapshotFromText` takes
 it back out of a pasted report and `replayPanel` rebuilds the panel row for
 row, so a tester's report becomes a failing test. It came after the split had
 landed, so the snapshot's shape was settled before people start pasting it.
+
+## The start of a film, as plain code with its order tested (2026-12-11)
+
+Every step from choosing a film to it playing — the resume point, the HDR
+hint, the sound's route, the subtitle timing, full screen, pausing for a
+screen switch, opening, switching, playing — and the steps once the player
+says the file is open were one effect and one event handler inside
+`usePlaybackEngine`. Each step had its own tests; the order between them had
+none that could run without a browser, and a wrong order there fails with no
+error (opened and then seeked, unpaused before the screen switched, the last
+episode's position taken as the new one's). They are now `startFilm` and
+`fileOpened` (filmStart.ts), plain code with no React in it, given the real
+steps by the hook and, in filmStart.test.ts, a stand-in that writes down
+every call in order, as a PC with mpv and as Android. The full candidate was
+bigger — one `open(film)` for everything the player does, Player.tsx cut to
+layout — and was turned down: the order already lived in one place, and
+Player.tsx was already mostly layout. Proven unchanged by recording every
+call to the mock backend and the player's screen while an episode started,
+plainly and in TV mode, before and after: identical.

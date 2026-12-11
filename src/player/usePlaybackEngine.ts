@@ -59,17 +59,22 @@ import { applyRememberedStepDown } from './stepDown';
 import { useStepDown } from './useStepDown';
 import { useSeekPreviewFill } from './seekPreview';
 import { handMouseEventsToPage, startPointerFollowingControls } from './pageMouse';
-import { resumePoint, resumeShare } from './resume';
 import { readSound, soundLost, soundLostNotice, type SoundSnapshot } from './soundWatch';
 import { audioFallbackNotice } from './systemOutput';
 import {
   discFailedMessage,
   loadFailedMessage,
-  samePath,
   type Event,
   type Session,
 } from './session';
 import { noteStart } from './startTime';
+import {
+  fileOpened,
+  noPendingResume,
+  startFilm,
+  type FilmStartPlayer,
+  type PendingResume,
+} from './filmStart';
 import { resetSpeed } from './speed';
 
 /**
@@ -144,9 +149,7 @@ export function usePlaybackEngine({
   /** How many of FALLBACKS have been tried for the file that is open. */
   const audioFallback = useRef(0);
   /** The resume point handed to mpv with the load, for the toast once it opens. */
-  const pendingSeek = useRef<number | null>(null);
-  /** Or, when only that is known, the share of the file to open at (resumeShare). */
-  const pendingShare = useRef<number | null>(null);
+  const pending = useRef<PendingResume>(noPendingResume());
   /**
    * Frame-timing mode, in a ref rather than state because it is applied inside
    * the mpv event listener — reading it from a closure would apply whatever the
@@ -180,6 +183,60 @@ export function usePlaybackEngine({
     noteStart(session.firstFrameMs, session.frameShown, target.path);
   }, [session.firstFrameMs, session.frameShown, target.path]);
 
+  /**
+   * The newest versions of the callbacks the mpv listeners call.
+   *
+   * The listeners are registered **once per player**, and read these through
+   * a ref. They used to list the callbacks as dependencies, so they were torn
+   * down and re-registered whenever those changed — which was whenever the
+   * screen behind the player re-rendered, since `onExit` arrives as a fresh
+   * inline function each time. Re-registering is an IPC round trip, and an
+   * event arriving in that gap is lost: a lost `file-loaded` left the episode
+   * with no Skip button, no Up next and a frozen clock. `app.log`'s "Couldn't
+   * find callback id" warnings were the same churn, seen from Tauri's side.
+   */
+  const latestHandlers = useRef({ applyPrefs, handlePlaybackEnded });
+  useLayoutEffect(() => {
+    latestHandlers.current = { applyPrefs, handlePlaybackEnded };
+  });
+
+  /**
+   * The real steps of starting a film (filmStart.ts). The same object for the
+   * player's life — refs, dispatch and callbacks built from nothing that
+   * changes — so neither effect that uses it is run again for it.
+   */
+  const steps = useCallback(
+    (): FilmStartPlayer => ({
+      startEngine,
+      storedProgress: getProgress,
+      storedLooseProgress: getLooseProgress,
+      hintHdr: matchHdrToDisplay,
+      resetSpeed,
+      systemRoutesSound: () => capabilitiesNow()?.system_output === true,
+      applySoundRoute: () => applyAudioPlan(),
+      applySoundDelay: () => applyAudioDelay(currentSoundDevice()?.id ?? null),
+      hasMpv,
+      applySubtitleTiming: applySubDelay,
+      applyStereo,
+      keepTvFullscreen,
+      isPictureFullscreen,
+      floatWindow: () => fitWindowForPlayer('float'),
+      mayswitch,
+      setPaused,
+      openFile,
+      matchScreen: () => matchScreen(),
+      nowPlaying,
+      opened: (info) => dispatch({ type: 'opened', ...info }),
+      addSubtitlesBeside,
+      applyTitleLanguages: () => latestHandlers.current.applyPrefs(),
+      applyVideoSync: () => mpvSet('video-sync', videoSync.current),
+      applyRememberedStepDown,
+      readChapters,
+      setChapters,
+    }),
+    [matchScreen, dispatch, setChapters]
+  );
+
   // ---- load, resume, and apply remembered tracks --------------------------
   useEffect(() => {
     let cancelled = false;
@@ -199,90 +256,18 @@ export function usePlaybackEngine({
     audioFallback.current = 0;
     gaps.current = { picture: null, sound: null, otherSound: false };
 
-    (async () => {
-      try {
-        await startEngine();
-        if (cancelled) return;
-
-        pendingSeek.current = null;
-        pendingShare.current = null;
-
-        // Decide the resume point *before* loading, and hand it to mpv as part
-        // of the load. It used to be applied as a seek once `file-loaded`
-        // arrived — seeking straight after loadfile fails, since nothing is
-        // open yet — which meant every resumed episode first played its
-        // opening frame and sound, then jumped. `mpv.log` showed each one
-        // restarting at 0.000 and again at the resume point.
-        //
-        // "Play from start" skips it; the stored position is overwritten as
-        // soon as this playback saves its own.
-        // A video from outside the library resumes by its path and size.
-        if (target.resumeAt != null) {
-          pendingSeek.current = target.resumeAt;
-        } else if (!target.fromStart && (target.fileId !== null || target.resumeByPath)) {
-          const stored =
-            target.fileId !== null
-              ? await getProgress(target.fileId)
-              : await getLooseProgress(target.path).catch(() => null);
-          pendingSeek.current = resumePoint(stored);
-          pendingShare.current = resumeShare(stored);
-        }
-
-        // Before the file, so its first frame is already rendered for the
-        // screen as it is now — see displayHdr.ts. A failure here must not
-        // stop playback; the hint just stays as it was.
-        await matchHdrToDisplay().catch((e) => console.warn('display: hint not applied', e));
-        if (cancelled) return;
-        // Likewise the sound: through Windows, or straight to the receiver
-        // with whatever it takes passed through untouched. See audioOutput.ts.
-        // Where the system routes the sound itself (Android), it is not ours.
-        // Every file opens at 1×, with its passthrough (speed.ts): the speed
-        // is not remembered, and mpv would otherwise keep it.
-        await resetSpeed();
-        if (!capabilitiesNow()?.system_output) {
-          await applyAudioPlan().catch((e) => console.warn('audio: plan not applied', e));
-          // And the delay kept for that device (audioDelay.ts).
-          await applyAudioDelay(currentSoundDevice()?.id ?? null).catch((e) =>
-            console.warn('audio: delay not applied', e)
-          );
-        }
-        // The subtitle timing kept for this file, or none: mpv keeps the
-        // last file's otherwise (subDelay.ts).
-        if (hasMpv()) {
-          await applySubDelay(target.path).catch((e) =>
-            console.warn('subtitles: timing not applied', e)
-          );
-          // A 3D film's left eye, or the last film's crop taken off (stereoView.ts).
-          await applyStereo(target.fileId);
-        }
-        if (cancelled) return;
-
-        // TV mode means full screen, and display switching acts only there:
-        // put it back if anything took it away (tv.ts keepTvFullscreen).
-        await keepTvFullscreen().catch(() => undefined);
-        if (cancelled) return;
-
-        // On a tiling desktop Skrin's window would be squeezed beside the
-        // film's, and the controls drawn from it with it (displaySwitch.ts).
-        if (await isPictureFullscreen().catch(() => false)) await fitWindowForPlayer('float');
-        if (cancelled) return;
-
-        // Opened at the resume point, not opened and then seeked.
-        const start = pendingSeek.current;
-        // With display switching on and the window fullscreen, the film opens
-        // paused and waits for the screen — see displaySwitch.ts.
-        const hold = await mayswitch().catch(() => false);
-        if (hold) await setPaused(true);
-        await openFile(target.path, start, pendingShare.current);
-        if (hold) {
-          await matchScreen();
-          if (cancelled) return;
-        }
-        await setPaused(target.startPaused === true);
-      } catch (e) {
-        if (!cancelled) fail(e);
-      }
-    })();
+    // Everything up to the film playing, in its order (filmStart.ts).
+    const film = {
+      path: target.path,
+      fileId: target.fileId,
+      fromStart: target.fromStart,
+      resumeByPath: target.resumeByPath,
+      resumeAt: target.resumeAt,
+      startPaused: target.startPaused,
+    };
+    startFilm(film, steps(), pending.current, () => !cancelled).catch((e) => {
+      if (!cancelled) fail(e);
+    });
 
     return () => {
       cancelled = true;
@@ -295,27 +280,11 @@ export function usePlaybackEngine({
     target.resumeAt,
     target.startPaused,
     fail,
-    matchScreen,
+    steps,
     dispatch,
     setNotice,
   ]);
 
-  /**
-   * The newest versions of the callbacks the mpv listeners call.
-   *
-   * The listeners are registered **once per player**, and read these through
-   * a ref. They used to list the callbacks as dependencies, so they were torn
-   * down and re-registered whenever those changed — which was whenever the
-   * screen behind the player re-rendered, since `onExit` arrives as a fresh
-   * inline function each time. Re-registering is an IPC round trip, and an
-   * event arriving in that gap is lost: a lost `file-loaded` left the episode
-   * with no Skip button, no Up next and a frozen clock. `app.log`'s "Couldn't
-   * find callback id" warnings were the same churn, seen from Tauri's side.
-   */
-  const latestHandlers = useRef({ applyPrefs, handlePlaybackEnded });
-  useLayoutEffect(() => {
-    latestHandlers.current = { applyPrefs, handlePlaybackEnded };
-  });
 
   // ---- react to the engine ------------------------------------------------
   //
@@ -370,60 +339,8 @@ export function usePlaybackEngine({
 
       if (event.type === 'loaded') {
         dispatch({ type: 'file-loaded' });
-        void (async () => {
-          const wanted = sessionRef.current.path;
-          /*
-           * Take the position and duration from mpv **by asking**, rather than
-           * waiting to be told: pushes keep arriving while this runs, and
-           * `duration` may only be pushed once per file. And ask which file
-           * is open — a `file-loaded` from the outgoing episode can land just
-           * after the new one's reset, and taking its position as the new
-           * episode's is the bug GOTCHAS describes at length.
-           */
-          let open: string | null = null;
-          let pos: number | null = null;
-          let len: number | null = null;
-          try {
-            ({ path: open, position: pos, duration: len } = await nowPlaying());
-          } catch (e) {
-            console.warn('could not read position after load', e);
-          }
-          if (!samePath(open, wanted)) {
-            console.warn(`file-loaded for ${open}, not ${wanted}: left alone`);
-            return;
-          }
-          // The resume point went to mpv with the load; say so on screen.
-          // Opened at a share of the file: where that came to is the position.
-          const resumed = pendingSeek.current ?? (pendingShare.current !== null ? pos : null);
-          pendingSeek.current = null;
-          pendingShare.current = null;
-          // Open *before* the rest, not after. Everything below is per-file
-          // polish — track languages, frame timing, chapters — and any one of
-          // them throwing must not leave the file unable to offer a Skip button.
-          dispatch({ type: 'opened', path: open, timePos: pos, duration: len, resumedFrom: resumed });
-
-          // Before the remembered languages choose: they choose among these too.
-          if (open) await addSubtitlesBeside(open);
-          await latestHandlers.current.applyPrefs();
-
-          // Applied per file rather than once at init, so changing it in
-          // Settings takes effect on the next thing you play instead of on the
-          // next launch. mpv is definitely up by the time a file has loaded.
-          // mpv's own setting, so mpv's own words: another engine times
-          // frames its own way.
-          if (hasMpv()) {
-            await mpvSet('video-sync', videoSync.current).catch((e) =>
-              console.warn('could not set video-sync', e)
-            );
-            // The steps this graphics card needed on an earlier film, if any
-            // (stepDown.ts); never throws.
-            await applyRememberedStepDown();
-          }
-
-          // Chapters only exist once a file is open, and they are one of the
-          // sources a credits marker can come from.
-          setChapters(await readChapters());
-        })();
+        // Which file opened, and the rest of its start (filmStart.ts).
+        void fileOpened(sessionRef.current.path, steps(), pending.current);
       }
 
       // Still handled for completeness: this fires when keep-open is off, or
@@ -492,7 +409,7 @@ export function usePlaybackEngine({
     // dispatch, state setters and callbacks built from nothing that changes —
     // so this is still registered once. Anything that does change belongs in
     // `latestHandlers` instead.
-  }, [lastAid, setChapters, dispatch, sessionRef, setNotice, revealOsd]);
+  }, [lastAid, steps, dispatch, sessionRef, setNotice, revealOsd]);
 
   /**
    * End-of-file detection by polling as well, for mpv.
