@@ -1,0 +1,19 @@
+{
+  "about": "The library every shared case starts from: the real app's test builds it in an empty database (src-tauri/src/contract_tests.rs); the mock's test checks its fixture holds it (src/dev/contract.test.ts). One profile (1), nothing watched.",
+  "roots": [
+    { "id": 1, "kind": "tv", "path": "C:/fixture" },
+    { "id": 2, "kind": "videos", "path": "D:/Videos" }
+  ],
+  "titles": [
+    { "id": 1, "kind": "series", "title": "Example Show" },
+    { "id": 2, "kind": "movie", "title": "Example Film" }
+  ],
+  "files": [
+    { "id": 101, "title": 1, "root": 1, "season": 1, "episode": 1 },
+    { "id": 102, "title": 1, "root": 1, "season": 1, "episode": 2 },
+    { "id": 103, "title": 1, "root": 1, "season": 1, "episode": 3 },
+    { "id": 104, "title": 1, "root": 1, "season": 1, "episode": 4 },
+    { "id": 105, "title": 1, "root": 1, "season": 1, "episode": 5 },
+    { "id": 201, "title": 2, "root": 1, "season": null, "episode": null }
+  ]
+}

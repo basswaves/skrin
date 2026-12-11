@@ -370,6 +370,13 @@ enforces it, and also fails on a mock answer or an `invoke` call naming a
 command Rust does not have. Write the command name as a string literal at the
 call, so the check can read it.
 
+For profiles and watch state the mock's answers are also held to the real
+rules: `src/dev/contract/*.json` are shared cases (command, arguments, the
+answer or the error) that `cargo test` runs against Rust
+(`src-tauri/src/contract_tests.rs`) and vitest against the mock
+(`src/dev/contract.test.ts`). Changing a rule there means changing its case,
+then the mock until both pass.
+
 ### Checking the real player without watching it
 
 ```powershell

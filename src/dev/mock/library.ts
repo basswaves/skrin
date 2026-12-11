@@ -53,6 +53,19 @@ import {
 } from './state';
 import type { Handler } from './state';
 
+/** The library's folders as `list_library_roots` answers them now. */
+function rootsNow(): { id: number; kind: string }[] {
+  return libraryHandlers.list_library_roots({}) as { id: number; kind: string }[];
+}
+
+/** A child's folders when made one: every film and show folder (profiles.rs `default_roots`). */
+function childRoots(): number[] {
+  return rootsNow()
+    .filter((r) => r.kind !== 'videos')
+    .map((r) => r.id)
+    .sort((x, y) => x - y);
+}
+
 export const libraryHandlers: Record<string, Handler> = {
   // library
   // An empty library has no folder until one is added; its first scan then
@@ -200,8 +213,7 @@ export const libraryHandlers: Record<string, Handler> = {
       created_at: Math.floor(Date.now() / 1000),
     };
     mockProfiles.push(profile);
-    // A child's folders: every film and show folder (profiles.rs `default_roots`).
-    if (profile.is_child) mockRootsOf.set(profile.id, [1, ...(KIDS_FOLDER ? [kidsRoot.id] : [])]);
+    if (profile.is_child) mockRootsOf.set(profile.id, childRoots());
     return profile;
   },
   rename_profile: (a) => {
@@ -221,7 +233,12 @@ export const libraryHandlers: Record<string, Handler> = {
     for (const store of [myList, playback, prefs, dismissed, videoPrefs, looseProgress, settings])
       store.forget(id);
     playlistsOf.delete(id);
-    if (live.mockProfile === id) live.mockProfile = Math.min(...mockProfiles.map((p) => p.id));
+    mockRootsOf.delete(id);
+    mockWatchUsed.delete(id);
+    if (live.mockProfile === id) {
+      live.mockProfile = Math.min(...mockProfiles.map((p) => p.id));
+      settings.set('profiles_last', String(live.mockProfile));
+    }
     return null;
   },
   update_profile: (a) => {
@@ -229,23 +246,31 @@ export const libraryHandlers: Record<string, Handler> = {
     if (!profile) throw new Error(`No profile ${num(a, 'id')}`);
     if (a.colour != null) profile.colour = Number(a.colour);
     if (a.isChild != null) profile.is_child = a.isChild === true;
+    // Made a child with no folders yet: the defaults, as when one is added.
+    if (profile.is_child && !mockRootsOf.get(profile.id)?.length)
+      mockRootsOf.set(profile.id, childRoots());
     return null;
   },
   profile_roots: (a) => mockRootsOf.get(num(a, 'id')) ?? [],
   set_profile_roots: (a) => {
-    mockRootsOf.set(num(a, 'id'), ((a.roots as number[]) ?? []).map(Number));
+    const id = num(a, 'id');
+    if (!mockProfiles.some((p) => p.id === id)) throw new Error(`No profile ${id}`);
+    // Only folders the library has, once each, in order (profiles.rs `set_roots`).
+    const real = new Set(rootsNow().map((r) => r.id));
+    const roots = ((a.roots as number[]) ?? []).map(Number).filter((r) => real.has(r));
+    mockRootsOf.set(id, [...new Set(roots)].sort((x, y) => x - y));
     return null;
   },
   set_child_rules: (a) => {
     const profile = mockProfiles.find((p) => p.id === num(a, 'id'));
     if (!profile) throw new Error(`No profile ${num(a, 'id')}`);
-    profile.rating_ceiling = (a.ratingCeiling as string | null) || null;
+    profile.rating_ceiling = String(a.ratingCeiling ?? '').trim() || null;
     profile.daily_minutes = Number(a.dailyMinutes) > 0 ? Number(a.dailyMinutes) : null;
     return null;
   },
   watch_time_left: () => mockWatchLeft(live.mockProfile),
   watch_time_add: (a) => {
-    if (mockWatchLeft(live.mockProfile).limit_mins !== null) {
+    if (mockWatchLeft(live.mockProfile).limit_mins !== null && Number(a.secs) > 0) {
       mockWatchUsed.set(
         live.mockProfile,
         (mockWatchUsed.get(live.mockProfile) ?? 0) + Math.min(600, Number(a.secs) || 0)

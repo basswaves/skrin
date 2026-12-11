@@ -1136,7 +1136,14 @@ export function saveProgress(
     creditsStart < duration &&
     position >= creditsStart;
   const completed = duration !== null && duration > 0 && (position / duration >= 0.94 || inCredits);
-  playback.set(fileId, { position, duration, completed, updated: ++live.clock });
+  // As playback.rs `store_progress`: a finished play is no resume point, and
+  // watched stays watched through a re-watch.
+  playback.set(fileId, {
+    position: completed ? 0 : position,
+    duration,
+    completed: completed || playback.get(fileId)?.completed === true,
+    updated: ++live.clock,
+  });
   return null;
 }
 
@@ -1154,6 +1161,7 @@ export function continueWatching(): ContinueItem[] {
       episode_name: file.episode === null ? null : `Episode ${file.episode}`,
       position_secs: nextUp ? 0 : (row?.position ?? 0),
       duration_secs: nextUp ? null : (row?.duration ?? null),
+      fraction: nextUp ? null : (row?.fraction ?? null),
       image_url: null,
       image_path: null,
       updated_at: updated,
@@ -1165,23 +1173,36 @@ export function continueWatching(): ContinueItem[] {
   const seen = new Set<number>();
   const byRecent = [...playback.entries()].sort((a, b) => b[1].updated - a[1].updated);
 
+  // 1. Part-watched files (a Trakt share counts), one card per show.
   for (const [fileId, row] of byRecent) {
     const file = fileById(fileId);
-    if (!file || row.completed || row.position < 30 || seen.has(file.titleId)) continue;
+    if (!file || mockRemoved.has(fileId) || row.completed || seen.has(file.titleId)) continue;
+    if (row.position < 30 && row.fraction == null) continue;
     seen.add(file.titleId);
     items.push(item(file, false, row.updated));
   }
+  // 2. The episode after the furthest one watched (playback.rs
+  // `last_watched_per_series`), ordered by the show's latest activity.
+  const after = (f: FixtureFile, than: FixtureFile) =>
+    f.season! > than.season! || (f.season === than.season && f.episode! > than.episode!);
+  const furthest = new Map<number, { file: FixtureFile; updated: number }>();
   for (const [fileId, row] of byRecent) {
     const file = fileById(fileId);
-    if (!file || !row.completed || file.season === null || seen.has(file.titleId)) continue;
-    const next = episodesOf(file.titleId).find(
-      (f) =>
-        (f.season! > file.season! || (f.season === file.season && f.episode! > file.episode!)) &&
-        !playback.get(f.id)?.completed
+    if (!file || mockRemoved.has(fileId) || !row.completed || file.season === null) continue;
+    const was = furthest.get(file.titleId);
+    furthest.set(file.titleId, {
+      file: !was || after(file, was.file) ? file : was.file,
+      updated: Math.max(row.updated, was?.updated ?? 0),
+    });
+  }
+  for (const [titleId, last] of furthest) {
+    if (seen.has(titleId)) continue;
+    const next = episodesOf(titleId).find(
+      (f) => !mockRemoved.has(f.id) && after(f, last.file) && !playback.get(f.id)?.completed
     );
     if (!next) continue;
-    seen.add(file.titleId);
-    items.push(item(next, true, row.updated));
+    seen.add(titleId);
+    items.push(item(next, true, last.updated));
   }
   return items
     .filter(

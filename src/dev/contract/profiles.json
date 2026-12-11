@@ -1,0 +1,112 @@
+{
+  "about": "Profiles: shared cases run against the real rules (cargo test, contract_tests.rs) and the mock backend (vitest, contract.test.ts). Each case starts from library.json. A step names a command, its arguments as the page sends them, and either the answer (only the fields listed are compared) or a piece of the error.",
+  "cases": [
+    {
+      "name": "profiles are added, renamed and chosen",
+      "steps": [
+        { "call": "add_profile", "args": { "name": "  " }, "error": "A profile needs a name" },
+        { "call": "add_profile", "args": { "name": "Anna" }, "answer": { "id": 2, "name": "Anna", "is_child": false, "sort": 1 } },
+        { "call": "add_profile", "args": { "name": "anna" }, "error": "There is already a profile called anna" },
+        { "call": "rename_profile", "args": { "id": 2, "name": " Ann " }, "answer": null },
+        { "call": "rename_profile", "args": { "id": 9, "name": "X" }, "error": "No profile 9" },
+        { "call": "list_profiles", "answer": [{ "id": 1 }, { "id": 2, "name": "Ann" }] },
+        { "call": "set_current_profile", "args": { "id": 9 }, "error": "No profile 9" },
+        { "call": "set_current_profile", "args": { "id": 2 }, "answer": null },
+        { "call": "current_profile", "answer": 2 },
+        { "call": "get_setting", "args": { "key": "profiles_last" }, "answer": "2" }
+      ]
+    },
+    {
+      "name": "a child gets every film and show folder, never the Videos folder",
+      "steps": [
+        { "call": "add_profile", "args": { "name": "Kid", "isChild": true }, "answer": { "id": 2, "is_child": true } },
+        { "call": "profile_roots", "args": { "id": 2 }, "answer": [1] },
+        { "call": "add_profile", "args": { "name": "Grown" }, "answer": { "id": 3, "is_child": false } },
+        { "call": "profile_roots", "args": { "id": 3 }, "answer": [] },
+        { "call": "update_profile", "args": { "id": 3, "isChild": true }, "answer": null },
+        { "call": "profile_roots", "args": { "id": 3 }, "answer": [1] },
+        { "call": "update_profile", "args": { "id": 3, "colour": 4 }, "answer": null },
+        { "call": "list_profiles", "answer": [{ "id": 1 }, { "id": 2 }, { "id": 3, "is_child": true, "colour": 4 }] },
+        { "call": "update_profile", "args": { "id": 9, "isChild": true }, "error": "No profile 9" }
+      ]
+    },
+    {
+      "name": "a child's folders and rules keep only what is real",
+      "steps": [
+        { "call": "add_profile", "args": { "name": "Kid", "isChild": true } },
+        { "call": "set_profile_roots", "args": { "id": 2, "roots": [2, 1, 1, 42] }, "answer": null },
+        { "call": "profile_roots", "args": { "id": 2 }, "answer": [1, 2] },
+        { "call": "set_profile_roots", "args": { "id": 9, "roots": [1] }, "error": "No profile 9" },
+        { "call": "set_child_rules", "args": { "id": 2, "ratingCeiling": " 12 ", "dailyMinutes": 0 }, "answer": null },
+        { "call": "list_profiles", "answer": [{ "id": 1 }, { "id": 2, "rating_ceiling": "12", "daily_minutes": null }] },
+        { "call": "set_child_rules", "args": { "id": 2, "ratingCeiling": "", "dailyMinutes": 45 } },
+        { "call": "list_profiles", "answer": [{ "id": 1 }, { "id": 2, "rating_ceiling": null, "daily_minutes": 45 }] },
+        { "call": "set_child_rules", "args": { "id": 9, "ratingCeiling": null, "dailyMinutes": null }, "error": "No profile 9" }
+      ]
+    },
+    {
+      "name": "watch time counts only for a child with a limit, and the PIN gives thirty minutes",
+      "steps": [
+        { "call": "watch_time_left", "args": { "offsetMin": 0 }, "answer": { "limit_mins": null, "left_secs": null } },
+        { "call": "watch_time_add", "args": { "secs": 60, "offsetMin": 0 }, "answer": { "limit_mins": null, "left_secs": null } },
+        { "call": "add_profile", "args": { "name": "Kid", "isChild": true } },
+        { "call": "set_child_rules", "args": { "id": 2, "ratingCeiling": null, "dailyMinutes": 30 } },
+        { "call": "set_current_profile", "args": { "id": 2 } },
+        { "call": "watch_time_left", "args": { "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 1800 } },
+        { "call": "watch_time_add", "args": { "secs": 900, "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 1200 } },
+        { "call": "watch_time_add", "args": { "secs": -5, "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 1200 } },
+        { "call": "watch_time_add", "args": { "secs": 600, "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 600 } },
+        { "call": "watch_time_add", "args": { "secs": 600, "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 0 } },
+        { "call": "watch_time_add", "args": { "secs": 600, "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 0 } },
+        { "call": "watch_time_extend", "args": { "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 1800 } },
+        { "call": "set_current_profile", "args": { "id": 1 } },
+        { "call": "watch_time_left", "args": { "offsetMin": 0 }, "answer": { "limit_mins": null, "left_secs": null } }
+      ]
+    },
+    {
+      "name": "deleting a profile takes only its own, and the last one stays",
+      "steps": [
+        { "call": "add_profile", "args": { "name": "Kid", "isChild": true } },
+        { "call": "set_child_rules", "args": { "id": 2, "ratingCeiling": null, "dailyMinutes": 30 } },
+        { "call": "set_current_profile", "args": { "id": 2 } },
+        { "call": "watch_time_add", "args": { "secs": 300, "offsetMin": 0 } },
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 300, "durationSecs": 6000 } },
+        { "call": "set_setting", "args": { "key": "lang_audio", "value": "dan" } },
+        { "call": "delete_profile", "args": { "id": 2 }, "answer": null },
+        { "call": "current_profile", "answer": 1 },
+        { "call": "get_setting", "args": { "key": "profiles_last" }, "answer": "1" },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": null },
+        { "call": "get_setting", "args": { "key": "lang_audio" }, "answer": null },
+        { "call": "profile_roots", "args": { "id": 2 }, "answer": [] },
+        { "call": "delete_profile", "args": { "id": 9 }, "error": "No profile 9" },
+        { "call": "delete_profile", "args": { "id": 1 }, "error": "The last profile cannot be deleted" },
+        { "call": "add_profile", "args": { "name": "Kid again", "isChild": true }, "answer": { "id": 2 } },
+        { "call": "set_child_rules", "args": { "id": 2, "ratingCeiling": null, "dailyMinutes": 30 } },
+        { "call": "set_current_profile", "args": { "id": 2 } },
+        { "call": "watch_time_left", "args": { "offsetMin": 0 }, "answer": { "limit_mins": 30, "left_secs": 1800 } },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": null }
+      ]
+    },
+    {
+      "name": "what one person does the other never sees; the household's settings are everyone's",
+      "steps": [
+        { "call": "add_profile", "args": { "name": "Second" } },
+        { "call": "set_current_profile", "args": { "id": 2 } },
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 300, "durationSecs": 6000 } },
+        { "call": "set_title_prefs", "args": { "titleId": 2, "prefs": { "audio_lang": "dan", "sub_lang": null, "sub_enabled": false } } },
+        { "call": "dismiss_continue", "args": { "titleId": 1 } },
+        { "call": "set_setting", "args": { "key": "lang_audio", "value": "dan" } },
+        { "call": "set_setting", "args": { "key": "look", "value": "light" } },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": { "position_secs": 300 } },
+        { "call": "get_title_prefs", "args": { "titleId": 2 }, "answer": { "audio_lang": "dan", "chosen": true } },
+        { "call": "get_setting", "args": { "key": "lang_audio" }, "answer": "dan" },
+        { "call": "set_current_profile", "args": { "id": 1 } },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": null },
+        { "call": "get_title_prefs", "args": { "titleId": 2 }, "answer": { "audio_lang": null, "chosen": false } },
+        { "call": "get_setting", "args": { "key": "lang_audio" }, "answer": null },
+        { "call": "get_setting", "args": { "key": "look" }, "answer": "light" },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [] }
+      ]
+    }
+  ]
+}

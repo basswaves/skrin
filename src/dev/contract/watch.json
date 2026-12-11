@@ -1,0 +1,101 @@
+{
+  "about": "Watch state: shared cases run against the real rules (cargo test, contract_tests.rs) and the mock backend (vitest, contract.test.ts). Each case starts from library.json. A step names a command, its arguments as the page sends them, and either the answer (only the fields listed are compared) or a piece of the error.",
+  "cases": [
+    {
+      "name": "a play saves where it stopped",
+      "steps": [
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": null },
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 1200, "durationSecs": 6000 }, "answer": null },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": { "position_secs": 1200, "duration_secs": 6000, "completed": false, "fraction": null } }
+      ]
+    },
+    {
+      "name": "past 94 % the film is watched and the position is forgotten",
+      "steps": [
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 5700, "durationSecs": 6000 } },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": { "position_secs": 0, "duration_secs": 6000, "completed": true } }
+      ]
+    },
+    {
+      "name": "inside the credits counts as finished, unless the credits start in the first half",
+      "steps": [
+        { "call": "save_progress", "args": { "fileId": 103, "positionSecs": 1340, "durationSecs": 1440, "creditsStart": 1330 } },
+        { "call": "get_progress", "args": { "fileId": 103 }, "answer": { "position_secs": 0, "completed": true } },
+        { "call": "save_progress", "args": { "fileId": 104, "positionSecs": 800, "durationSecs": 1500, "creditsStart": 700 } },
+        { "call": "get_progress", "args": { "fileId": 104 }, "answer": { "position_secs": 800, "completed": false } }
+      ]
+    },
+    {
+      "name": "re-watching keeps the watched mark",
+      "steps": [
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 5700, "durationSecs": 6000 } },
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 120, "durationSecs": 6000 } },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": { "position_secs": 120, "completed": true } }
+      ]
+    },
+    {
+      "name": "watched by hand, and un-watched by hand",
+      "steps": [
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 1200, "durationSecs": 6000 } },
+        { "call": "set_watched", "args": { "fileId": 201, "watched": true }, "answer": null },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": { "position_secs": 0, "duration_secs": 6000, "completed": true } },
+        { "call": "set_watched", "args": { "fileId": 201, "watched": false }, "answer": null },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": null },
+        { "call": "set_watched", "args": { "fileId": 101, "watched": true } },
+        { "call": "get_progress", "args": { "fileId": 101 }, "answer": { "position_secs": 0, "duration_secs": null, "completed": true } }
+      ]
+    },
+    {
+      "name": "a title's languages: the defaults until chosen, then the choice",
+      "steps": [
+        { "call": "get_title_prefs", "args": { "titleId": 1 }, "answer": { "audio_lang": null, "sub_lang": null, "sub_enabled": true, "sub2_lang": null, "chosen": false } },
+        { "call": "set_title_prefs", "args": { "titleId": 1, "prefs": { "audio_lang": "jpn", "sub_lang": "eng", "sub_enabled": true } }, "answer": null },
+        { "call": "get_title_prefs", "args": { "titleId": 1 }, "answer": { "audio_lang": "jpn", "sub_lang": "eng", "sub_enabled": true, "sub2_lang": null, "chosen": true } }
+      ]
+    },
+    {
+      "name": "Continue Watching: one card per show, the latest first, nothing under 30 seconds",
+      "steps": [
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [] },
+        { "call": "save_progress", "args": { "fileId": 101, "positionSecs": 600, "durationSecs": 1500 } },
+        { "call": "save_progress", "args": { "fileId": 102, "positionSecs": 700, "durationSecs": 1500 } },
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 20, "durationSecs": 6000 } },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [{ "file_id": 102, "title_id": 1, "position_secs": 700, "duration_secs": 1500, "is_next_up": false }] },
+        { "call": "save_progress", "args": { "fileId": 102, "positionSecs": 1460, "durationSecs": 1500 } },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [{ "file_id": 101, "position_secs": 600, "is_next_up": false }] },
+        { "call": "set_watched", "args": { "fileId": 101, "watched": true } },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [{ "file_id": 103, "title_id": 1, "season": 1, "episode": 3, "position_secs": 0, "duration_secs": null, "is_next_up": true }] },
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 1200, "durationSecs": 6000 } },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [{ "file_id": 201, "title": "Example Film", "kind": "movie" }, { "file_id": 103, "title": "Example Show", "kind": "series" }] }
+      ]
+    },
+    {
+      "name": "the next episode follows the furthest one watched, not the latest",
+      "steps": [
+        { "call": "set_watched", "args": { "fileId": 103, "watched": true } },
+        { "call": "set_watched", "args": { "fileId": 101, "watched": true } },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [{ "file_id": 104, "is_next_up": true }] },
+        { "call": "first_unwatched_episode", "args": { "titleId": 1 }, "answer": { "file_id": 102, "season": 1, "episode": 2 } },
+        { "call": "next_episode", "args": { "fileId": 101 }, "answer": { "file_id": 102 } },
+        { "call": "next_episode", "args": { "fileId": 105 }, "answer": null },
+        { "call": "previous_episode", "args": { "fileId": 102 }, "answer": { "file_id": 101 } },
+        { "call": "set_watched", "args": { "fileId": 102, "watched": true } },
+        { "call": "set_watched", "args": { "fileId": 104, "watched": true } },
+        { "call": "set_watched", "args": { "fileId": 105, "watched": true } },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [] },
+        { "call": "first_unwatched_episode", "args": { "titleId": 1 }, "answer": { "file_id": 101 } }
+      ]
+    },
+    {
+      "name": "taken out of Continue Watching until something is watched again",
+      "steps": [
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 1200, "durationSecs": 6000 } },
+        { "call": "dismiss_continue", "args": { "titleId": 2 }, "answer": null },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [] },
+        { "call": "get_progress", "args": { "fileId": 201 }, "answer": { "position_secs": 1200 } },
+        { "call": "save_progress", "args": { "fileId": 201, "positionSecs": 1300, "durationSecs": 6000 } },
+        { "call": "continue_watching", "args": { "limit": 20 }, "answer": [{ "file_id": 201, "position_secs": 1300 }] }
+      ]
+    }
+  ]
+}

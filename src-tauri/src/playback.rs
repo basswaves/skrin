@@ -156,9 +156,30 @@ pub fn save_progress(
     credits_start: Option<f64>,
     leaving: Option<bool>,
 ) -> Result<(), String> {
-    let mut completed = is_complete(position_secs, duration_secs, credits_start);
-
     let conn = db.0.lock().map_err(to_string_err)?;
+    // The episode's, and every other copy's — see `history`.
+    if save(&conn, file_id, position_secs, duration_secs, credits_start, now_secs())? > 0 {
+        crate::tracking::send_soon(&app);
+    }
+    // The player's last save as it leaves the file: Trakt hears where it
+    // stopped, for another device to continue from.
+    if leaving == Some(true) {
+        crate::trakt_resume::left(&app, file_id);
+    }
+    Ok(())
+}
+
+/// [`save_progress`] without the app: the resume point and the watched mark,
+/// and how many history rows changed (the caller tells the senders).
+pub(crate) fn save(
+    conn: &rusqlite::Connection,
+    file_id: i64,
+    position_secs: f64,
+    duration_secs: Option<f64>,
+    credits_start: Option<f64>,
+    now: i64,
+) -> Result<usize, String> {
+    let mut completed = is_complete(position_secs, duration_secs, credits_start);
 
     if completed {
         let path: Option<String> = conn
@@ -176,18 +197,8 @@ pub fn save_progress(
             completed = false;
         }
     }
-    store_progress(&conn, file_id, position_secs, duration_secs, completed, now_secs())
-        .map_err(to_string_err)?;
-    // The episode's, and every other copy's — see `history`.
-    if crate::history::remember(&conn, file_id).map_err(to_string_err)? > 0 {
-        crate::tracking::send_soon(&app);
-    }
-    // The player's last save as it leaves the file: Trakt hears where it
-    // stopped, for another device to continue from.
-    if leaving == Some(true) {
-        crate::trakt_resume::left(&app, file_id);
-    }
-    Ok(())
+    store_progress(conn, file_id, position_secs, duration_secs, completed, now).map_err(to_string_err)?;
+    crate::history::remember(conn, file_id).map_err(to_string_err)
 }
 
 /// Write a resume point. Watched stays watched: a re-watch moves the position
@@ -244,7 +255,20 @@ pub fn set_watched(
     watched: bool,
 ) -> Result<(), String> {
     let conn = db.0.lock().map_err(to_string_err)?;
+    // Watched or not is a fact about the episode, not the copy.
+    if mark_watched(&conn, file_id, watched, now_secs())? > 0 {
+        crate::tracking::send_soon(&app);
+    }
+    Ok(())
+}
 
+/// [`set_watched`] without the app; how many history rows changed.
+pub(crate) fn mark_watched(
+    conn: &rusqlite::Connection,
+    file_id: i64,
+    watched: bool,
+    now: i64,
+) -> Result<usize, String> {
     if watched {
         conn.execute(
             "INSERT INTO playback_state
@@ -258,7 +282,7 @@ pub fn set_watched(
                 position_secs = 0,
                 updated_at = excluded.updated_at,
                 fraction   = NULL",
-            params![file_id, now_secs(), crate::profiles::current()],
+            params![file_id, now, crate::profiles::current()],
         )
     } else {
         conn.execute(
@@ -267,17 +291,17 @@ pub fn set_watched(
         )
     }
     .map_err(to_string_err)?;
-
-    // Watched or not is a fact about the episode, not the copy.
-    if crate::history::remember(&conn, file_id).map_err(to_string_err)? > 0 {
-        crate::tracking::send_soon(&app);
-    }
-    Ok(())
+    crate::history::remember(conn, file_id).map_err(to_string_err)
 }
 
 #[tauri::command]
 pub fn get_progress(db: tauri::State<Db>, file_id: i64) -> Result<Option<Progress>, String> {
     let conn = db.0.lock().map_err(to_string_err)?;
+    progress(&conn, file_id)
+}
+
+/// A file's resume point for the current profile, if it has one.
+pub(crate) fn progress(conn: &rusqlite::Connection, file_id: i64) -> Result<Option<Progress>, String> {
     conn.query_row(
         "SELECT position_secs, duration_secs, completed, fraction
            FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
@@ -582,6 +606,15 @@ pub fn continue_watching(
 ) -> Result<Vec<ContinueItem>, String> {
     let art = path_prefix(&app)?;
     let conn = db.0.lock().map_err(to_string_err)?;
+    continue_list(&conn, &art, limit)
+}
+
+/// [`continue_watching`] without the app: `art` is the artwork folder.
+pub(crate) fn continue_list(
+    conn: &rusqlite::Connection,
+    art: &str,
+    limit: i64,
+) -> Result<Vec<ContinueItem>, String> {
 
     // ---- 1. part-watched files ------------------------------------------
     let mut items: Vec<ContinueItem> = {
@@ -616,7 +649,7 @@ pub fn continue_watching(
         .prepare(&format!("{CONTINUE_SELECT} WHERE m.id = :file_id"))
         .map_err(to_string_err)?;
 
-    for (title_id, last_key, last_at) in last_watched_per_series(&conn)? {
+    for (title_id, last_key, last_at) in last_watched_per_series(conn)? {
         // A show already offering a part-watched file does not also need its
         // next episode — that is the same show twice.
         if seen.contains(&title_id) {
@@ -628,7 +661,7 @@ pub fn continue_watching(
         // above, so in practice this returns an episode not yet started — but
         // the "not finished" rule also picks up one abandoned inside the first
         // 30 seconds, which branch 1 filters out and which is genuinely next.
-        let Some(next) = adjacent_from(&conn, title_id, season, episode, true, true)? else {
+        let Some(next) = adjacent_from(conn, title_id, season, episode, true, true)? else {
             continue;
         };
 
@@ -647,10 +680,10 @@ pub fn continue_watching(
         items.push(item);
     }
 
-    hide_dismissed(&conn, &mut items)?;
+    hide_dismissed(conn, &mut items)?;
     // Videos (`videos.rs`): part-watched ones, one card per folder.
-    let frames = crate::videos::frames_in(std::path::Path::new(&art));
-    items.extend(crate::videos::continue_items(&conn, &frames, MIN_RESUME_SECS)?);
+    let frames = crate::videos::frames_in(std::path::Path::new(art));
+    items.extend(crate::videos::continue_items(conn, &frames, MIN_RESUME_SECS)?);
     items.sort_by_key(|item| std::cmp::Reverse(item.updated_at));
     items.truncate(limit.max(0) as usize);
     Ok(items)
@@ -779,7 +812,7 @@ fn adjacent_from(
 }
 
 /// The episode either side of the one backing `file_id`.
-fn adjacent_episode(
+pub(crate) fn adjacent_episode(
     conn: &rusqlite::Connection,
     file_id: i64,
     forward: bool,
@@ -821,18 +854,22 @@ pub fn first_unwatched_episode(
     title_id: i64,
 ) -> Result<Option<EpisodeRef>, String> {
     let conn = db.0.lock().map_err(to_string_err)?;
+    first_unwatched(&conn, title_id)
+}
 
+/// [`first_unwatched_episode`] on a connection.
+pub(crate) fn first_unwatched(conn: &rusqlite::Connection, title_id: i64) -> Result<Option<EpisodeRef>, String> {
     // Season 0 is Specials and sorts first, so anchor below every real value
     // rather than at zero — otherwise a show whose only unseen episode is a
     // special would look finished.
-    if let Some(unwatched) = adjacent_from(&conn, title_id, -1, -1, true, true)? {
+    if let Some(unwatched) = adjacent_from(conn, title_id, -1, -1, true, true)? {
         return Ok(Some(unwatched));
     }
 
     // Everything has been seen. Offering the first episode is a better answer
     // than offering nothing: re-watching from the start is a real intention,
     // and it is the one the Play button can serve without guessing.
-    adjacent_from(&conn, title_id, -1, -1, true, false)
+    adjacent_from(conn, title_id, -1, -1, true, false)
 }
 
 #[tauri::command]

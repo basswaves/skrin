@@ -83,13 +83,18 @@ pub fn setting(conn: &rusqlite::Connection, key: &str) -> Option<String> {
 #[tauri::command]
 pub fn get_setting(db: tauri::State<Db>, key: String) -> Result<Option<String>, String> {
     let conn = db.0.lock().map_err(to_string_err)?;
-    let stored = stored(&conn, &key).map_err(to_string_err)?;
+    read(&conn, &key)
+}
+
+/// A setting as the page reads it: the current profile's own, or the household's.
+pub(crate) fn read(conn: &rusqlite::Connection, key: &str) -> Result<Option<String>, String> {
+    let stored = stored(conn, key).map_err(to_string_err)?;
     // Sealed secrets are opened here; a blank one stays blank, as before.
     Ok(stored.and_then(|v| {
         if v.trim().is_empty() {
             Some(v)
         } else {
-            crate::secrets::from_storage(&conn, &key, v)
+            crate::secrets::from_storage(conn, key, v)
         }
     }))
 }

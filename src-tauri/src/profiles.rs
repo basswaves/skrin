@@ -126,23 +126,34 @@ fn exists(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
 
 /// At start: the last profile used, when it is still there; else the first.
 pub fn load(conn: &Connection) {
+    CURRENT.store(pick(conn), Ordering::Relaxed);
+}
+
+/// The profile to start in: the last one used, when it is still there; else the first.
+fn pick(conn: &Connection) -> i64 {
     let last = crate::settings::setting(conn, LAST_KEY).and_then(|v| v.parse::<i64>().ok());
-    let id = match last {
+    match last {
         Some(id) if exists(conn, id).unwrap_or(false) => id,
         _ => conn
             .query_row("SELECT MIN(id) FROM profiles", [], |r| r.get::<_, Option<i64>>(0))
             .ok()
             .flatten()
             .unwrap_or(1),
-    };
-    CURRENT.store(id, Ordering::Relaxed);
+    }
 }
 
 pub fn set_current(conn: &Connection, id: i64) -> Result<(), String> {
+    choose(conn, id)?;
+    CURRENT.store(id, Ordering::Relaxed);
+    Ok(())
+}
+
+/// [`set_current`]'s rule without the switch itself: the profile must exist,
+/// and it is remembered as the last one used (the shared cases call this).
+pub(crate) fn choose(conn: &Connection, id: i64) -> Result<(), String> {
     if !exists(conn, id).map_err(to_string_err)? {
         return Err(format!("No profile {id}"));
     }
-    CURRENT.store(id, Ordering::Relaxed);
     crate::settings::store(conn, LAST_KEY, &id.to_string())
 }
 
@@ -200,6 +211,24 @@ pub fn rename(conn: &Connection, id: i64, name: &str) -> Result<(), String> {
 /// stays. Done table by table rather than trusting a cascade: two tables got
 /// their `profile_id` by `ALTER TABLE`, which SQLite allows no foreign key.
 pub fn delete(conn: &Connection, id: i64) -> Result<(), String> {
+    delete_rows(conn, id)?;
+    if current() == id {
+        let now = after_delete(conn)?;
+        CURRENT.store(now, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// After the current profile is deleted: the one to go on in, remembered as
+/// the last one used.
+pub(crate) fn after_delete(conn: &Connection) -> Result<i64, String> {
+    let now = pick(conn);
+    crate::settings::store(conn, LAST_KEY, &now.to_string())?;
+    Ok(now)
+}
+
+/// [`delete`] without the switch away from it: the profile's own rows go.
+pub(crate) fn delete_rows(conn: &Connection, id: i64) -> Result<(), String> {
     let count: i64 = conn
         .query_row("SELECT COUNT(*) FROM profiles", [], |r| r.get(0))
         .map_err(to_string_err)?;
@@ -224,11 +253,6 @@ pub fn delete(conn: &Connection, id: i64) -> Result<(), String> {
         .map_err(to_string_err)?;
     tx.execute("DELETE FROM profiles WHERE id = ?1", [id]).map_err(to_string_err)?;
     tx.commit().map_err(to_string_err)?;
-    if current() == id {
-        load(conn);
-        let now = CURRENT.load(Ordering::Relaxed);
-        crate::settings::store(conn, LAST_KEY, &now.to_string())?;
-    }
     Ok(())
 }
 

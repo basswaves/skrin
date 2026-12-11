@@ -45,8 +45,14 @@ export const playbackHandlers: Record<string, Handler> = {
   },
   set_watched: (a) => {
     const id = num(a, 'fileId');
+    // As playback.rs `mark_watched`: the length already known is kept.
     if (a.watched)
-      playback.set(id, { position: 0, duration: null, completed: true, updated: ++live.clock });
+      playback.set(id, {
+        position: 0,
+        duration: playback.get(id)?.duration ?? null,
+        completed: true,
+        updated: ++live.clock,
+      });
     else playback.delete(id);
     return null;
   },
@@ -71,10 +77,11 @@ export const playbackHandlers: Record<string, Handler> = {
       audio_lang: null,
       sub_lang: null,
       sub_enabled: true,
+      sub2_lang: null,
       chosen: false,
     },
   set_title_prefs: (a) => {
-    prefs.set(num(a, 'titleId'), { ...(a.prefs as TitlePrefs), chosen: true });
+    prefs.set(num(a, 'titleId'), { sub2_lang: null, ...(a.prefs as TitlePrefs), chosen: true });
     return null;
   },
   get_skip_markers: (a) => files.find((f) => f.path === a.path)?.markers ?? null,

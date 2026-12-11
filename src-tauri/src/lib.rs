@@ -3,6 +3,8 @@ mod applog;
 mod fetched_online;
 mod aspect;
 mod collections;
+#[cfg(test)]
+mod contract_tests;
 mod audio_reserve;
 mod capabilities;
 mod artwork;
