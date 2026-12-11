@@ -122,3 +122,18 @@ export const RestoreIcon = () => (
     <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
   </Icon>
 );
+
+/** One frame on, or back (frameStep.ts): a frame of film and an arrow; `back` turns it round. */
+function FrameIcon({ back }: { back: boolean }) {
+  return (
+    <Icon>
+      <g transform={back ? 'matrix(-1 0 0 1 24 0)' : undefined}>
+        <rect x="3" y="6" width="11" height="12" rx="1.5" />
+        <path d="M17.5 8.5 21 12l-3.5 3.5" />
+      </g>
+    </Icon>
+  );
+}
+
+export const FrameBackIcon = () => <FrameIcon back />;
+export const FrameForwardIcon = () => <FrameIcon back={false} />;

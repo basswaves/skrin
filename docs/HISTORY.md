@@ -5592,3 +5592,29 @@ The search list stays one hand-written list (settingsIndex.ts): only the open se
 The mock backend (`src/dev/mock/`) is a second copy of the rules for profiles and watch state, and nothing checked it against Rust: three watch-state changes (re-watching keeps the watched mark, a finished play is no resume point, a ✓ clears only when the old copy is shown partial) never reached it, and the e2e flows kept passing on the old rules. Measured before the change, it disagreed on eight things, among them re-watching (the mock took the ✓ away), the next episode in Continue Watching (it followed the latest episode watched, Rust the furthest), a profile made a child later (no folders), and a deleted profile's folders and watch time (kept).
 
 `src/dev/contract/` now holds shared cases: steps of command, arguments as the page sends them, and the answer (only the fields listed) or a piece of the error, each case starting from `library.json`. `cargo test` runs them against the real rules (`contract_tests.rs`) and vitest against the mock (`contract.test.ts`), so a rule changed in Rust changes a case's answer and the mock fails until it follows. A hand-copied test per side was the cheaper choice and is how the drift slipped through. The covered commands' bodies are plain functions on a connection, with what needs the running app (telling the senders and Trakt, today's date, the app's current profile) left in the command and out of the cases. Scope is profiles and watch state; playlists, My list and loose videos only if this earns its keep.
+
+## One frame forward or back (round 18 A, 2026-12-11)
+
+The owner asked for buttons that appear while paused; the keys and the
+controller came with them. **Keys `.` and `,`**: mpv's own for the same
+thing, so the reflex carries over, and both were free in the player's key
+map (`[` `]` `\` are speed, `z` `x` subtitle timing). They work while
+playing too: mpv pauses first, which is what its own keys do. **Two buttons
+beside Play, only while paused**: a frame step is for a still picture, and
+two more buttons on the bar all the time would be clutter while watching.
+They are FocusButtons in the bar's row, so a remote reaches them with Left
+and Right from Play, and a mouse clicks them. mpv's `frame-step` plays one
+frame and pauses, so `pause` can pass through false for a moment; the
+buttons stay for 400 ms after playing starts, or the ring on one would be
+dropped by its own press. **Controller LB / RB step while paused** with no
+panel open: in the player they were unused (Browse already ignores them
+under the player), and the panels keep them for their tabs. **One step in
+flight**: a back step seeks to the keyframe before and decodes forward, up
+to a second or more on a 4K remux; presses made meanwhile are dropped, not
+queued, so a held key steps as fast as frames land and stops when let go
+(`makeFrameStepper`, frameStep.ts). The key line gives the frame's own time
+to the millisecond, from mpv's `time-pos` once the step has landed, and
+says "No frame after this one" when the clock did not move; a bar button
+gets the line without a key, since the time is not shown anywhere else. Not
+on Android, where Media3 plays; Linux's mpv window hands `.` and `,` on like
+the other keys (mpvKeys.ts).

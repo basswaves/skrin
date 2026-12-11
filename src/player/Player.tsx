@@ -57,6 +57,8 @@ import { useOsd, useOsdIdleLeave } from './useOsd';
 import { usePanels } from './usePanels';
 import { usePlayerKeys } from './usePlayerKeys';
 import { useKeyLine } from './keyLine';
+import { useFrameStep } from './useFrameStep';
+import { canStepFrames } from './frameStep';
 import { useSpeed } from './useSpeed';
 import { atNormal } from './speed';
 import { usePlaybackEngine } from './usePlaybackEngine';
@@ -520,6 +522,12 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     (report?: (what: string) => void) => changeSpeed(1, report),
     [changeSpeed]
   );
+  const frameStep = useFrameStep({
+    paused,
+    panelOpen: showTracks || showStats || showChapters || showEpisodes,
+    mini,
+    sayKey,
+  });
   usePlayerKeys({
     togglePauseByKey,
     paused,
@@ -561,6 +569,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
     sayKey,
     stepSpeed,
     normalSpeed,
+    frameStep,
   });
 
   // The details panel closed under the pointer: nothing left to hold for.
@@ -822,6 +831,7 @@ export default function Player({ target, onExit, onPlayTarget }: Props) {
         onVolumeSet={setVolumeLevel}
         onToggleMute={toggleMute}
         onFullscreen={onFullscreen}
+        onFrameStep={canStepFrames() ? frameStep : null}
       />
       )}
     </div>

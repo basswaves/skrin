@@ -29,7 +29,8 @@ const SHORTCUTS_FOCUS_KEY = 'shortcuts-close';
 interface Group {
   heading: string;
   /** `[keys, what it does]`. Keys are split on `+` for rendering. A third
-   * `'windowed'` marks a key about the window, left out where there is none. */
+   * `'windowed'` marks a key about the window, or one only a computer has
+   * (the frame step: mpv's), left out where there is none (Android). */
   keys: [string[], string, 'windowed'?][];
   note?: string;
 }
@@ -64,6 +65,7 @@ const GROUPS: Group[] = [
       [['−', '+'], 'Volume down and up'],
       [['[', ']'], 'Slower and faster, 0.5× to 2× (also at the end of Audio & subtitles)'],
       [['\\'], 'Back to normal speed'],
+      [[',', '.'], 'Paused: back or forward one frame (also the two buttons beside Play)', 'windowed'],
       [['N'], 'Next episode'],
       [['P'], 'Previous episode'],
       [['I'], 'Playback details: the output check, resolution, codecs, dropped frames (also at the end of Audio & subtitles)'],
@@ -80,7 +82,7 @@ const GROUPS: Group[] = [
       [['A'], 'Choose, like Enter'],
       [['B'], 'Go back, like Esc'],
       [['Y'], 'Pause and resume'],
-      [['LB', 'RB'], 'The tab before or after: Home, Movies, TV shows…'],
+      [['LB', 'RB'], 'The tab before or after: Home, Movies, TV shows…; in a paused film, back or forward one frame'],
     ],
   },
 ];

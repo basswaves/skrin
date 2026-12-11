@@ -7,6 +7,10 @@ makes no stability promises.
 
 ## [Unreleased]
 
+### New
+
+- **One frame forward or back.** While a film is paused, `.` steps one frame forward and `,` one frame back, and two small buttons beside Play do the same for a mouse or remote; a controller's RB and LB step while paused. A step from playing pauses first. The player says the frame's time to the millisecond, with the key: “Frame +1 · 0:41:12.375 · .”. Stepping back is slower (the frames before have to be worked out again), so holding the key steps as fast as frames arrive and stops when you let go. Windows and Linux.
+
 ### Changed
 
 - **Copy facts in the details panel adds the readings behind it.** One line of plain data at the end of the copied text, from which Skrin rebuilds the panel exactly, so a problem you post can be turned into a test. Screen and sound-device names and ids are taken out as before, and file names and paths are never in it. Windows, Linux and Android.

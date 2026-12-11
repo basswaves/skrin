@@ -38,6 +38,11 @@ describe('keys through mpv', () => {
     }
   });
 
+  it("hands on the frame step keys from mpv's own window (frameStep.ts)", () => {
+    const keys = new Set(MPV_KEYS.map(([, dom]) => dom));
+    expect(keys.has('.') && keys.has(',')).toBe(true);
+  });
+
   it('ignores anything else', () => {
     for (const v of [null, undefined, '', 'x', '9', '9c', '999a', '-1a', 3]) {
       expect(keyFromValue(v)).toBeNull();

@@ -8,7 +8,9 @@
  *   A                   Enter (choose)        never repeats
  *   B                   BrowserBack (Back)    never repeats
  *   Y                   MediaPlayPause
- *   LB / RB             the top bar's previous / next tab (`skrin-tab` event)
+ *   LB / RB             the top bar's previous / next tab (`skrin-tab` event);
+ *                       in the player a panel's tabs, or paused, a frame
+ *                       back / on (useFrameStep.ts)
  *
  * Every connected pad with the standard layout counts; two pads pressing the
  * same button are one press. Only while Skrin's window has the focus: a

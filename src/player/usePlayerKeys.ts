@@ -14,6 +14,7 @@ import { setPaused } from './engine';
 import type { ActiveSkip } from './skip';
 import { VOLUME_STEP } from './volume';
 import { keyLabel } from './keyLine';
+import type { FrameDir } from './frameStep';
 
 /**
  * How far a remote's fast-forward and rewind keys jump. Longer than the
@@ -64,6 +65,7 @@ export function usePlayerKeys({
   sayKey,
   stepSpeed,
   normalSpeed,
+  frameStep,
 }: {
   /** Space, OK with nothing on offer, and the remote's play/pause. */
   togglePauseByKey: () => Promise<void>;
@@ -123,6 +125,8 @@ export function usePlayerKeys({
   /** `[` / `]`: a step slower or faster; `\`: back to 1× (speed.ts). */
   stepSpeed: (dir: 1 | -1, report?: Report) => void;
   normalSpeed: (report?: Report) => void;
+  /** `.` / `,`: one frame on or back, said with its key (frameStep.ts). */
+  frameStep: (dir: FrameDir, key?: string) => void;
 }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -318,6 +322,14 @@ export function usePlayerKeys({
           e.preventDefault();
           normalSpeed(report);
           break;
+        // One frame on or back, as mpv's own keys (round 18 A). A step from
+        // playing pauses first; held, it steps as fast as frames land, one
+        // in flight at a time (frameStep.ts).
+        case '.':
+        case ',':
+          e.preventDefault();
+          frameStep(e.key === '.' ? 1 : -1, keyLabel(e));
+          break;
         // mpv's own key for its stats overlay, so the reflex transfers; and a
         // remote's Info key, where it has one (Android's WebView names it so).
         case 'i':
@@ -413,6 +425,7 @@ export function usePlayerKeys({
     sayKey,
     stepSpeed,
     normalSpeed,
+    frameStep,
   ]);
 
   /**

@@ -50,6 +50,8 @@ export interface FakeMpvState {
    * seek bar's loaded band; null answers as a player that says nothing.
    */
   cacheAhead: number | null;
+  /** How long a back step takes to land: mpv decodes forward from a keyframe. */
+  frameBackMs: number;
   /** Every command received, newest last, for assertions. */
   commands: Array<{ name: string; args: unknown[] }>;
   volume: number;
@@ -139,6 +141,7 @@ const state: FakeMpvState = {
   playSpeed: 1,
   spdifAside: null,
   loadDelayMs: 300,
+  frameBackMs: 250,
   commands: [],
   volume: 100,
   mute: false,
@@ -217,6 +220,35 @@ function seek(target: number): void {
   change('time-pos', state.position);
   if (wasEof && !state.eof) change('eof-reached', false);
   send({ event: 'playback-restart' });
+}
+
+/** A fixture film's frame: 23.976 frames a second. */
+const FRAME_SECS = 1001 / 24000;
+
+/**
+ * mpv's `frame-step` and `frame-back-step`. Forward plays one frame and
+ * pauses, so `pause` passes through false for a moment, as mpv's default
+ * (`play`) step does. Back seeks to a keyframe and decodes forward, so it
+ * lands late (`frameBackMs`). Nothing to step to — the first frame, or the
+ * end — leaves the clock where it is.
+ */
+function frameStep(dir: 1 | -1): void {
+  if (state.path === null || state.duration === null) throw new Error('frame-step: nothing loaded');
+  const duration = state.duration;
+  const land = () => {
+    const to = Math.max(0, Math.min(duration, state.position + dir * FRAME_SECS));
+    state.paused = true;
+    change('pause', true);
+    if (Math.abs(to - state.position) < 1e-9 || (dir > 0 && state.eof)) return;
+    state.position = to;
+    change('time-pos', state.position);
+  };
+  if (dir > 0) {
+    if (state.paused) change('pause', false);
+    window.setTimeout(land, 30);
+  } else {
+    window.setTimeout(land, state.frameBackMs);
+  }
 }
 
 /**
@@ -313,6 +345,10 @@ export function command(name: string, args: unknown[]): null {
       if (flags === 'select') selectedTrack.sid = id;
       break;
     }
+    case 'frame-step':
+    case 'frame-back-step':
+      frameStep(name === 'frame-step' ? 1 : -1);
+      break;
     case 'stop':
       window.clearInterval(ticker);
       if (state.path !== null) send({ event: 'end-file', reason: 'stop', error: 0 });

@@ -3,7 +3,7 @@
  * under them the buttons. It draws and reports; what each control does is the
  * player's (Player.tsx), passed in.
  */
-import { memo, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
 import FocusButton from '../ui/FocusButton';
 import FocusGroup from '../ui/FocusGroup';
 import { formatTime } from '../ui/format';
@@ -16,6 +16,8 @@ import {
   BackTenIcon,
   ChaptersIcon,
   EpisodesIcon,
+  FrameBackIcon,
+  FrameForwardIcon,
   ForwardTenIcon,
   FullscreenIcon,
   NextIcon,
@@ -28,6 +30,7 @@ import SeekBar from './SeekBar';
 import SeekPreviewPicture from './SeekPreviewPicture';
 import VolumeControl from './VolumeControl';
 import { atNormal, speedLabel } from './speed';
+import type { FrameDir } from './frameStep';
 
 interface Props {
   /**
@@ -91,6 +94,35 @@ interface Props {
   onVolumeSet: (level: number, save: boolean) => void;
   onToggleMute: () => void;
   onFullscreen: () => void;
+  /**
+   * One frame back or on (frameStep.ts), from the two buttons shown while
+   * paused; null where frames cannot be stepped (Android).
+   */
+  onFrameStep: ((dir: FrameDir) => void) | null;
+}
+
+/**
+ * How long the film must be playing before the frame buttons go. A step
+ * itself may pass through playing for a frame (mpv's `frame-step` plays one
+ * frame, then pauses): the buttons, and the ring on one, must stay put.
+ */
+const FRAMES_LINGER_MS = 400;
+
+/** The frame buttons show while paused, and stay through a step's moment of play. */
+function useFramesShown(paused: boolean): boolean {
+  /** Played on for longer than a step's moment since last paused. */
+  const [gone, setGone] = useState(!paused);
+  const [was, setWas] = useState(paused);
+  if (was !== paused) {
+    setWas(paused);
+    if (paused) setGone(false);
+  }
+  useEffect(() => {
+    if (paused) return;
+    const id = window.setTimeout(() => setGone(true), FRAMES_LINGER_MS);
+    return () => window.clearTimeout(id);
+  }, [paused]);
+  return paused || !gone;
 }
 
 function PlayerControls({
@@ -127,8 +159,10 @@ function PlayerControls({
   onVolumeSet,
   onToggleMute,
   onFullscreen,
+  onFrameStep,
   visible,
 }: Props) {
+  const framesShown = useFramesShown(paused) && onFrameStep !== null;
   const progress = duration && timePos !== null ? (timePos / duration) * 100 : 0;
   // The loaded band runs from the play head to here (ui.css, .player-seek).
   const loaded = duration && loadedTo !== null ? Math.min(100, (loadedTo / duration) * 100) : progress;
@@ -258,6 +292,18 @@ function PlayerControls({
           >
             <BackTenIcon />
           </FocusButton>
+          {/* Only while paused (round 18 A): stepping is for a still picture.
+              A step from playing (the keys) pauses first, as mpv does. */}
+          {framesShown && (
+            <FocusButton
+              className="icon-button frame-button"
+              label="Back one frame"
+              title="Back one frame (,)"
+              onSelect={() => onFrameStep?.(-1)}
+            >
+              <FrameBackIcon />
+            </FocusButton>
+          )}
           <FocusButton
             focusKey={PLAYER_PLAY_KEY}
             className="icon-button play-button"
@@ -267,6 +313,16 @@ function PlayerControls({
           >
             {paused ? <PlayIcon /> : <PauseIcon />}
           </FocusButton>
+          {framesShown && (
+            <FocusButton
+              className="icon-button frame-button"
+              label="Forward one frame"
+              title="Forward one frame (.)"
+              onSelect={() => onFrameStep?.(1)}
+            >
+              <FrameForwardIcon />
+            </FocusButton>
+          )}
           <FocusButton
             className="icon-button"
             label="Forward 10 seconds"

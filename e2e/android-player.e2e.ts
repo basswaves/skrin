@@ -148,6 +148,14 @@ test('Android: a film plays through Media3 — the screen matched, seeking, paus
   before = (await media3(page)).position;
   await press(page, 'ArrowRight');
   await expect.poll(async () => (await media3(page)).position).toBeGreaterThan(before + 9);
+  // No frame step where Media3 plays (frameStep.ts): no buttons, `.` steps nothing.
+  await press(page, 'ArrowDown');
+  await expect(page.getByRole('button', { name: 'Forward one frame' })).toHaveCount(0);
+  await press(page, 'Escape');
+  before = (await media3(page)).position;
+  await press(page, '.');
+  await expect(page.locator('.player-keyline')).toHaveCount(0);
+  expect((await media3(page)).position).toBe(before);
   await press(page, 'Enter');
   await expect.poll(async () => (await media3(page)).wantPlaying).toBe(true);
 
