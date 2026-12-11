@@ -1,0 +1,81 @@
+/** The mock backend's answers: Progress, resume, up next (playback.rs). */
+import type { Progress, TitlePrefs } from '../../player/api';
+import {
+  files,
+  playback,
+  traktResumeSync,
+  prefs,
+  dismissed,
+  episodeRef,
+  episodesOf,
+  mockRemoved,
+  adjacent,
+  saveProgress,
+  continueWatching,
+  flag,
+  num,
+  live,
+} from './state';
+import type { Handler } from './state';
+
+export const playbackHandlers: Record<string, Handler> = {
+  // playback
+  get_progress: (a): Progress | null => {
+    const row = playback.get(num(a, 'fileId'));
+    return row
+      ? {
+          position_secs: row.position,
+          duration_secs: row.duration,
+          completed: row.completed,
+          fraction: row.fraction ?? null,
+        }
+      : null;
+  },
+  trakt_resume_sync: () => traktResumeSync(),
+  save_progress: (a) => {
+    // A test can make saving fail, as a full disk does (e2e/save-fails).
+    const failure = (window as unknown as { __mockSaveError?: string }).__mockSaveError;
+    if (failure) throw failure;
+    return saveProgress(
+      num(a, 'fileId'),
+      num(a, 'positionSecs'),
+      (a.durationSecs as number | null) ?? null,
+      (a.creditsStart as number | null) ?? null
+    );
+  },
+  set_watched: (a) => {
+    const id = num(a, 'fileId');
+    if (a.watched)
+      playback.set(id, { position: 0, duration: null, completed: true, updated: ++live.clock });
+    else playback.delete(id);
+    return null;
+  },
+  continue_watching: () => continueWatching(),
+  dismiss_continue: (a) => {
+    dismissed.set(num(a, 'titleId'), ++live.clock);
+    return null;
+  },
+  next_episode: (a) => adjacent(num(a, 'fileId'), true),
+  previous_episode: (a) => adjacent(num(a, 'fileId'), false),
+  // `kinemaMockSlowNextUp` (ms) answers after the episode list, as a slow
+  // box's database can.
+  first_unwatched_episode: (a) => {
+    const list = episodesOf(num(a, 'titleId')).filter((f) => !mockRemoved.has(f.id));
+    const first = list.find((f) => !playback.get(f.id)?.completed) ?? list[0];
+    const answer = first ? episodeRef(first) : null;
+    const slow = Number(flag('kinemaMockSlowNextUp') ?? 0) || 0;
+    return slow ? new Promise((resolve) => window.setTimeout(() => resolve(answer), slow)) : answer;
+  },
+  get_title_prefs: (a) =>
+    prefs.get(num(a, 'titleId')) ?? {
+      audio_lang: null,
+      sub_lang: null,
+      sub_enabled: true,
+      chosen: false,
+    },
+  set_title_prefs: (a) => {
+    prefs.set(num(a, 'titleId'), { ...(a.prefs as TitlePrefs), chosen: true });
+    return null;
+  },
+  get_skip_markers: (a) => files.find((f) => f.path === a.path)?.markers ?? null,
+};

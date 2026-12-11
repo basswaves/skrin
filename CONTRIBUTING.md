@@ -348,7 +348,8 @@ npm run dev:mock
 ```
 
 Serves the real UI at `http://localhost:1420` against a small fixed library
-(`src/dev/mockBackend.ts`) and a fake mpv (`src/dev/fakeMpv.ts`) that answers
+(`src/dev/mockBackend.ts`; its answers by area in `src/dev/mock/`, the
+shared fixture in `src/dev/mock/state.ts`) and a fake mpv (`src/dev/fakeMpv.ts`) that answers
 the same commands and sends the same events as the real one, with a clock
 instead of a picture. Use it to drive browsing and the player's controls
 keyboard-only in an ordinary browser. From DevTools:
@@ -362,6 +363,12 @@ keyboard-only in an ordinary browser. From DevTools:
 
 It is a fixture, not a second backend: Rust's rules are tested in Rust. None
 of it is bundled into a production build.
+
+A new command in `lib.rs` needs a mock answer, or a line in
+`src/dev/notMocked.ts` saying why it has none. `src/dev/commandParity.test.ts`
+enforces it, and also fails on a mock answer or an `invoke` call naming a
+command Rust does not have. Write the command name as a string literal at the
+call, so the check can read it.
 
 ### Checking the real player without watching it
 
