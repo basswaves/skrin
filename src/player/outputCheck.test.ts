@@ -82,6 +82,21 @@ describe('outputCheck', () => {
     expect(c.Sound?.fix).toMatch(/straight to the receiver/);
   });
 
+  it('says matching waits for full screen while the film is in a window (GitHub #42)', () => {
+    const inWindow = {
+      ...base,
+      fullscreen: false,
+      switches: { ...DEFAULT_SWITCH_SETTINGS, refresh: true, hdr: true },
+    };
+    const c = byLabel(outputCheck(inWindow));
+    expect(c.Motion?.fix).toMatch(/^Matching waits for full screen while the video plays in a window/);
+    expect(c.Motion?.fix).toMatch(/Start videos in full screen/);
+    const hdr = byLabel(
+      outputCheck({ ...inWindow, hdrOut: 'sdr', screen: { ...base.screen!, hdr: 'off' } })
+    ).HDR;
+    expect(hdr?.fix).toMatch(/^HDR waits for full screen while the video plays in a window/);
+  });
+
   it('is all native once the setup is right', () => {
     const facts: OutputFacts = {
       ...base,

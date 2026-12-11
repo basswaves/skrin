@@ -10,6 +10,7 @@ makes no stability promises.
 ### New
 
 - **One frame forward or back.** While a film is paused, `.` steps one frame forward and `,` one frame back, and two small buttons beside Play do the same for a mouse or remote; a controller's RB and LB step while paused. A step from playing pauses first. The player says the frame's time to the millisecond, with the key: “Frame +1 · 0:41:12.375 · .”. Stepping back is slower (the frames before have to be worked out again), so holding the key steps as fast as frames arrive and stops when you let go. Windows and Linux.
+- **Start videos in full screen** (Settings → Playback, off unless you switch it on). At a desk on Windows, a film, episode or video goes straight to full screen as it starts, so the refresh rate and HDR are matched at once instead of when you press F. Leaving the player puts the window back. Linux already opens films full screen, and TV mode always is. The refresh-rate and HDR settings and Playback details now say that matching waits for full screen while a video plays in a window.
 
 ### Changed
 

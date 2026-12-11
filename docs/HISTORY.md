@@ -5618,3 +5618,22 @@ says "No frame after this one" when the clock did not move; a bar button
 gets the line without a key, since the time is not shown anywhere else. Not
 on Android, where Media3 plays; Linux's mpv window hands `.` and `,` on like
 the other keys (mpvKeys.ts).
+
+## Start videos in full screen (GitHub #42, round 18 A, 2026-12-11)
+
+A tester at a desk pressed F at the start of every film, because the refresh
+rate is only matched in full screen. Matching stays full-screen-only: a mode
+change is a whole-desktop change (MPC-HC and madVR do the same, and MPC-HC
+has "Launch files in full screen"). The owner chose a switch, **Settings →
+Playback → Start videos in full screen, off by default**, over "remember the
+last state": a switch says what it does. It is a step of the film's start
+(`startFullscreen` in filmStart.ts), after TV mode's own full screen and
+before anything asks whether the picture is full screen, so the existing
+order holds: paused, opened, the screen switched, played. Leaving the player
+gives the window back through the one exit (useScreen). Offered only where
+the picture is in Skrin's window (Windows at a desk): TV mode is always full
+screen, and Linux's mpv window opens full screen (`fs=yes`) already, so a
+switch there would change nothing. Household setting, not per profile: it is
+about the computer at the desk. Skrin never lies, so the refresh-rate and HDR
+settings (Windows) and the details panel now say that matching waits for
+full screen while a video plays in a window, and where the switch is.

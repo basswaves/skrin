@@ -49,6 +49,7 @@ function standIn(o: Options = {}) {
     applySubtitleTiming: (p) => step('applySubtitleTiming', undefined, `applySubtitleTiming ${p}`)(),
     applyStereo: step('applyStereo', null),
     keepTvFullscreen: step('keepTvFullscreen', undefined),
+    startFullscreen: step('startFullscreen', undefined),
     isPictureFullscreen: step('isPictureFullscreen', o.fullscreen ?? false),
     floatWindow: step('floatWindow', undefined),
     mayswitch: step('mayswitch', o.mayswitch ?? false),
@@ -98,11 +99,22 @@ describe('starting a film on a PC with mpv', () => {
       'applySubtitleTiming C:\\films\\a.mkv',
       'applyStereo',
       'keepTvFullscreen',
+      'startFullscreen',
       'isPictureFullscreen',
       'mayswitch',
       'openFile C:\\films\\a.mkv start=null share=null',
       'setPaused false',
     ]);
+  });
+
+  it('"Start videos in full screen" goes full screen before the switch is weighed (GitHub #42)', async () => {
+    const s = standIn({ mayswitch: true, fullscreen: true });
+    await startFilm(film(), s.player, noPendingResume(), always);
+    const at = (c: string) => s.calls.indexOf(c);
+    expect(at('startFullscreen')).toBeGreaterThan(at('keepTvFullscreen'));
+    expect(at('startFullscreen')).toBeLessThan(at('isPictureFullscreen'));
+    expect(at('startFullscreen')).toBeLessThan(at('mayswitch'));
+    expect(s.calls).toContain('matchScreen');
   });
 
   it('pauses before opening when the screen may switch, and plays only after the switch', async () => {
@@ -169,6 +181,7 @@ describe('starting a film on a PC with mpv', () => {
         applySoundDelay: new Error('no'),
         applySubtitleTiming: new Error('no'),
         keepTvFullscreen: new Error('no'),
+        startFullscreen: new Error('no'),
         isPictureFullscreen: new Error('no'),
         mayswitch: new Error('no'),
       },
@@ -213,6 +226,8 @@ describe('starting a film on Android', () => {
       'hintHdr',
       'resetSpeed',
       'keepTvFullscreen',
+      // Asked, and says no: Android has no window (startFullscreen.ts).
+      'startFullscreen',
       'isPictureFullscreen',
       'mayswitch',
       'openFile C:\\films\\a.mkv start=311 share=null',

@@ -16,6 +16,7 @@
  * so a search never offers a setting the section will not show.
  */
 import type { Capabilities } from '../capabilities';
+import { startFullscreenOffered } from '../player/startFullscreen';
 import { fold } from './search';
 import { SECTION_NAMES, type SectionId } from './settingsSections';
 
@@ -101,6 +102,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     label: 'Still watching?',
     about: 'autoplay next episode binge stop ask sleep fell asleep',
     values: ['Off', 'On'],
+  },
+  {
+    section: 'playback',
+    label: 'Start videos in full screen',
+    about: 'fullscreen autoplay start film window F double click refresh rate HDR match',
+    values: ['Off', 'On'],
+    when: (can) => startFullscreenOffered(can),
   },
   {
     section: 'playback',

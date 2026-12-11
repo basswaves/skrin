@@ -230,7 +230,7 @@ export function checkHdr(f: OutputFacts): Check {
           value: 'HDR video shown in SDR',
           why: `The screen can show HDR, but ${owner} has it switched off.`,
           fix: f.switches.hdr
-            ? 'Go fullscreen: HDR is switched on then (Settings → Picture & sound → Screen).'
+            ? 'HDR waits for full screen while the video plays in a window (f). Settings → Playback → Start videos in full screen turns it on as a video starts.'
             : `Settings → Picture & sound → Screen → Turn HDR on for HDR videos, or switch HDR on in ${
                 owner === 'Windows' ? 'Windows' : "the desktop's display settings"
               }.`,
@@ -358,7 +358,7 @@ export function checkMotion(f: OutputFacts): Check | null {
       fix: !f.switches.refresh
         ? 'Settings → Picture & sound → Screen → Match the refresh rate: this screen has an even mode at its current resolution.'
         : !f.fullscreen
-          ? 'Go fullscreen: the refresh rate is only matched there.'
+          ? 'Matching waits for full screen while the video plays in a window (f): a new refresh rate changes the whole desktop. Settings → Playback → Start videos in full screen matches it as a video starts.'
           : undefined,
     };
   }

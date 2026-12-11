@@ -10,7 +10,8 @@ import { applySubDelay } from './subDelay';
 import { applyStereo } from './stereoView';
 import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject } from 'react';
 import { capabilitiesNow } from '../capabilities';
-import { keepTvFullscreen } from '../ui/tv';
+import { isTvMode, keepTvFullscreen } from '../ui/tv';
+import { readStartFullscreen, shouldStartFullscreen, startFullscreenOffered } from './startFullscreen';
 import { getSetting } from '../metadata/api';
 import { getLooseProgress, getProgress, type PlaybackTarget } from './api';
 import {
@@ -49,6 +50,7 @@ import {
   openFile,
   readChapters,
   setPaused,
+  setPictureFullscreen,
   startEngine,
   stopPlayback,
   type Chapter,
@@ -100,6 +102,17 @@ const SOUND_WATCH_MS = 2000;
  * second or two.
  */
 const SOUND_CONFIRM_MS = 3000;
+
+/** "Start videos in full screen" (startFullscreen.ts): full screen now, if it is called for. */
+async function startInFullscreen(): Promise<void> {
+  const offered = startFullscreenOffered(capabilitiesNow());
+  if (!offered || isTvMode()) return;
+  const on = await readStartFullscreen();
+  const fullscreen = on && (await isPictureFullscreen());
+  if (!shouldStartFullscreen({ on, offered, tvMode: isTvMode(), fullscreen })) return;
+  await setPictureFullscreen(true);
+  console.log('player: started full screen (Start videos in full screen)');
+}
 
 /** usePlaybackEngine's `reopenSound`, out of the hook so the refs are read when it runs. */
 async function reopenWith(
@@ -219,6 +232,7 @@ export function usePlaybackEngine({
       applySubtitleTiming: applySubDelay,
       applyStereo,
       keepTvFullscreen,
+      startFullscreen: startInFullscreen,
       isPictureFullscreen,
       floatWindow: () => fitWindowForPlayer('float'),
       mayswitch,

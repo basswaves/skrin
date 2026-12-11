@@ -41,6 +41,11 @@ export interface FilmStartPlayer {
   applyStereo(fileId: number | null): Promise<unknown>;
   /** TV mode means full screen (tv.ts). Never stops playback. */
   keepTvFullscreen(): Promise<void>;
+  /**
+   * "Start videos in full screen", at a desk (startFullscreen.ts): full
+   * screen now, so the screen is matched at the start. Never stops playback.
+   */
+  startFullscreen(): Promise<void>;
   isPictureFullscreen(): Promise<boolean>;
   /** On a tiling desktop, float Skrin's window over the film's (displaySwitch.ts). */
   floatWindow(): Promise<void>;
@@ -157,6 +162,13 @@ export async function startFilm(
   // TV mode means full screen, and display switching acts only there: put it
   // back if anything took it away.
   await player.keepTvFullscreen().catch(() => undefined);
+  if (!stillWanted()) return;
+  // At a desk with "Start videos in full screen" on (GitHub #42): full screen
+  // before anything asks whether it is, so the screen switch below happens
+  // at the start, as in TV mode, instead of waiting for F.
+  await player
+    .startFullscreen()
+    .catch((e) => console.warn('player: could not start full screen', e));
   if (!stillWanted()) return;
 
   // On a tiling desktop Skrin's window would be squeezed beside the film's,

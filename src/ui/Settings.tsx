@@ -131,6 +131,7 @@ import {
 import { VIDEO_SYNC_KEY } from '../player/mpvOptions';
 import { STILL_WATCHING_KEY } from '../player/stillWatching';
 import { MINI_PLAYER_KEY } from '../player/useMiniPlayer';
+import { START_FULLSCREEN_KEY, startFullscreenOffered } from '../player/startFullscreen';
 import { THEME_MUSIC_KEY } from './themeMusic';
 import { buildNfoExports, writeNfo } from '../metadata/nfo';
 import { detectLines } from '../library/detectReport';
@@ -404,6 +405,7 @@ export default function Settings({
   const [displaySync, setDisplaySync] = useState(false);
   const [stillWatching, setStillWatching] = useState(true);
   const [miniPlayer, setMiniPlayer] = useState(true);
+  const [startFullscreen, setStartFullscreen] = useState(false);
   const [themeMusic, setThemeMusic] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -556,6 +558,7 @@ export default function Settings({
       setDisplaySync((await getSetting(VIDEO_SYNC_KEY)) === 'display');
       setStillWatching((await getSetting(STILL_WATCHING_KEY)) !== 'off');
       setMiniPlayer((await getSetting(MINI_PLAYER_KEY)) !== 'off');
+      setStartFullscreen((await getSetting(START_FULLSCREEN_KEY)) === 'on');
       setThemeMusic((await getSetting(THEME_MUSIC_KEY)) === 'on');
 
       setSkiptroPath((await getSetting(SKIPTRO_PATH_KEY)) ?? '');
@@ -1282,6 +1285,24 @@ export default function Settings({
                   }}
                   note="After three episodes in a row that played on by themselves, with no key, mouse or remote pressed, Skrin asks before starting the next one, so a show does not run on to the end of the season for nobody."
                 />
+                {/* Only where the picture is in Skrin's window (Windows):
+                    TV mode is always full screen, and Linux's mpv window
+                    opens full screen by itself (GitHub #42). */}
+                {startFullscreenOffered(can) && (
+                  <ChoiceRow
+                    label="Start videos in full screen"
+                    choices={[
+                      { value: 'off', label: 'Off' },
+                      { value: 'on', label: 'On' },
+                    ]}
+                    value={startFullscreen ? 'on' : 'off'}
+                    onChange={(v) => {
+                      setStartFullscreen(v === 'on');
+                      void setSetting(START_FULLSCREEN_KEY, v).catch((e) => setError(userError(e)));
+                    }}
+                    note="At a desk, a film, episode or video goes straight to full screen as it starts, so the screen's refresh rate and HDR are matched to it at once. Leaving the player puts the window back. Off, it starts in the window and F or a double click makes it full screen. TV mode is always full screen."
+                  />
+                )}
                 {/* Only where the window can become one (capabilities
                     `mini_player`: Windows). TV mode is always full screen,
                     so there minimising stays a plain minimise. */}
@@ -1341,6 +1362,7 @@ export default function Settings({
                     onError={setError}
                     system={can.system}
                     stereoOutput={can.stereo_output}
+                    inWindow={startFullscreenOffered(can)}
                   />
                 )}
                 {can?.equipment_detection && can.audio_direct && (

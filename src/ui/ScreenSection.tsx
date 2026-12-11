@@ -55,9 +55,15 @@ export default function ScreenSection({
   onError,
   system,
   stereoOutput,
+  inWindow,
 }: {
   onError: (message: string) => void;
   system: string;
+  /**
+   * A video can play in a window here (Windows at a desk): then matching
+   * waits for full screen, and the text says so (GitHub #42).
+   */
+  inWindow: boolean;
   /** 3D can be sent to a screen here (`stereo_output`, capabilities.ts). */
   stereoOutput: boolean;
 }) {
@@ -112,7 +118,11 @@ export default function ScreenSection({
         devices={refreshOptions(equipment)}
         onChange={(refresh) => savePolicyOf(SWITCH_REFRESH_KEY, refresh, { ...settings, refresh })}
         note="Switches the screen to a refresh rate that fits the video's frame rate, so camera pans move smoothly instead of juddering: 23.976 Hz for most movies, for example, or 50 Hz for a show made for European TV."
-        hint="Only rates the screen offers at the resolution it is using count, and Skrin never lowers the resolution to get one. The screen goes black for a second or two while it switches, and the video waits."
+        hint={`Only rates the screen offers at the resolution it is using count, and Skrin never lowers the resolution to get one. The screen goes black for a second or two while it switches, and the video waits.${
+          inWindow
+            ? ' While a video plays in a window, matching waits until it goes full screen (F): a new refresh rate changes the whole desktop. Start videos in full screen, under Playback, matches it as the video starts.'
+            : ''
+        }`}
       />
 
       <ChoiceRow
@@ -131,7 +141,11 @@ export default function ScreenSection({
         devices={hdrOptions(equipment)}
         onChange={(hdr) => savePolicyOf(SWITCH_HDR_KEY, hdr, { ...settings, hdr })}
         note={`For a screen that can show HDR but has it switched off in ${system}. Skrin turns HDR on for an HDR video and off again afterwards.`}
-        hint="With this off, HDR videos are shown in SDR on such a screen. Only these is for a PC that is not always at the same screen: a screen not on the list is left as it is."
+        hint={`With this off, HDR videos are shown in SDR on such a screen. Only these is for a PC that is not always at the same screen: a screen not on the list is left as it is.${
+          inWindow
+            ? ' While a video plays in a window, HDR waits until it goes full screen (F); Start videos in full screen, under Playback, turns it on as the video starts.'
+            : ''
+        }`}
       />
 
       {stereoOutput ? (
