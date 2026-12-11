@@ -43,7 +43,7 @@ import {
   hasMpv,
   hasReachedEnd,
   isPictureFullscreen,
-  mpvCommand,
+  mpvSet,
   nowPlaying,
   onPlaybackEvent,
   openFile,
@@ -412,7 +412,7 @@ export function usePlaybackEngine({
           // mpv's own setting, so mpv's own words: another engine times
           // frames its own way.
           if (hasMpv()) {
-            await mpvCommand('set', ['video-sync', videoSync.current]).catch((e) =>
+            await mpvSet('video-sync', videoSync.current).catch((e) =>
               console.warn('could not set video-sync', e)
             );
             // The steps this graphics card needed on an earlier film, if any

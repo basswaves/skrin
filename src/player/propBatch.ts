@@ -13,32 +13,31 @@
  * `audio-pts`) stay direct.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { readProperty, type ScalarFormat, type ScalarValue } from './engine';
-
-type Key = string;
-const keyOf = (name: string, format: ScalarFormat): Key => `${format}\u0000${name}`;
+import { readProperty } from './engine';
+import { formatOf, type MpvReadable, type ScalarFormat, type ValueOf } from './mpvProps';
 
 export class PropBatch {
   /** What the last read asked for, in order. */
-  private learned = new Map<Key, [string, ScalarFormat]>();
-  private asked = new Map<Key, [string, ScalarFormat]>();
-  private snapshot = new Map<Key, unknown>();
+  private learned = new Set<MpvReadable>();
+  private asked = new Set<MpvReadable>();
+  private snapshot = new Map<MpvReadable, unknown>();
   private broken = false;
 
   constructor(
     private readonly fetchMany: (props: [string, ScalarFormat][]) => Promise<unknown[]>,
-    private readonly readOne: <F extends ScalarFormat>(name: string, format: F) => Promise<ScalarValue[F] | null>
+    private readonly readOne: <W extends MpvReadable>(name: W) => Promise<ValueOf<W> | null>
   ) {}
 
   /** Start a read: fetch everything the last one asked for. */
   async begin(): Promise<void> {
-    this.asked = new Map();
+    this.asked = new Set();
     this.snapshot = new Map();
     if (this.broken || this.learned.size === 0) return;
-    const props = [...this.learned.values()];
+    const names = [...this.learned];
     try {
-      const values = await this.fetchMany(props);
-      props.forEach(([name, format], i) => this.snapshot.set(keyOf(name, format), values[i] ?? null));
+      // Rust reads each in the format the catalogue gives it (mpvProps.ts).
+      const values = await this.fetchMany(names.map((n) => [n, formatOf(n) as ScalarFormat]));
+      names.forEach((name, i) => this.snapshot.set(name, values[i] ?? null));
     } catch {
       this.broken = true;
     }
@@ -50,11 +49,10 @@ export class PropBatch {
     this.snapshot = new Map();
   }
 
-  async read<F extends ScalarFormat>(name: string, format: F): Promise<ScalarValue[F] | null> {
-    const key = keyOf(name, format);
-    this.asked.set(key, [name, format]);
-    if (this.snapshot.has(key)) return this.snapshot.get(key) as ScalarValue[F] | null;
-    return this.readOne(name, format);
+  async read<W extends MpvReadable>(name: W): Promise<ValueOf<W> | null> {
+    this.asked.add(name);
+    if (this.snapshot.has(name)) return this.snapshot.get(name) as ValueOf<W> | null;
+    return this.readOne(name);
   }
 
   /** How many of the last read's properties came in the batch, for tests. */

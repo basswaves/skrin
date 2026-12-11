@@ -29,7 +29,6 @@ import {
   init,
   listenEvents,
   observeProperties,
-  setProperty,
   type MpvConfig,
 } from 'tauri-plugin-libmpv-api';
 import {
@@ -46,6 +45,15 @@ import { capabilitiesNow, loadCapabilities } from '../capabilities';
 import { keyCommand, keyFromValue, KEY_PROPERTY, MPV_KEYS } from './mpvKeys';
 import { loadfile } from './loadfile';
 import { noteChosen, noteChosenAll } from './chosenOptions';
+import {
+  asMpvText,
+  formatOf,
+  missingFrom,
+  type MpvReadable,
+  type MpvSettable,
+  type ScalarFormat,
+  type ValueOf,
+} from './mpvProps';
 import { MOUSE_PROPERTY, parseMouse, type MouseEvent } from './mpvMouse';
 import { probeEnhancementLayer } from './dolbyVision';
 import * as media3 from './media3';
@@ -183,14 +191,14 @@ export function onSubtitlesWanted(listener: (shown: boolean) => void): () => voi
 export async function setPageDrawsSubtitles(on: boolean): Promise<void> {
   if (isMedia3() || on === pageDrawsSubs) return;
   if (on) {
-    subWish = (await readProperty('sub-visibility', 'flag').catch(() => null)) ?? true;
+    subWish = (await readProperty('sub-visibility').catch(() => null)) ?? true;
     pageDrawsSubs = true;
-    await command('set', ['sub-visibility', 'no']).catch(() => undefined);
-    await command('set', ['secondary-sub-visibility', 'no']).catch(() => undefined);
+    await setText('sub-visibility', 'no').catch(() => undefined);
+    await setText('secondary-sub-visibility', 'no').catch(() => undefined);
   } else {
     pageDrawsSubs = false;
-    await command('set', ['sub-visibility', subWish ? 'yes' : 'no']).catch(() => undefined);
-    await command('set', ['secondary-sub-visibility', 'yes']).catch(() => undefined);
+    await setText('sub-visibility', subWish ? 'yes' : 'no').catch(() => undefined);
+    await setText('secondary-sub-visibility', 'yes').catch(() => undefined);
   }
   for (const l of subWishListeners) l(subWish);
 }
@@ -215,7 +223,7 @@ let muteEveryStart = false;
 export async function muteEveryEngine(): Promise<void> {
   muteEveryStart = true;
   await startEngine();
-  await command('set', ['mute', 'yes']);
+  await setText('mute', 'yes');
 }
 
 /** Start the engine, or wait for the start already under way. */
@@ -254,6 +262,7 @@ async function startMpv(options: MpvConfig['initialOptions']): Promise<string> {
   const label = await init({ initialOptions: options, observedProperties: OBSERVED });
   // Remembered for "Copy these facts" (rawFacts.ts), which lists what Skrin set.
   noteChosenAll(options ?? {});
+  void noteMissingNames();
   if (already) return label;
   // Applied individually and after startup: if a build rejects one of these
   // option names, we lose that refinement rather than the whole player.
@@ -261,9 +270,9 @@ async function startMpv(options: MpvConfig['initialOptions']): Promise<string> {
   // returns M_PROPERTY_UNKNOWN for it, and as an init option it aborted
   // startup entirely.
   const optional = { ...TONE_MAPPING_OPTIONS, ...IDLE_SURFACE_OPTIONS };
-  for (const [key, value] of Object.entries(optional)) {
+  for (const [key, value] of Object.entries(optional) as [MpvSettable, string | boolean | number][]) {
     try {
-      await setProperty(key, value);
+      await setText(key, value);
       noteChosen(key, value);
     } catch {
       console.warn(`mpv rejected optional setting ${key}=${value}`);
@@ -278,13 +287,32 @@ async function startMpv(options: MpvConfig['initialOptions']): Promise<string> {
   return label;
 }
 
+let namesChecked = false;
+
+/**
+ * Once per run: the catalogued properties (mpvProps.ts) this mpv does not
+ * have, one line each in app.log. The player shows "not known" for them, as
+ * for a value not there yet; the log says which it was. An older mpv on some
+ * Linux systems lacks newer properties.
+ */
+async function noteMissingNames(): Promise<void> {
+  if (namesChecked) return;
+  namesChecked = true;
+  const list = await readProperty('property-list');
+  if (!list) return;
+  const { missing, olderMpv } = missingFrom(list);
+  for (const name of [...missing, ...olderMpv]) {
+    console.warn(`mpv: this mpv has no ${name}; the player says "not known" where it would use it`);
+  }
+}
+
 /**
  * Bind every key Skrin uses to a message back to Skrin (mpvKeys.ts). One
  * refused key — a name this mpv does not know — costs that key only.
  */
 async function bindKeys(): Promise<void> {
   // A known starting value, so the first `cycle-values` has one to leave.
-  await command('set', [KEY_PROPERTY, 'none']);
+  await setText(KEY_PROPERTY, 'none');
   for (const [index, [mpvKey]] of MPV_KEYS.entries()) {
     try {
       await command('keybind', [mpvKey, keyCommand(index)]);
@@ -306,7 +334,7 @@ async function watchMouse(): Promise<void> {
   } catch (e) {
     console.warn('mpv: the mouse script did not load; the mouse will do nothing in the player', e);
   }
-  await setProperty('window-dragging', 'no').catch((e) =>
+  await setText('window-dragging', 'no').catch((e) =>
     console.warn('mpv: window-dragging could not be switched off', e)
   );
 }
@@ -500,7 +528,7 @@ export async function openFile(
   if (source.disc) {
     // Through `set`, a plain string: a path in the per-file options would
     // need quoting for every comma a folder name can hold.
-    await command('set', ['bluray-device', path]);
+    await setText('bluray-device', path);
     await loadfile(run, 'bd://', at);
   } else {
     await loadfile(run, path, at);
@@ -549,7 +577,7 @@ export function giveBackEngineSoon(): void {
 async function giveBackEngine(): Promise<void> {
   const host = onWindow();
   // Something the timer did not hear of is playing: leave it.
-  const idle = await readProperty('idle-active', 'flag');
+  const idle = await readProperty('idle-active');
   if (idle !== true || !host.__mpvInit) return;
   host.__mpvInit = undefined;
   // Everything mpv's end could wait for is done by now, and the next start
@@ -570,13 +598,13 @@ export async function stopPlayback(): Promise<void> {
 
 export async function setPaused(paused: boolean): Promise<void> {
   if (isMedia3()) return media3.setPaused(paused);
-  await setProperty('pause', paused);
+  await setText('pause', paused);
 }
 
 /** Whether it is paused, as the engine says; throws if it cannot say. */
 export async function isPaused(): Promise<boolean> {
   if (isMedia3()) return (await media3.state()).paused;
-  return (await getProperty('pause', 'flag')) as boolean;
+  return (await mpvGet('pause')) as boolean;
 }
 
 /**
@@ -606,14 +634,14 @@ export async function bufferedAhead(): Promise<number | null> {
     const { position, buffered } = await media3.state();
     return position !== null && buffered != null ? Math.max(0, buffered - position) : null;
   }
-  const ahead = await readProperty('demuxer-cache-duration', 'double');
+  const ahead = await readProperty('demuxer-cache-duration');
   return typeof ahead === 'number' && Number.isFinite(ahead) ? Math.max(0, ahead) : null;
 }
 
 /** The file that is open, or null. */
 export async function openPath(): Promise<string | null> {
   if (isMedia3()) return (await media3.state()).path;
-  const path = ((await getProperty('path', 'string')) as string | null) ?? null;
+  const path = ((await mpvGet('path')) as string | null) ?? null;
   return path?.startsWith('bd://') && openDisc !== null ? openDisc : path;
 }
 
@@ -632,8 +660,8 @@ export async function nowPlaying(): Promise<{
   }
   const [path, position, duration] = await Promise.all([
     openPath().catch(() => null),
-    getProperty('time-pos', 'double') as Promise<number | null>,
-    getProperty('duration', 'double') as Promise<number | null>,
+    mpvGet('time-pos'),
+    mpvGet('duration'),
   ]);
   return { path, position, duration };
 }
@@ -654,9 +682,9 @@ export async function filmPlayingNow(): Promise<{
   const started = await invoke<boolean>('mpv_started').catch(() => false);
   if (!started) return null;
   const [path, position, paused] = await Promise.all([
-    getProperty('path', 'string') as Promise<string | null>,
-    getProperty('time-pos', 'double') as Promise<number | null>,
-    getProperty('pause', 'flag') as Promise<boolean | null>,
+    mpvGet('path'),
+    mpvGet('time-pos'),
+    mpvGet('pause'),
   ]);
   if (!path || position === null || /^[a-z]+:\/\//.test(path)) return null;
   return { path, position, paused: paused === true };
@@ -675,7 +703,7 @@ export async function isPictureFullscreen(): Promise<boolean> {
   if (capabilitiesNow()?.mpv_video.own_window) {
     // Unreadable counts as not fullscreen: Back asks this first, and an error
     // here would otherwise leave Back doing nothing at all.
-    return (await getProperty('fullscreen', 'flag').catch(() => false)) === true;
+    return (await mpvGet('fullscreen').catch(() => false)) === true;
   }
   return getCurrentWindow().isFullscreen();
 }
@@ -686,7 +714,7 @@ export async function setPictureFullscreen(on: boolean): Promise<void> {
     // Skrin's window floats only while the picture is full screen: over a
     // windowed film it would sit on top of it (seen in a nested Sway).
     if (!on) await fitWindowForPlayer('tile');
-    await setProperty('fullscreen', on);
+    await setText('fullscreen', on);
     if (on) await fitWindowForPlayer('float');
     return;
   }
@@ -742,7 +770,7 @@ export const decoderLimits = () =>
 export async function hasReachedEnd(): Promise<boolean> {
   try {
     if (isMedia3()) return (await media3.state()).ended;
-    return (await getProperty('eof-reached', 'flag')) === true;
+    return (await mpvGet('eof-reached')) === true;
   } catch {
     return false;
   }
@@ -795,14 +823,14 @@ export interface Track {
  */
 export async function readTracks(): Promise<Track[]> {
   if (isMedia3()) return media3.tracks();
-  const count = (await readProperty('track-list/count', 'int64')) ?? 0;
+  const count = (await readProperty('track-list/count')) ?? 0;
   // A loose Blu-ray clip's languages are in its disc's CLPI, keyed by PID —
   // which is mpv's `src-id` for a transport stream's track. Read only then.
   const languages = clipLanguages;
   const joinLanguages = Object.keys(languages).length > 0;
 
   const read = async (i: number): Promise<Track | null> => {
-    const at = (field: string) => `track-list/${i}/${field}`;
+    const at = <F extends string>(field: F) => `track-list/${i}/${field}` as const;
     const [
       type,
       id,
@@ -821,22 +849,22 @@ export async function readTracks(): Promise<Track[]> {
       visualImpaired,
       layout,
     ] = await Promise.all([
-      readProperty(at('type'), 'string'),
-      readProperty(at('id'), 'int64'),
-      readProperty(at('title'), 'string'),
-      readProperty(at('lang'), 'string'),
-      readProperty(at('codec'), 'string'),
-      readProperty(at('selected'), 'flag'),
-      readProperty(at('forced'), 'flag'),
-      readProperty(at('external'), 'flag'),
-      readProperty(at('default'), 'flag'),
-      readProperty(at('demux-channel-count'), 'int64'),
-      readProperty(at('codec-profile'), 'string'),
-      readProperty(at('hearing-impaired'), 'flag'),
-      joinLanguages ? readProperty(at('src-id'), 'int64') : null,
-      readProperty(at('external-filename'), 'string'),
-      readProperty(at('visual-impaired'), 'flag'),
-      readProperty(at('demux-channels'), 'string'),
+      readProperty(at('type')),
+      readProperty(at('id')),
+      readProperty(at('title')),
+      readProperty(at('lang')),
+      readProperty(at('codec')),
+      readProperty(at('selected')),
+      readProperty(at('forced')),
+      readProperty(at('external')),
+      readProperty(at('default')),
+      readProperty(at('demux-channel-count')),
+      readProperty(at('codec-profile')),
+      readProperty(at('hearing-impaired')),
+      joinLanguages ? readProperty(at('src-id')) : null,
+      readProperty(at('external-filename')),
+      readProperty(at('visual-impaired')),
+      readProperty(at('demux-channels')),
     ]);
     if (!type) return null;
     return {
@@ -871,7 +899,7 @@ export async function readTracks(): Promise<Track[]> {
  */
 export async function chooseTrack(kind: 'audio' | 'sub', id: number): Promise<void> {
   if (isMedia3()) return media3.selectTrack(kind, id);
-  await command('set', [kind === 'audio' ? 'aid' : 'sid', String(id)]);
+  await setText(kind === 'audio' ? 'aid' : 'sid', String(id));
 }
 
 /**
@@ -882,7 +910,7 @@ export async function chooseTrack(kind: 'audio' | 'sub', id: number): Promise<vo
  */
 export async function chooseSecondTrack(id: number | null): Promise<void> {
   if (isMedia3()) return;
-  await command('set', ['secondary-sid', id === null ? 'no' : String(id)]);
+  await setText('secondary-sid', id === null ? 'no' : String(id));
 }
 
 /** Show or hide the subtitles, keeping the track chosen. */
@@ -903,14 +931,14 @@ export async function showSubtitles(visible: boolean): Promise<void> {
     for (const l of subWishListeners) l(subWish);
     return;
   }
-  await command('set', ['sub-visibility', visible ? 'yes' : 'no']);
+  await setText('sub-visibility', visible ? 'yes' : 'no');
 }
 
 /** Whether subtitles are showing, as the engine says; showing when it cannot say. */
 export async function subtitlesShown(): Promise<boolean> {
   if (isMedia3()) return (await media3.state()).subtitlesShown;
   if (pageDrawsSubs) return subWish;
-  return (await readProperty('sub-visibility', 'flag')) ?? true;
+  return (await readProperty('sub-visibility')) ?? true;
 }
 
 /**
@@ -967,12 +995,12 @@ export function volumeMax(): number {
 export async function setVolume(level: number): Promise<void> {
   // Neither engine is handed more than 100.
   if (isMedia3()) return media3.setVolume(Math.min(level, VOLUME_NORMAL));
-  await command('set', ['volume', String(Math.min(level, VOLUME_NORMAL))]);
+  await setText('volume', String(Math.min(level, VOLUME_NORMAL)));
 }
 
 export async function setMuted(muted: boolean): Promise<void> {
   if (isMedia3()) return media3.setMuted(muted);
-  await command('set', ['mute', muted ? 'yes' : 'no']);
+  await setText('mute', muted ? 'yes' : 'no');
 }
 
 /**
@@ -981,7 +1009,7 @@ export async function setMuted(muted: boolean): Promise<void> {
  */
 export async function soundGoesUntouched(): Promise<boolean> {
   if (isMedia3()) return (await media3.state()).untouched;
-  const format = await readProperty('audio-out-params/format', 'string');
+  const format = await readProperty('audio-out-params/format');
   return format?.startsWith('spdif-') ?? false;
 }
 
@@ -1005,13 +1033,13 @@ const MPV_UNNAMED_CHAPTER = '(unnamed)';
  */
 export async function readChapters(): Promise<Chapter[]> {
   if (isMedia3()) return [];
-  const count = (await readProperty('chapters', 'int64')) ?? 0;
+  const count = (await readProperty('chapters')) ?? 0;
 
   // All at once, in index order — see `readTracks` for why.
   const read = async (i: number): Promise<Chapter | null> => {
     const [time, title] = await Promise.all([
-      readProperty(`chapter-list/${i}/time`, 'double'),
-      readProperty(`chapter-list/${i}/title`, 'string'),
+      readProperty(`chapter-list/${i}/time`),
+      readProperty(`chapter-list/${i}/title`),
     ]);
     // A chapter with no start time is not usable for anything here. Its title
     // may still be missing, which is ordinary — most remuxes number chapters
@@ -1028,61 +1056,99 @@ export async function readChapters(): Promise<Chapter[]> {
 
 // ---- mpv's terms -------------------------------------------------------------
 
-export type ScalarFormat = 'string' | 'int64' | 'double' | 'flag';
-
-/** What mpv answers in each format: the format asked for decides the type. */
-export interface ScalarValue {
-  string: string;
-  int64: number;
-  double: number;
-  flag: boolean;
-}
+export type { ScalarFormat, ScalarValue, MpvReadable, MpvSettable } from './mpvProps';
 
 /** Whether mpv's terms are there to call at all: not where Media3 plays. */
 export const hasMpv = () => !isMedia3();
 
-/** An mpv input command, as mpv's own `input.conf` would spell it. */
-export async function mpvCommand(
-  name: string,
+/**
+ * An mpv input command, as mpv's own `input.conf` would spell it. Not `set`:
+ * a property is changed with `mpvSet`, which takes catalogued names only.
+ */
+export async function mpvCommand<C extends string>(
+  name: C extends 'set' ? never : C,
   args: (string | number | boolean)[] = []
 ): Promise<void> {
   await command(name, args);
-  if (name === 'set' && args.length === 2) noteChosen(String(args[0]), args[1]);
 }
 
-/** Read an mpv property; throws where mpv refuses. See `readProperty`. */
-export async function mpvGet<F extends ScalarFormat>(
-  name: string,
-  format: F
-): Promise<ScalarValue[F] | null> {
-  return ((await getProperty(name, format)) ?? null) as ScalarValue[F] | null;
+/** Read a catalogued mpv property (mpvProps.ts); throws where mpv refuses. See `readProperty`. */
+export async function mpvGet<W extends MpvReadable>(name: W): Promise<ValueOf<W> | null> {
+  const format = formatOf(name) as ScalarFormat;
+  return ((await getProperty(name, format)) ?? null) as ValueOf<W> | null;
 }
 
 /**
- * Set an mpv property. Sends numbers as doubles: `sid` and `aid` reject that
- * in both directions, so tracks are chosen with `mpvCommand('set', …)`.
+ * Any mpv property as text, unchecked: for the self-test's and the MCP's
+ * diagnostic reads, which name what mpv has rather than what Skrin uses.
  */
-export async function mpvSet(name: string, value: string | number | boolean): Promise<void> {
-  await setProperty(name, value);
+export async function mpvGetText(name: string): Promise<string | null> {
+  return ((await getProperty(name, 'string')) ?? null) as string | null;
+}
+
+/** Any mpv property set as text, unchecked: for a self-test plan's own options only. */
+export async function mpvSetText(name: string, value: string | number | boolean): Promise<void> {
+  await command('set', [name, asMpvText(value)]);
+}
+
+/**
+ * Change a catalogued mpv property, through mpv's `set` command as text. The
+ * typed route sends numbers as doubles, which `sid` and `aid` refuse in both
+ * directions (GOTCHAS); text works for every property.
+ */
+async function setText(name: MpvSettable, value: string | number | boolean): Promise<void> {
+  await command('set', [name, asMpvText(value)]);
+}
+
+/** Change a catalogued mpv property, remembered for "Copy these facts" (rawFacts.ts). */
+export async function mpvSet(name: MpvSettable, value: string | number | boolean): Promise<void> {
+  await setText(name, value);
   noteChosen(name, value);
 }
 
 /**
- * Read one mpv property as a flat scalar, or null when it is unavailable.
+ * Read one catalogued mpv property as a flat scalar, or null when it is
+ * unavailable.
  *
  * Shared by the track list, the chapter list and the stats panel, which each
  * used to carry their own copy. Scalars only, on purpose: the `node` format is
  * the one that takes the process down (docs/GOTCHAS.md).
  */
-export async function readProperty<F extends ScalarFormat>(
-  name: string,
-  format: F
-): Promise<ScalarValue[F] | null> {
+export async function readProperty<W extends MpvReadable>(name: W): Promise<ValueOf<W> | null> {
   try {
-    return await mpvGet(name, format);
+    return await mpvGet(name);
   } catch {
     return null;
   }
+}
+
+/** A read of catalogued properties: `readProperty`, or the stats panel's batch. */
+export type MpvReader = <W extends MpvReadable>(name: W) => Promise<ValueOf<W> | null>;
+
+/**
+ * The picture's pixel format. Under hardware decode `video-params/pixelformat`
+ * is the surface type (`d3d11`) and the frame's format is `hw-pixelformat`;
+ * reading only the first loses the bit depth (GOTCHAS). `surface` is set only
+ * when the two differ that way.
+ */
+export async function readPixelFormat(
+  read: MpvReader = readProperty
+): Promise<{ format: string | null; surface: string | null }> {
+  const surface = await read('video-params/pixelformat');
+  const frame = await read('video-params/hw-pixelformat');
+  return { format: frame ?? surface, surface: frame ? surface : null };
+}
+
+/**
+ * A peak-brightness property, or null when there is none: mpv reads 0 on SDR
+ * rather than going absent (GOTCHAS).
+ */
+export async function readPeak(
+  name: 'video-params/max-luma' | 'video-params/sig-peak' | 'video-target-params/max-luma',
+  read: MpvReader = readProperty
+): Promise<number | null> {
+  const value = await read(name);
+  return value !== null && value > 0 ? value : null;
 }
 
 /** mpv's own event stream, unfiltered — for the self-test's timeline only. */
@@ -1094,7 +1160,7 @@ export const listenMpvEvents = listenEvents;
  */
 export async function pictureAspect(): Promise<number | null> {
   if (isMedia3()) return null;
-  const aspect = (await getProperty('video-out-params/aspect', 'double').catch(() => null)) as
+  const aspect = (await mpvGet('video-out-params/aspect').catch(() => null)) as
     | number
     | null;
   return typeof aspect === 'number' && aspect > 0 ? aspect : null;

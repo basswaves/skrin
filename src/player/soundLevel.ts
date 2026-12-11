@@ -23,7 +23,7 @@
  * 100%, where the volume rests anyway (volume.ts `stepVolume`).
  */
 import { getSetting, setSetting } from '../metadata/api';
-import { hasMpv, mpvCommand, readProperty, type Track } from './engine';
+import { hasMpv, mpvCommand, readProperty, type Track, mpvSet } from './engine';
 
 export const LEVELLING_KEY = 'sound_levelling';
 export const DIALOGUE_KEY = 'dialogue_boost';
@@ -186,7 +186,7 @@ export function describeLevel(level: SoundLevel, layout?: string | null): string
  * and the level applies; null while the sound is not open yet.
  */
 export async function decodedAfterAll(): Promise<boolean | null> {
-  const format = await readProperty('audio-out-params/format', 'string');
+  const format = await readProperty('audio-out-params/format');
   return format ? !format.startsWith('spdif-') : null;
 }
 
@@ -247,14 +247,14 @@ export async function applyLevel(
   decoded = false
 ): Promise<NotApplied> {
   if (!hasMpv()) return null;
-  const spdif = decoded ? '' : ((await readProperty('audio-spdif', 'string')) ?? '');
+  const spdif = decoded ? '' : ((await readProperty('audio-spdif')) ?? '');
   const notApplied: NotApplied = passesThrough(track?.codec, spdif) ? 'passthrough' : null;
   const levelAf = notApplied ? '' : filterFor(level, track?.layout);
   const boostAt = notApplied ? null : boost;
   const af = chain(levelAf, boostAt);
   if (af !== chain(applied.af, applied.boost ?? null)) {
     try {
-      await mpvCommand('set', ['af', af]);
+      await mpvSet('af', af);
       console.log(
         `audio: ${levelAf ? describeLevel(level, track?.layout).toLowerCase() : 'no levelling'}` +
           (boostAt !== null ? `, boost +${boostAt} dB with a limiter` : '') +
@@ -263,7 +263,7 @@ export async function applyLevel(
     } catch (e) {
       console.warn(`audio: mpv refused af=${af}`, e);
       try {
-        await mpvCommand('set', ['af', '']);
+        await mpvSet('af', '');
       } catch {
         // Nothing more to undo.
       }
@@ -304,14 +304,14 @@ export async function setBoost(volume: number): Promise<void> {
   }
   const af = chain(applied.af, boost);
   try {
-    await mpvCommand('set', ['af', af]);
+    await mpvSet('af', af);
     console.log(boost === null ? 'audio: no boost' : `audio: boost +${boost} dB with a limiter`);
     applied = { ...applied, boost };
   } catch (e) {
     // The boost is lost, never the sound or the levelling.
     console.warn(`audio: mpv refused af=${af}`, e);
     boost = null;
-    await mpvCommand('set', ['af', applied.af]).catch(() => undefined);
+    await mpvSet('af', applied.af).catch(() => undefined);
     applied = { ...applied, boost: null };
   }
 }

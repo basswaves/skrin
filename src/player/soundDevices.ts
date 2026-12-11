@@ -82,14 +82,14 @@ export function describeSwitch(label: string, plan: AudioPlan, delayMs: number, 
 /** mpv's sound devices and the one in use (scalar reads; never the node format). */
 export async function readMpvDevices(): Promise<{ listed: MpvDevice[]; current: string | null }> {
   const [count, current] = await Promise.all([
-    readProperty('audio-device-list/count', 'int64'),
-    readProperty('audio-device', 'string'),
+    readProperty('audio-device-list/count'),
+    readProperty('audio-device'),
   ]);
   const listed = await Promise.all(
     Array.from({ length: count ?? 0 }, async (_, i) => {
       const [name, description] = await Promise.all([
-        readProperty(`audio-device-list/${i}/name`, 'string'),
-        readProperty(`audio-device-list/${i}/description`, 'string'),
+        readProperty(`audio-device-list/${i}/name`),
+        readProperty(`audio-device-list/${i}/description`),
       ]);
       return name ? { name, description: description ?? name } : null;
     })

@@ -5,11 +5,9 @@ const props: Record<string, string> = {};
 const sets: string[] = [];
 vi.mock('./engine', () => ({
   hasMpv: () => true,
-  mpvCommand: async (name: string, args: string[]) => {
-    if (name === 'set') {
-      props[args[0]] = args[1];
-      sets.push(`${args[0]}=${args[1]}`);
-    }
+  mpvSet: async (name: string, value: string) => {
+    props[name] = value;
+    sets.push(`${name}=${value}`);
   },
   readProperty: async (name: string) =>
     name in props ? (name === 'speed' ? Number(props[name]) : props[name]) : null,

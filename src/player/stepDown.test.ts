@@ -40,7 +40,10 @@ const yesNo = (v: string | number | boolean) =>
 
 describe('the ladder', () => {
   it('puts back exactly what mpvOptions.ts sets', () => {
-    const all = { ...BASE_MPV_OPTIONS, ...TONE_MAPPING_OPTIONS };
+    const all: Record<string, string | boolean | number> = {
+      ...BASE_MPV_OPTIONS,
+      ...TONE_MAPPING_OPTIONS,
+    };
     for (const step of STEPS) {
       for (const [name, value] of Object.entries(step.base)) {
         // A filter mpvOptions.ts does not set at all is put back as none.

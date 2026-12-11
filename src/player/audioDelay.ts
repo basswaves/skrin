@@ -14,7 +14,7 @@
  * Media3 plays the sound, and this does not reach it (said in Settings).
  */
 import { getSetting, setSetting } from '../metadata/api';
-import { hasMpv, mpvCommand } from './engine';
+import { hasMpv, mpvSet } from './engine';
 
 /** Where the delays live: one JSON object, milliseconds by device id. */
 export const AUDIO_DELAY_KEY = 'audio_delay';
@@ -84,7 +84,7 @@ export const appliedDelay = () => applied;
 async function setMpv(ms: number): Promise<void> {
   if (!hasMpv()) return;
   try {
-    await mpvCommand('set', ['audio-delay', (ms / 1000).toFixed(3)]);
+    await mpvSet('audio-delay', (ms / 1000).toFixed(3));
   } catch (e) {
     console.warn(`audio: mpv refused audio-delay=${ms} ms`, e);
   }

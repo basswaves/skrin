@@ -17,7 +17,7 @@
  * film put them, as mpv does for `sub-pos`.
  */
 import { useEffect } from 'react';
-import { hasMpv, mpvCommand, readProperty, setSubtitleLiftMedia3 } from './engine';
+import { hasMpv, readProperty, setSubtitleLiftMedia3, mpvSet } from './engine';
 
 /** A little air between the last line and the bar, in page pixels. */
 export const LIFT_GAP_PX = 8;
@@ -45,7 +45,7 @@ let lastAsked: number | null = null;
 
 async function subPosBase(): Promise<number> {
   if (basePos === null) {
-    const read = await readProperty('sub-pos', 'double').catch(() => null);
+    const read = await readProperty('sub-pos').catch(() => null);
     basePos = typeof read === 'number' && Number.isFinite(read) ? read : 100;
   }
   return basePos;
@@ -67,7 +67,7 @@ export async function liftSubtitles(share: number, again = false): Promise<void>
   if (lastAsked === pos) return;
   lastAsked = pos;
   try {
-    await mpvCommand('set', ['sub-pos', String(pos)]);
+    await mpvSet('sub-pos', String(pos));
   } catch (e) {
     lastAsked = null;
     console.warn(`subtitles: mpv refused sub-pos=${pos}`, e);

@@ -38,7 +38,7 @@ import {
 } from './corrections';
 import { covers, readPolicy, type DevicePolicy } from './devicePolicy';
 import { getEquipment, type AudioDevice, type Equipment } from './equipment';
-import { chooseTrack, mpvCommand, mpvGet, readTracks } from './engine';
+import { chooseTrack, mpvGet, readTracks, mpvSet } from './engine';
 import { invoke } from '@tauri-apps/api/core';
 import { capabilitiesNow } from '../capabilities';
 import { spdifForSpeed } from './speed';
@@ -228,11 +228,11 @@ export async function migrateAudioCorrections(
 }
 
 async function setAll(plan: AudioPlan): Promise<void> {
-  await mpvCommand('set', ['audio-device', plan.device]);
-  await mpvCommand('set', ['audio-exclusive', plan.exclusive ? 'yes' : 'no']);
+  await mpvSet('audio-device', plan.device);
+  await mpvSet('audio-exclusive', plan.exclusive ? 'yes' : 'no');
   // Not at 1×, the passthrough list waits until the speed is back (speed.ts).
-  await mpvCommand('set', ['audio-spdif', spdifForSpeed(plan.spdif.join(','))]);
-  await mpvCommand('set', ['audio-channels', plan.channels]);
+  await mpvSet('audio-spdif', spdifForSpeed(plan.spdif.join(',')));
+  await mpvSet('audio-channels', plan.channels);
 }
 
 export function describePlan(plan: AudioPlan): string {
@@ -394,7 +394,7 @@ export async function silencedAudioTrack(preferred: number | null): Promise<numb
   if (audio.length === 0) return null;
   const selected = audio.find((t) => t.selected);
   if (selected) {
-    const ao = await mpvGet('current-ao', 'string').catch(() => null);
+    const ao = await mpvGet('current-ao').catch(() => null);
     return ao ? null : selected.id;
   }
   return (

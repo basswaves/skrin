@@ -32,9 +32,12 @@ import {
   addSubtitle,
   bufferedAhead,
   chooseTrack,
+  hasMpv,
   listenMpvEvents,
   mpvCommand,
   mpvGet,
+  mpvGetText,
+  mpvSetText,
   muteEveryEngine,
   nowPlaying,
   onPlaybackEvent,
@@ -47,6 +50,7 @@ import {
   showSubtitles,
   startEngine,
 } from './player/engine';
+import { missingFrom, partParents, partsNotSeen } from './player/mpvProps';
 import type { PlaybackTarget } from './player/api';
 import { capabilitiesNow } from './capabilities';
 import { countCallbacks, expandActions } from './selftestPlan';
@@ -187,6 +191,8 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
   // Switch to a profile by name or id without the picker (profiles.ts), as
   // the Kinema MCP's `profile` does; Home is drawn again for that person.
   profile: (which: string | number) => switchProfileTo(which),
+  // The catalogue (mpvProps.ts) against this mpv, as a run's report has it.
+  mpvNames: () => checkMpvNames(),
   // The ring put on a control by its focus key, for a plan that then presses
   // Enter (`key`) on it: a screen reached without counting arrows, as the
   // Linux test PC's run of Copy a library opens Receive a library.
@@ -345,8 +351,8 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
       invoke<{ width: number; height: number; hz: number; hdr: string }>('screen_now', {
         screen: null,
       }).catch((e) => String(e)),
-      mpvGet('osd-dimensions/w', 'int64').catch(() => null),
-      mpvGet('osd-dimensions/h', 'int64').catch(() => null),
+      mpvGet('osd-dimensions/w').catch(() => null),
+      mpvGet('osd-dimensions/h').catch(() => null),
     ]);
     const screenSize =
       typeof screenNow === 'string' ? null : { width: screenNow.width, height: screenNow.height };
@@ -577,6 +583,27 @@ function screen(): Record<string, string | null> {
 }
 
 /**
+ * The catalogued mpv properties (mpvProps.ts) this mpv lacks, by its own
+ * `property-list`, and the catalogued parts not in what it printed for their
+ * parent during this film. Null where there is no mpv (Android).
+ */
+async function checkMpvNames() {
+  if (!hasMpv()) return null;
+  const list = await mpvGetText('property-list').catch(() => null);
+  if (list === null) return { error: 'property-list could not be read' };
+  const printed: Record<string, string | null> = {};
+  for (const parent of partParents()) printed[parent] = await mpvGetText(parent).catch(() => null);
+  // Some parents print nothing whole (`current-tracks` answers only by its
+  // parts): a part not in the print is read on its own before it is listed.
+  const notSeen: string[] = [];
+  for (const name of partsNotSeen(printed)) {
+    const direct = name.includes('/N/') ? null : await mpvGetText(name).catch(() => null);
+    if (direct === null) notSeen.push(name);
+  }
+  return { ...missingFrom(list), partsNotSeen: notSeen };
+}
+
+/**
  * An interactive run: off the main screen, on top, muted, and the hooks a
  * tester needs on the window, where WebView2's debugging port reaches them.
  * Only ever under a self-test plan, which only a launcher can set.
@@ -606,7 +633,7 @@ async function startInteractive(plan: SelfTestPlan): Promise<void> {
     probe: async (names: string[]) => {
       const out: Record<string, string | null> = {};
       for (const name of names) {
-        out[name] = await mpvGet(name, 'string').then(
+        out[name] = await mpvGetText(name).then(
           (value) => (value == null ? null : String(value)),
           () => null
         );
@@ -669,7 +696,7 @@ export async function runSelfTest(plan: SelfTestPlan): Promise<void> {
     const options = plan.mpv;
     void startEngine().then(async () => {
       for (const [key, value] of Object.entries(options)) {
-        await mpvCommand('set', [key, value]).then(
+        await mpvSetText(key, value).then(
           () => note('mpv:set', { key, value }),
           (e) => note('mpv:set-failed', { key, value, error: String(e) })
         );
@@ -747,7 +774,7 @@ export async function runSelfTest(plan: SelfTestPlan): Promise<void> {
         } else if (action.do === 'probe' && action.args?.length) {
           void Promise.all(
             action.args.map(String).map((name) =>
-              mpvGet(name, 'string').then(
+              mpvGetText(name).then(
                 (value) => [name, value] as const,
                 () => [name, null] as const
               )
@@ -775,9 +802,9 @@ export async function runSelfTest(plan: SelfTestPlan): Promise<void> {
   unlisten();
   offEngine();
 
-  const read = async (name: string) => {
+  const read = async (name: 'time-pos' | 'duration') => {
     try {
-      return await mpvGet(name, 'double');
+      return await mpvGet(name);
     } catch {
       return null;
     }
@@ -785,7 +812,7 @@ export async function runSelfTest(plan: SelfTestPlan): Promise<void> {
   const probed: Record<string, string | null> = {};
   for (const name of plan.probe ?? []) {
     try {
-      probed[name] = await mpvGet(name, 'string');
+      probed[name] = await mpvGetText(name);
     } catch {
       probed[name] = null;
     }
@@ -794,6 +821,9 @@ export async function runSelfTest(plan: SelfTestPlan): Promise<void> {
   const report = {
     plan,
     probed,
+    // The catalogue (mpvProps.ts) against this mpv: a missing name fails the
+    // run (selftest.rs exits 3); parts not seen in this film are listed only.
+    mpvNames: await checkMpvNames(),
     // The stats panel as a viewer would read it, when a plan opened it (`i`).
     stats: (document.querySelector('.stats-panel') as HTMLElement | null)?.innerText ?? null,
     finishedAfter: now(),

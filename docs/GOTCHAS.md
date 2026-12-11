@@ -34,6 +34,9 @@ this reason. `src/player/stats.ts` is scalars throughout; its one list,
 The crash is silent from JS — no exception, the process just dies. Symptom: exit code
 5 / `STATUS_ACCESS_VIOLATION` shortly after an action, nothing in the console.
 
+Since 2026-12-11 every property Skrin reads is in `src/player/mpvProps.ts` with
+its format, scalars only; a test there fails on a `node` entry.
+
 ### `vo-passes` has no sub-properties
 
 `vo-passes/fresh/count`, `vo-passes/fresh/0/desc` and the like answer "error
@@ -63,6 +66,9 @@ await command('set', ['sid', String(3)]); // works
 
 JS numbers always cross as `MPV_FORMAT_DOUBLE`, which those handlers don't implement.
 Booleans map fine to flags; plain numeric properties like `volume` are fine.
+
+Since 2026-12-11 every change goes through `mpvSet` (engine.ts), which sends
+mpv's `set` command as text for every property, so the trap cannot recur.
 
 ### `secondary-sid` carries over to the next file as a number
 
@@ -123,6 +129,7 @@ subsampled source test as not subsampled — which is exactly the sort of wrong
 answer a diagnostic panel must not give.
 
 **Do:** prefer `hw-pixelformat`, fall back to `pixelformat`.
+`readPixelFormat()` in engine.ts does it (2026-12-11).
 
 ### A chapter with no title is titled "(unnamed)"
 
@@ -191,6 +198,7 @@ rely on it. mpv itself does read the stream's stereo tag
 null-check passes them straight through and the panel confidently states
 "0.00× SDR white". Treat non-positive as absent, and gate on the transfer
 function instead.
+`readPeak()` in engine.ts does it (2026-12-11).
 
 ### Dropped frames the graphics card did not cause
 
@@ -2604,6 +2612,12 @@ log, where the swap chain plainly went to `RGB_FULL_G2084_NONE_P2020`.
 The trap that stays: **mpv answers a property it does not have with nothing**,
 exactly as it answers one with no value yet. **Do:** never let "no answer" stand
 for one of the answers; `describeHdr` now says it does not know.
+
+**Since 2026-12-11** a name Skrin uses must be in `src/player/mpvProps.ts` to
+compile; the fake mpv refuses any other (e2e/mpv-names.e2e.ts); the self-test
+fails on a catalogued name the real mpv's `property-list` lacks and lists the
+parts under a name not seen in its film; and engine.ts writes one app.log line
+per catalogued name this mpv lacks, once per run.
 
 **How to tell what really happened:** in `mpv.log`, "New swap chain
 configuration received from hint" gives the output colour space, and a

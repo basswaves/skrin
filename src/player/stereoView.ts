@@ -32,7 +32,7 @@ import { capabilitiesNow, loadCapabilities } from '../capabilities';
 import { fileFacts } from '../ui/badges';
 import { getSetting } from '../metadata/api';
 import { leftEye, stereoLayoutLabel, stereoOf, type EyeView, type Stereo } from '../library/stereo';
-import { isPictureFullscreen, mpvCommand, mpvGet } from './engine';
+import { isPictureFullscreen, mpvCommand, mpvGet, mpvSet, type MpvSettable } from './engine';
 import { noteChosen } from './chosenOptions';
 import {
   chooseOutput,
@@ -99,8 +99,8 @@ export const stereoWantsPacking = (): boolean => !!film?.eye && !!capabilitiesNo
 const NO_CROP = '';
 const OWN_SHAPE = 'no';
 
-async function set(name: string, value: string): Promise<void> {
-  await mpvCommand('set', [name, value]);
+async function set(name: MpvSettable, value: string): Promise<void> {
+  await mpvSet(name, value);
   noteChosen(name, value === '' ? '(none)' : value);
 }
 
@@ -122,7 +122,7 @@ async function screenMode(): Promise<{ width: number; height: number } | null> {
   // The picture's screen: on Linux mpv's own window, by mpv's name for it.
   let name: string | null = null;
   if (capabilitiesNow()?.mpv_video.own_window) {
-    const names = await mpvGet('display-names', 'string').catch(() => null);
+    const names = await mpvGet('display-names').catch(() => null);
     name = names?.split(',')[0]?.trim() || null;
   }
   const s = await invoke<{ width: number; height: number }>('screen_now', { screen: name }).catch(
@@ -148,7 +148,7 @@ async function show2D(stereo: Stereo, eye: EyeView | null, why: string | null): 
     // An mpv without `video-crop`: shown as stored, and said so.
     console.warn('3D: this mpv cannot crop the picture; shown as stored', e);
     if (eye) {
-      await mpvCommand('set', ['video-aspect-override', OWN_SHAPE]).catch(() => undefined);
+      await mpvSet('video-aspect-override', OWN_SHAPE).catch(() => undefined);
       inTwoD = false;
     }
   }

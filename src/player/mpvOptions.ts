@@ -19,6 +19,7 @@
  * whether the display can show the source's dynamic range. mpv already knows
  * both, so it decides per file, at runtime.
  */
+import type { MpvSettable } from './mpvProps';
 
 /** How much of mpv's log is written: all of it, verbose — `mpv.log` is the authority on rendering (docs/GOTCHAS.md). */
 export const MSG_LEVEL = 'all=v';
@@ -212,7 +213,10 @@ export const VIDEO_SYNC_MODES = {
  * Anything whose availability depends on the libplacebo/mpv build belongs here,
  * not in BASE_MPV_OPTIONS.
  */
-export const TONE_MAPPING_OPTIONS: Record<string, string | boolean | number> = {
+/** Options set one by one after mpv starts (engine.ts), so each must be a catalogued property. */
+type SetLater = Partial<Record<MpvSettable, string | boolean | number>>;
+
+export const TONE_MAPPING_OPTIONS: SetLater = {
   // HDR to an HDR display as the disc carries it. mpv's default, `target`,
   // first compresses the picture to the peak Windows reports for the screen —
   // an EDID figure, often generic — and then sends *that* as HDR10: on the owner's
@@ -272,7 +276,7 @@ export const TONE_MAPPING_OPTIONS: Record<string, string | boolean | number> = {
  * init like the options above: option names in this area have moved between
  * mpv versions, and a rejected one must cost this refinement, not the player.
  */
-export const IDLE_SURFACE_OPTIONS: Record<string, string | boolean | number> = {
+export const IDLE_SURFACE_OPTIONS: SetLater = {
   background: 'color',
   'background-color': '#000000',
 };

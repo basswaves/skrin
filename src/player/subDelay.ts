@@ -17,7 +17,7 @@
  * Desktop only: Media3 has no subtitle offset (PLAN.md, Android list).
  */
 import { getSetting, setSetting } from '../metadata/api';
-import { hasMpv, mpvCommand } from './engine';
+import { hasMpv, mpvSet } from './engine';
 
 /** Where the amounts live: one JSON object, milliseconds by file path. */
 export const SUB_DELAY_KEY = 'subtitle_delay';
@@ -108,7 +108,7 @@ export const appliedSubDelay = () => applied;
 async function setMpv(ms: number): Promise<void> {
   if (!hasMpv()) return;
   try {
-    await mpvCommand('set', ['sub-delay', (ms / 1000).toFixed(3)]);
+    await mpvSet('sub-delay', (ms / 1000).toFixed(3));
   } catch (e) {
     console.warn(`subtitles: mpv refused sub-delay=${ms} ms`, e);
   }
@@ -117,7 +117,7 @@ async function setMpv(ms: number): Promise<void> {
 async function setMpvSpeed(speed: number): Promise<void> {
   if (!hasMpv()) return;
   try {
-    await mpvCommand('set', ['sub-speed', speed.toFixed(6)]);
+    await mpvSet('sub-speed', speed.toFixed(6));
   } catch (e) {
     console.warn(`subtitles: mpv refused sub-speed=${speed}`, e);
   }

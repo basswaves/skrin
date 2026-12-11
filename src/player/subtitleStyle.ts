@@ -27,7 +27,7 @@
  * computers only. A device has one screen, kept as UNKNOWN_SCREEN.
  */
 import { getSetting, setSetting } from '../metadata/api';
-import { hasMpv, mpvCommand, readProperty, setCaptionBox } from './engine';
+import { hasMpv, readProperty, setCaptionBox, mpvSet, type MpvSettable } from './engine';
 
 export type SubSize = 'small' | 'normal' | 'large' | 'larger';
 
@@ -139,7 +139,7 @@ export interface PlainSubs {
 }
 
 /** Colour, outline and shadow: white, normal and off put back what mpv had. */
-function lookOptions(style: SubStyle, plain: PlainSubs): [string, string][] {
+function lookOptions(style: SubStyle, plain: PlainSubs): [MpvSettable, string][] {
   return [
     ['sub-color', style.colour === 'yellow' ? YELLOW : plain.color],
     ['sub-border-size', style.outline === 'strong' ? STRONG_OUTLINE : plain.borderSize],
@@ -158,7 +158,7 @@ export function mpvStyleOptions(
   style: SubStyle,
   plain: PlainSubs,
   fallback = false
-): [string, string][] {
+): [MpvSettable, string][] {
   const scale = SUB_SIZES.find((s) => s.id === style.size)?.scale ?? 1;
   const look = lookOptions(style, plain);
   if (!style.box) {
@@ -188,9 +188,9 @@ export function mpvStyleOptions(
 /** What mpv had before Skrin changed it, read once per run. */
 let plain: PlainSubs | null = null;
 
-async function set(name: string, value: string): Promise<boolean> {
+async function set(name: MpvSettable, value: string): Promise<boolean> {
   try {
-    await mpvCommand('set', [name, value]);
+    await mpvSet(name, value);
     return true;
   } catch (e) {
     console.warn(`subtitles: mpv refused ${name}=${value}`, e);
@@ -207,12 +207,12 @@ export async function applySubStyle(style: SubStyle): Promise<void> {
   if (!hasMpv()) return setCaptionBox(style.box);
   if (!plain) {
     const [borderStyle, backColor, borderColor, color, borderSize, shadowOffset] = await Promise.all([
-      readProperty('sub-border-style', 'string'),
-      readProperty('sub-back-color', 'string'),
-      readProperty('sub-border-color', 'string'),
-      readProperty('sub-color', 'string'),
-      readProperty('sub-border-size', 'string'),
-      readProperty('sub-shadow-offset', 'string'),
+      readProperty('sub-border-style'),
+      readProperty('sub-back-color'),
+      readProperty('sub-border-color'),
+      readProperty('sub-color'),
+      readProperty('sub-border-size'),
+      readProperty('sub-shadow-offset'),
     ]);
     plain = {
       borderStyle: borderStyle || 'outline-and-shadow',

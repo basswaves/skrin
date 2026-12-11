@@ -22,8 +22,8 @@ vi.mock('../metadata/api', () => ({
 }));
 vi.mock('./engine', () => ({
   chooseTrack: async () => undefined,
-  mpvCommand: async () => undefined,
   mpvGet: async () => null,
+  mpvSet: async () => undefined,
   readTracks: async () => [],
 }));
 vi.mock('./equipment', () => ({

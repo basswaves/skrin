@@ -191,7 +191,7 @@ export function scalesOverlays(version: string | null): boolean {
 }
 
 async function canScale(): Promise<boolean> {
-  const version = await readProperty('mpv-version', 'string').catch(() => null);
+  const version = await readProperty('mpv-version').catch(() => null);
   return scalesOverlays(version);
 }
 
@@ -365,8 +365,8 @@ export function startOverlay(): () => void {
         }
         await removeFrom(all.length);
       };
-      const w = (await readProperty('osd-width', 'int64')) || frame.width;
-      const h = (await readProperty('osd-height', 'int64')) || frame.height;
+      const w = (await readProperty('osd-width')) || frame.width;
+      const h = (await readProperty('osd-height')) || frame.height;
       // Laid out in the film's shape, and only that drawn — the same rows
       // (stride) of the same photo, fewer of them, narrower.
       const box = stageFor(frame.width, frame.height, w / h);

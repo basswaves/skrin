@@ -36,7 +36,7 @@
  */
 import { capabilitiesNow, loadCapabilities } from '../capabilities';
 import { getSetting, setSetting } from '../metadata/api';
-import { mpvCommand } from './engine';
+import { mpvSet, type MpvSettable } from './engine';
 import { getEquipment } from './equipment';
 
 /** One rung: what is given up, and the value to give back when it is not. */
@@ -52,12 +52,12 @@ export interface Step {
    */
   elOnly?: boolean;
   /** The value of each option once this rung is down. */
-  down: Record<string, string>;
+  down: Partial<Record<MpvSettable, string>>;
   /**
    * The value of each option when it is not. Must equal what mpvOptions.ts
    * sets (a test says so), since this is what level 0 puts back.
    */
-  base: Record<string, string>;
+  base: Partial<Record<MpvSettable, string>>;
 }
 
 export const STEPS: readonly Step[] = [
@@ -135,8 +135,8 @@ export interface StepState {
 }
 
 /** Every option on the ladder with the value it has at `level`. */
-export function optionsForLevel(level: Level): Record<string, string> {
-  const out: Record<string, string> = {};
+export function optionsForLevel(level: Level): Partial<Record<MpvSettable, string>> {
+  const out: Partial<Record<MpvSettable, string>> = {};
   STEPS.forEach((step, i) => Object.assign(out, i < level ? step.down : step.base));
   return out;
 }
@@ -468,9 +468,9 @@ async function thisDevice(): Promise<string> {
 /** Send `level` to mpv; each option separately, so one refusal costs only itself. */
 async function applyLevel(level: Level): Promise<void> {
   if (level === applied) return;
-  for (const [name, value] of Object.entries(optionsForLevel(level))) {
+  for (const [name, value] of Object.entries(optionsForLevel(level)) as [MpvSettable, string][]) {
     try {
-      await mpvCommand('set', [name, value]);
+      await mpvSet(name, value);
     } catch (e) {
       console.warn(`step down: mpv rejected ${name}=${value}`, e);
     }

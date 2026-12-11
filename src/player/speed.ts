@@ -15,7 +15,7 @@
  * put back. Switching mid-file reopens only the sound (measured: spdif-ac3 →
  * float → spdif-ac3).
  */
-import { hasMpv, mpvCommand, readProperty } from './engine';
+import { hasMpv, readProperty, mpvSet } from './engine';
 
 /** The steps, slowest first. */
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
@@ -61,24 +61,24 @@ export async function setSpeed(speed: number): Promise<number | null> {
   if (!hasMpv()) return null;
   if (!atNormal(speed)) {
     if (heldSpdif === null) {
-      const list = (await readProperty('audio-spdif', 'string')) ?? '';
+      const list = (await readProperty('audio-spdif')) ?? '';
       heldSpdif = list;
       if (list) {
-        await mpvCommand('set', ['audio-spdif', '']);
+        await mpvSet('audio-spdif', '');
         console.log(`audio: decoded while at ${speedLabel(speed)} (passthrough ${list} set aside)`);
       }
     }
-    await mpvCommand('set', ['speed', String(speed)]);
+    await mpvSet('speed', String(speed));
   } else {
-    await mpvCommand('set', ['speed', '1']);
+    await mpvSet('speed', '1');
     const list = heldSpdif;
     heldSpdif = null;
     if (list) {
-      await mpvCommand('set', ['audio-spdif', list]);
+      await mpvSet('audio-spdif', list);
       console.log(`audio: back at 1×, passthrough ${list} again`);
     }
   }
-  return readProperty('speed', 'double');
+  return readProperty('speed');
 }
 
 /** A new file: 1×, and the sound's path as its plan has it. Never throws. */
@@ -86,7 +86,7 @@ export async function resetSpeed(): Promise<void> {
   if (!hasMpv()) return;
   if (heldSpdif === null) {
     // mpv keeps `speed` from file to file; it should already be 1.
-    const now = await readProperty('speed', 'double');
+    const now = await readProperty('speed');
     if (now === null || atNormal(now)) return;
   }
   await setSpeed(1).catch((e) => console.warn('speed: not put back to 1×', e));

@@ -1612,7 +1612,8 @@ test('the stats panel graphs bitrate and HDR brightness while open, and asks mpv
       (window as unknown as { __fakeMpv: { extra: Record<string, unknown> } }).__fakeMpv.extra = {
         'video-params/gamma': 'pq',
         'video-target-params/gamma': 'gamma2.2',
-        'hdr-compute-peak': true,
+        // As the real mpv reads it: text, since it can also be `auto`.
+        'hdr-compute-peak': 'yes',
         'video-bitrate': 24_000_000,
         'audio-bitrate': 640_000,
         'video-out-params/max-pq-y': 0.75,

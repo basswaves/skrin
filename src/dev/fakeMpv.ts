@@ -17,6 +17,7 @@
  * rather than by watching television.
  */
 import { emit } from '@tauri-apps/api/event';
+import { isCatalogued, MPV_PROPERTIES, topLevel } from '../player/mpvProps';
 
 const CHANNEL = 'mpv-event-main';
 const TICK_MS = 100;
@@ -111,6 +112,12 @@ export interface FakeMpvState {
   chapters: { time: number; title: string | null }[];
   /** How often each property was asked for, for checks that something stops asking. */
   reads: Record<string, number>;
+  /**
+   * Names read or set that are not in mpvProps.ts. The real mpv answers a
+   * name it lacks with nothing, so the app cannot see the mistake; the flows
+   * read this instead (e2e/mpv-names.e2e.ts).
+   */
+  uncatalogued: string[];
 }
 
 /** How long each fixture file runs. Unknown paths get a TV-episode length. */
@@ -156,7 +163,15 @@ const state: FakeMpvState = {
   audioDelay: 0,
   chapters: [],
   reads: {},
+  uncatalogued: [],
 };
+
+/** Refuse a name the catalogue does not have, and keep it for the flows. */
+function catalogued(name: string): void {
+  if (isCatalogued(name)) return;
+  if (!state.uncatalogued.includes(name)) state.uncatalogued.push(name);
+  throw new Error(`fake mpv: ${name} is not in mpvProps.ts`);
+}
 
 let ticker: number | undefined;
 
@@ -270,6 +285,7 @@ export function command(name: string, args: unknown[]): null {
     }
     case 'set': {
       const [property, value] = args as [string, unknown];
+      catalogued(property);
       if (property === 'af') {
         state.af = String(value);
         const db = /volume@boost=volume=(-?[\d.]+)dB/.exec(state.af);
@@ -373,6 +389,7 @@ function trackField(name: string): unknown {
 
 /** `plugin:libmpv|set_property`, and `set` through `command`. */
 export function setProperty(name: string, value: unknown): null {
+  catalogued(name);
   if (name === 'pause') {
     // At the end of a file keep-open stays paused, whatever it is told (seen
     // on the real player, round 12b).
@@ -416,8 +433,12 @@ export function setProperty(name: string, value: unknown): null {
  * does for a property that does not exist — callers are written to expect it.
  */
 export function getProperty(name: string): unknown {
+  catalogued(name);
   state.reads[name] = (state.reads[name] ?? 0) + 1;
   switch (name) {
+    case 'property-list':
+      // Every catalogued name: the fake has all that the real one is asked for.
+      return [...new Set(Object.keys(MPV_PROPERTIES).map(topLevel))].join(',');
     case 'path':
       return state.path;
     case 'time-pos':

@@ -14,7 +14,7 @@
  * (`vo-passes`): an "enhancement layer" pass is the merge itself. A minimal
  * layer (MEL) adds nothing, so libplacebo runs no such pass for it.
  */
-import { mpvCommand } from './engine';
+import { mpvSet } from './engine';
 import type { Brightness, VideoDetails } from '../ui/badges';
 import type { StatRow } from './stats';
 
@@ -28,13 +28,13 @@ let supported: boolean | null = null;
  */
 export async function probeEnhancementLayer(): Promise<void> {
   try {
-    await mpvCommand('set', ['vf', '@skrin-el-probe:format=enhancement-layer=yes']);
+    await mpvSet('vf', '@skrin-el-probe:format=enhancement-layer=yes');
     supported = true;
   } catch {
     supported = false;
   }
   try {
-    await mpvCommand('set', ['vf', '']);
+    await mpvSet('vf', '');
   } catch (e) {
     console.warn('dolby vision: could not clear the probe filter', e);
   }

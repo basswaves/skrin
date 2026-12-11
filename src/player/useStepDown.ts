@@ -39,12 +39,14 @@ import {
   type Sample,
 } from './stepDown';
 
-const count = async (name: string) => (await readProperty(name, 'int64')) ?? 0;
+const count = async (
+  name: 'frame-drop-count' | 'decoder-frame-drop-count' | 'vo-delayed-frame-count'
+) => (await readProperty(name)) ?? 0;
 
 async function sample(session: Session): Promise<Sample> {
   return {
     at: performance.now(),
-    pos: await readProperty('time-pos', 'double'),
+    pos: await readProperty('time-pos'),
     dropped: await count('frame-drop-count'),
     decoderDropped: await count('decoder-frame-drop-count'),
     delayed: await count('vo-delayed-frame-count'),
@@ -57,11 +59,11 @@ async function sample(session: Session): Promise<Sample> {
 async function rates(): Promise<Rates> {
   return {
     fps:
-      (await readProperty('container-fps', 'double')) ??
-      (await readProperty('estimated-vf-fps', 'double')),
-    displayFps: await readProperty('display-fps', 'double'),
-    hwdec: await readProperty('hwdec-current', 'string'),
-    speed: await readProperty('speed', 'double'),
+      (await readProperty('container-fps')) ??
+      (await readProperty('estimated-vf-fps')),
+    displayFps: await readProperty('display-fps'),
+    hwdec: await readProperty('hwdec-current'),
+    speed: await readProperty('speed'),
   };
 }
 
@@ -124,14 +126,14 @@ export function useStepDown({
             );
           }
           if (verdict.kind === 'behind' || verdict.kind === 'fine') {
-            hdr ??= isHdr(await readProperty('video-params/gamma', 'string'));
+            hdr ??= isHdr(await readProperty('video-params/gamma'));
             // A Blu-ray-style file's video track has no profile of its own
             // (dolbyVisionProfile): the merge pass on screen says it instead.
             el ??=
               dolbyVisionProfile(
-                await readProperty('current-tracks/video/dolby-vision-profile', 'int64'),
+                await readProperty('current-tracks/video/dolby-vision-profile'),
                 null,
-                mergedEnhancementLayer(await readProperty('vo-passes', 'string'))
+                mergedEnhancementLayer(await readProperty('vo-passes'))
               ) === 7 && enhancementLayerSupported() === true;
           }
           if (stopped) return;

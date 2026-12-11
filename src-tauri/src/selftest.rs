@@ -143,6 +143,16 @@ const PICK_4K_HDR: &str = "SELECT f.path FROM media_files f JOIN media_probe p O
        AND json_extract(p.details, '$.video.transfer') IN ('pq', 'hlg')
      ORDER BY f.size_bytes LIMIT 1";
 
+/// The exit code for a report: 3 when the page found catalogued mpv
+/// properties (src/player/mpvProps.ts) that this mpv does not have, so a
+/// self-test run fails on a wrong name; 0 otherwise.
+fn exit_code(report: &serde_json::Value) -> i32 {
+    match report.pointer("/mpvNames/missing").and_then(|m| m.as_array()) {
+        Some(missing) if !missing.is_empty() => 3,
+        _ => 0,
+    }
+}
+
 /// Write the report beside the plan and quit.
 #[tauri::command]
 pub fn selftest_finish(app: tauri::AppHandle, report: serde_json::Value) -> Result<(), String> {
@@ -153,13 +163,28 @@ pub fn selftest_finish(app: tauri::AppHandle, report: serde_json::Value) -> Resu
     let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     std::fs::write(&target, text).map_err(|e| format!("{}: {e}", target.display()))?;
     crate::log!("selftest: report written to {}", target.display());
-    app.exit(0);
+    let code = exit_code(&report);
+    if code != 0 {
+        crate::log!(
+            "selftest: this mpv lacks catalogued properties: {}",
+            report.pointer("/mpvNames/missing").map(|m| m.to_string()).unwrap_or_default()
+        );
+    }
+    app.exit(code);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_catalogued_name_mpv_lacks_fails_the_run() {
+        use serde_json::json;
+        assert_eq!(exit_code(&json!({ "mpvNames": { "missing": ["vo-passes"] } })), 3);
+        assert_eq!(exit_code(&json!({ "mpvNames": { "missing": [], "olderMpv": ["x"] } })), 0);
+        assert_eq!(exit_code(&json!({})), 0);
+    }
 
     /// The one property that makes this safe to run on a real machine: the
     /// copy is made, and the original is left exactly as it was.

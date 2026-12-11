@@ -320,7 +320,7 @@ let decodersRead: Promise<Set<string> | null> | null = null;
  * failed read is tried again next time rather than kept.
  */
 export function readDecoders(): Promise<Set<string> | null> {
-  decodersRead ??= mpvGet('decoder-list', 'string')
+  decodersRead ??= mpvGet('decoder-list')
     .then(parseDecoders)
     .catch(() => null)
     .then((set) => {
@@ -332,18 +332,16 @@ export function readDecoders(): Promise<Set<string> | null> {
 
 /** Every track of the open file, as the check needs it. Scalars only (GOTCHAS). */
 export async function readTrackFacts(): Promise<TrackFacts[]> {
-  const count = (await mpvGet('track-list/count', 'int64').catch(() => null)) ?? 0;
+  const count = (await mpvGet('track-list/count').catch(() => null)) ?? 0;
   const read = async (i: number): Promise<TrackFacts | null> => {
-    const at = (field: string) => `track-list/${i}/${field}`;
-    const get = <F extends 'string' | 'int64' | 'flag'>(field: string, format: F) =>
-      mpvGet(at(field), format).catch(() => null);
+    const orNull = <T>(read: Promise<T>) => read.catch(() => null);
     const [type, id, selected, codec, albumart, profile] = await Promise.all([
-      get('type', 'string'),
-      get('id', 'int64'),
-      get('selected', 'flag'),
-      get('codec', 'string'),
-      get('albumart', 'flag'),
-      get('codec-profile', 'string'),
+      orNull(mpvGet(`track-list/${i}/type`)),
+      orNull(mpvGet(`track-list/${i}/id`)),
+      orNull(mpvGet(`track-list/${i}/selected`)),
+      orNull(mpvGet(`track-list/${i}/codec`)),
+      orNull(mpvGet(`track-list/${i}/albumart`)),
+      orNull(mpvGet(`track-list/${i}/codec-profile`)),
     ]);
     if (!type || id === null) return null;
     return {
@@ -374,14 +372,14 @@ export async function readPictureVerdict(path: string): Promise<PictureVerdict> 
 }
 
 async function readRawVerdict(path: string): Promise<PictureVerdict> {
-  const open = await mpvGet('path', 'string').catch(() => null);
+  const open = await mpvGet('path').catch(() => null);
   if (!open || !samePath(open, path)) return { state: 'coming' };
   const [tracks, gamma, timePos, duration, cache, decoders] = await Promise.all([
     readTrackFacts(),
-    mpvGet('video-params/gamma', 'string').catch(() => null),
-    mpvGet('time-pos', 'double').catch(() => null),
-    mpvGet('duration', 'double').catch(() => null),
-    mpvGet('demuxer-cache-state', 'string').catch(() => null),
+    mpvGet('video-params/gamma').catch(() => null),
+    mpvGet('time-pos').catch(() => null),
+    mpvGet('duration').catch(() => null),
+    mpvGet('demuxer-cache-state').catch(() => null),
     readDecoders(),
   ]);
   return pictureVerdict({

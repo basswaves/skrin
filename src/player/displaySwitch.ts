@@ -183,7 +183,7 @@ export async function mayswitch(): Promise<boolean> {
  */
 export async function pictureScreen(): Promise<string | null> {
   if (!capabilitiesNow()?.mpv_video.own_window) return null;
-  const names = (await mpvGet('display-names', 'string').catch(() => null)) as string | null;
+  const names = (await mpvGet('display-names').catch(() => null)) as string | null;
   return names?.split(',')[0]?.trim() || null;
 }
 
@@ -216,7 +216,7 @@ export async function filmNow(path?: string): Promise<Film | NoFilm> {
   const until = Date.now() + PARAMS_WAIT_MS;
   let askedAt = 0;
   for (;;) {
-    gamma = ((await mpvGet('video-params/gamma', 'string').catch(() => null)) as string | null) || null;
+    gamma = ((await mpvGet('video-params/gamma').catch(() => null)) as string | null) || null;
     if (gamma) break;
     if (path && Date.now() - askedAt >= VERDICT_EVERY_MS) {
       askedAt = Date.now();
@@ -227,9 +227,9 @@ export async function filmNow(path?: string): Promise<Film | NoFilm> {
     await sleep(150);
   }
   const [width, height, fps] = await Promise.all([
-    mpvGet('video-params/w', 'int64').catch(() => null),
-    mpvGet('video-params/h', 'int64').catch(() => null),
-    mpvGet('container-fps', 'double').catch(() => null),
+    mpvGet('video-params/w').catch(() => null),
+    mpvGet('video-params/h').catch(() => null),
+    mpvGet('container-fps').catch(() => null),
   ]);
   if (!width || !height) return 'timeout';
   return { width, height, fps: fps || null, hdr: gamma === 'pq' || gamma === 'hlg' };

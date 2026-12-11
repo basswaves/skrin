@@ -26,8 +26,8 @@ export const previewsHere = (): boolean => !!capabilitiesNow()?.seek_previews;
 async function droppedFrames(): Promise<number> {
   if (!hasMpv()) return (await playerFacts()).frames?.dropped ?? 0;
   return (
-    ((await readProperty('frame-drop-count', 'int64')) ?? 0) +
-    ((await readProperty('decoder-frame-drop-count', 'int64')) ?? 0)
+    ((await readProperty('frame-drop-count')) ?? 0) +
+    ((await readProperty('decoder-frame-drop-count')) ?? 0)
   );
 }
 

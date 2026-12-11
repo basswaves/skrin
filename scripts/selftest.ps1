@@ -108,3 +108,7 @@ if (-not (Test-Path $report)) {
   throw "The app exited without a report. See $out\data\logs\app.log"
 }
 Write-Host "Report: $report"
+if ($process.ExitCode -eq 3) {
+  $missing = (Get-Content $report -Raw | ConvertFrom-Json).mpvNames.missing -join ', '
+  throw "This mpv lacks properties Skrin uses (src/player/mpvProps.ts): $missing"
+}
