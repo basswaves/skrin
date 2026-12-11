@@ -39,12 +39,12 @@ import {
   type Sample,
 } from './stepDown';
 
-const count = async (name: string) => (await readProperty<number>(name, 'int64')) ?? 0;
+const count = async (name: string) => (await readProperty(name, 'int64')) ?? 0;
 
 async function sample(session: Session): Promise<Sample> {
   return {
     at: performance.now(),
-    pos: await readProperty<number>('time-pos', 'double'),
+    pos: await readProperty('time-pos', 'double'),
     dropped: await count('frame-drop-count'),
     decoderDropped: await count('decoder-frame-drop-count'),
     delayed: await count('vo-delayed-frame-count'),
@@ -57,11 +57,11 @@ async function sample(session: Session): Promise<Sample> {
 async function rates(): Promise<Rates> {
   return {
     fps:
-      (await readProperty<number>('container-fps', 'double')) ??
-      (await readProperty<number>('estimated-vf-fps', 'double')),
-    displayFps: await readProperty<number>('display-fps', 'double'),
-    hwdec: await readProperty<string>('hwdec-current', 'string'),
-    speed: await readProperty<number>('speed', 'double'),
+      (await readProperty('container-fps', 'double')) ??
+      (await readProperty('estimated-vf-fps', 'double')),
+    displayFps: await readProperty('display-fps', 'double'),
+    hwdec: await readProperty('hwdec-current', 'string'),
+    speed: await readProperty('speed', 'double'),
   };
 }
 
@@ -124,14 +124,14 @@ export function useStepDown({
             );
           }
           if (verdict.kind === 'behind' || verdict.kind === 'fine') {
-            hdr ??= isHdr(await readProperty<string>('video-params/gamma', 'string'));
+            hdr ??= isHdr(await readProperty('video-params/gamma', 'string'));
             // A Blu-ray-style file's video track has no profile of its own
             // (dolbyVisionProfile): the merge pass on screen says it instead.
             el ??=
               dolbyVisionProfile(
-                await readProperty<number>('current-tracks/video/dolby-vision-profile', 'int64'),
+                await readProperty('current-tracks/video/dolby-vision-profile', 'int64'),
                 null,
-                mergedEnhancementLayer(await readProperty<string>('vo-passes', 'string'))
+                mergedEnhancementLayer(await readProperty('vo-passes', 'string'))
               ) === 7 && enhancementLayerSupported() === true;
           }
           if (stopped) return;

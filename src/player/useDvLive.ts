@@ -33,8 +33,8 @@ export function useDvLive(active: boolean): StatGroup[] {
 
     const tick = async () => {
       const [path, t] = await Promise.all([
-        readProperty<string>('path', 'string'),
-        readProperty<number>('time-pos', 'double'),
+        readProperty('path', 'string'),
+        readProperty('time-pos', 'double'),
       ]);
       if (gone || t === null || !path) return;
       if (path !== readingFor) {

@@ -122,7 +122,7 @@ async function screenMode(): Promise<{ width: number; height: number } | null> {
   // The picture's screen: on Linux mpv's own window, by mpv's name for it.
   let name: string | null = null;
   if (capabilitiesNow()?.mpv_video.own_window) {
-    const names = await mpvGet<string>('display-names', 'string').catch(() => null);
+    const names = await mpvGet('display-names', 'string').catch(() => null);
     name = names?.split(',')[0]?.trim() || null;
   }
   const s = await invoke<{ width: number; height: number }>('screen_now', { screen: name }).catch(

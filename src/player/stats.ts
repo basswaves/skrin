@@ -39,12 +39,14 @@
 import { pqNits, type GraphSample, type ScreenPeak } from './statsGraph';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { readProperty as readDirect, type ScalarFormat, mpvGet } from './engine';
+import { readProperty as readDirect, type ScalarFormat, type ScalarValue, mpvGet } from './engine';
 import { statsBatch } from './propBatch';
 
 /** The panel's reads, answered from one batched call where they can be (propBatch.ts). */
-const readProperty = <T>(name: string, format: ScalarFormat): Promise<T | null> =>
-  statsBatch.read<T>(name, format);
+const readProperty = <F extends ScalarFormat>(
+  name: string,
+  format: F
+): Promise<ScalarValue[F] | null> => statsBatch.read(name, format);
 import { outputCheck, type OutputFacts } from './outputCheck';
 import {
   pictureScreen,
@@ -151,9 +153,12 @@ async function probe<T>(
 }
 
 /** The first of these properties that exists, for names that moved upstream. */
-async function firstOf<T>(names: string[], format: ScalarFormat): Promise<T | null> {
+async function firstOf<F extends ScalarFormat>(
+  names: string[],
+  format: F
+): Promise<ScalarValue[F] | null> {
   for (const name of names) {
-    const value = await readProperty<T>(name, format);
+    const value = await readProperty(name, format);
     if (value !== null) return value;
   }
   return null;
@@ -1039,8 +1044,8 @@ async function eventFacts(f: {
   renderShare: number | null;
 }): Promise<Pick<GraphSample, 'display' | 'sound' | 'soundDevice' | 'step' | 'cacheS' | 'buffering' | 'renderShare'>> {
   const [device, buffering] = await Promise.all([
-    readProperty<string>('audio-device', 'string'),
-    readProperty<boolean>('paused-for-cache', 'flag'),
+    readProperty('audio-device', 'string'),
+    readProperty('paused-for-cache', 'flag'),
   ]);
   return {
     display: describeDisplayMode(f.panelW, f.panelH, f.displayFps, f.targetGamma),
@@ -1274,8 +1279,8 @@ async function readOutputCheck(from: {
       readSwitchPolicies(),
       readAudioSettings(),
       getEquipment().catch(() => null),
-      readProperty<number>('audio-params/channel-count', 'int64'),
-      readProperty<number>('audio-out-params/channel-count', 'int64'),
+      readProperty('audio-params/channel-count', 'int64'),
+      readProperty('audio-out-params/channel-count', 'int64'),
     ]);
   // The settings as they apply to this screen and this sound device.
   const switches = switchSettingsFor(policies, screen && screenIdOf(equipment, screen.gdi_name));
@@ -1450,18 +1455,18 @@ export function describeDrawing(d: PageDrawing | null): StatRow | null {
  * speed other than 1, starts the sound's line again.
  */
 async function sampleClocks(): Promise<ClockReading | null> {
-  const path = await readProperty<string>('path', 'string');
+  const path = await readProperty('path', 'string');
   if (!path) return null;
   const clocks = clocksFor(path);
   const screen = await pictureScreen().catch(() => null);
   const vblank = invoke<{ t: number; count: number | null }>('vblank_sample', { screen }).catch(() => null);
   const before = performance.now();
-  const pts = await readDirect<number>('audio-pts', 'double');
+  const pts = await readDirect('audio-pts', 'double');
   const after = performance.now();
-  const idle = await readProperty<boolean>('core-idle', 'flag');
-  const seeking = await readProperty<boolean>('seeking', 'flag');
-  const speed = await readProperty<number>('speed', 'double');
-  const hz = await readProperty<number>('display-fps', 'double');
+  const idle = await readProperty('core-idle', 'flag');
+  const seeking = await readProperty('seeking', 'flag');
+  const speed = await readProperty('speed', 'double');
+  const hz = await readProperty('display-fps', 'double');
   clocks.addSound((before + after) / 2000, pts, idle === false && seeking !== true && speed === 1);
   const v = await vblank;
   if (v) clocks.addScreen(v.t, v.count, hz);
@@ -1489,45 +1494,45 @@ async function readAll(
   // frame), so it runs while the rest is read.
   const clockRead = sampleClocks();
   // ---- source ----
-  const videoCodec = await readProperty<string>('video-codec', 'string');
-  const videoFormat = await readProperty<string>('video-format', 'string');
-  const sourceW = await readProperty<number>('video-params/w', 'int64');
-  const sourceH = await readProperty<number>('video-params/h', 'int64');
+  const videoCodec = await readProperty('video-codec', 'string');
+  const videoFormat = await readProperty('video-format', 'string');
+  const sourceW = await readProperty('video-params/w', 'int64');
+  const sourceH = await readProperty('video-params/h', 'int64');
   // Under hardware decode `pixelformat` reports the *surface* type — "d3d11" —
   // and the real format lives in `hw-pixelformat`. Reading only the first one
   // loses the bit depth and makes every subsampled source look like it is not.
-  const surfaceFormat = await readProperty<string>('video-params/pixelformat', 'string');
-  const hwFormat = await readProperty<string>('video-params/hw-pixelformat', 'string');
+  const surfaceFormat = await readProperty('video-params/pixelformat', 'string');
+  const hwFormat = await readProperty('video-params/hw-pixelformat', 'string');
   const pixelFormat = hwFormat ?? surfaceFormat;
-  const containerFps = await readProperty<number>('container-fps', 'double');
-  const actualFps = await readProperty<number>('estimated-vf-fps', 'double');
-  const videoBitrate = await readProperty<number>('video-bitrate', 'int64');
-  const interlaced = await readProperty<boolean>('video-frame-info/interlaced', 'flag');
-  const deinterlaceActive = await readProperty<boolean>('deinterlace-active', 'flag');
-  const deinterlace = await readProperty<string>('deinterlace', 'string');
+  const containerFps = await readProperty('container-fps', 'double');
+  const actualFps = await readProperty('estimated-vf-fps', 'double');
+  const videoBitrate = await readProperty('video-bitrate', 'int64');
+  const interlaced = await readProperty('video-frame-info/interlaced', 'flag');
+  const deinterlaceActive = await readProperty('deinterlace-active', 'flag');
+  const deinterlace = await readProperty('deinterlace', 'string');
   // A 3D film: what it is and which eye is shown (stereoView.ts).
   const stereo = describeStereo(stereoShown());
 
   // ---- colour ----
-  const colormatrix = await readProperty<string>('video-params/colormatrix', 'string');
-  const primaries = await readProperty<string>('video-params/primaries', 'string');
-  const gamma = await readProperty<string>('video-params/gamma', 'string');
-  const levels = await readProperty<string>('video-params/colorlevels', 'string');
-  const chromaLocation = await readProperty<string>('video-params/chroma-location', 'string');
+  const colormatrix = await readProperty('video-params/colormatrix', 'string');
+  const primaries = await readProperty('video-params/primaries', 'string');
+  const gamma = await readProperty('video-params/gamma', 'string');
+  const levels = await readProperty('video-params/colorlevels', 'string');
+  const chromaLocation = await readProperty('video-params/chroma-location', 'string');
   // `max-luma` is the newer name and is in nits; `sig-peak` is the older one and
   // is relative to SDR reference white. Neither exists on every build.
-  const maxLuma = await readProperty<number>('video-params/max-luma', 'double');
+  const maxLuma = await readProperty('video-params/max-luma', 'double');
   // The video track's own word; `dolbyVisionProfile` below adds the probe and
   // the merge pass for a file whose enhancement layer is a stream of its own.
-  const trackDolbyVision = await readProperty<number>(
+  const trackDolbyVision = await readProperty(
     'current-tracks/video/dolby-vision-profile',
     'int64'
   );
-  const sigPeak = await readProperty<number>('video-params/sig-peak', 'double');
+  const sigPeak = await readProperty('video-params/sig-peak', 'double');
   // The rest of the file's static HDR metadata (nits; 0 when untagged).
-  const minLuma = await readProperty<number>('video-params/min-luma', 'double');
-  const maxCll = await readProperty<number>('video-params/max-cll', 'double');
-  const maxFall = await readProperty<number>('video-params/max-fall', 'double');
+  const minLuma = await readProperty('video-params/min-luma', 'double');
+  const maxCll = await readProperty('video-params/max-cll', 'double');
+  const maxFall = await readProperty('video-params/max-fall', 'double');
   // The frame's own dynamic metadata as mpv passes it to libplacebo:
   // Dolby Vision L1 (PQ) and HDR10+ scene peaks (nits). Absent without.
   // A Blu-ray-style file's L1 is joined to the frame only by the merge
@@ -1535,39 +1540,39 @@ async function readAll(
   // input does, and with peak detection off that is the L1 itself (with it
   // on, a measured peak — so not used then). Seen 2026-12-05 on an M2TS.
   const maxPqY =
-    (await readProperty<number>('video-params/max-pq-y', 'double')) ??
-    ((await readProperty<string>('hdr-compute-peak', 'string')) === 'no'
-      ? await readProperty<number>('video-out-params/max-pq-y', 'double')
+    (await readProperty('video-params/max-pq-y', 'double')) ??
+    ((await readProperty('hdr-compute-peak', 'string')) === 'no'
+      ? await readProperty('video-out-params/max-pq-y', 'double')
       : null);
   const sceneMaxRgb = await Promise.all(
-    ['r', 'g', 'b'].map((c) => readProperty<number>(`video-params/scene-max-${c}`, 'double'))
+    ['r', 'g', 'b'].map((c) => readProperty(`video-params/scene-max-${c}`, 'double'))
   );
   const sceneMax = sceneMaxRgb.some((v) => v !== null)
     ? Math.max(...sceneMaxRgb.map((v) => v ?? 0))
     : null;
-  const avgPqY = await readProperty<number>('video-params/avg-pq-y', 'double');
-  const sceneAvg = await readProperty<number>('video-params/scene-avg', 'double');
+  const avgPqY = await readProperty('video-params/avg-pq-y', 'double');
+  const sceneAvg = await readProperty('video-params/scene-avg', 'double');
   // What mpv rendered *for*. The property is `video-target-params`; this read
   // `target-params` for months, which does not exist — see describeHdr.
-  const targetGamma = await readProperty<string>('video-target-params/gamma', 'string');
-  const targetPrimaries = await readProperty<string>('video-target-params/primaries', 'string');
-  const targetPeak = await readProperty<number>('video-target-params/max-luma', 'double');
+  const targetGamma = await readProperty('video-target-params/gamma', 'string');
+  const targetPrimaries = await readProperty('video-target-params/primaries', 'string');
+  const targetPeak = await readProperty('video-target-params/max-luma', 'double');
 
   // ---- rendering options, read live rather than assumed ----
-  const vo = await readProperty<string>('current-vo', 'string');
-  const gpuApi = await readProperty<string>('gpu-api', 'string');
-  const hwdec = await readProperty<string>('hwdec-current', 'string');
-  const scale = await readProperty<string>('scale', 'string');
-  const dscale = await readProperty<string>('dscale', 'string');
-  const cscale = await readProperty<string>('cscale', 'string');
-  const resizesOnly = await readProperty<boolean>('scaler-resizes-only', 'flag');
-  const deband = await readProperty<boolean>('deband', 'flag');
-  const dither = await readProperty<string>('dither-depth', 'string');
-  const toneMapping = await readProperty<string>('tone-mapping', 'string');
-  const computePeak = await readProperty<boolean>('hdr-compute-peak', 'flag');
-  const colorspaceHint = await readProperty<string>('target-colorspace-hint', 'string');
-  const colorspaceHintMode = await readProperty<string>('target-colorspace-hint-mode', 'string');
-  const videoSync = await readProperty<string>('video-sync', 'string');
+  const vo = await readProperty('current-vo', 'string');
+  const gpuApi = await readProperty('gpu-api', 'string');
+  const hwdec = await readProperty('hwdec-current', 'string');
+  const scale = await readProperty('scale', 'string');
+  const dscale = await readProperty('dscale', 'string');
+  const cscale = await readProperty('cscale', 'string');
+  const resizesOnly = await readProperty('scaler-resizes-only', 'flag');
+  const deband = await readProperty('deband', 'flag');
+  const dither = await readProperty('dither-depth', 'string');
+  const toneMapping = await readProperty('tone-mapping', 'string');
+  const computePeak = await readProperty('hdr-compute-peak', 'flag');
+  const colorspaceHint = await readProperty('target-colorspace-hint', 'string');
+  const colorspaceHintMode = await readProperty('target-colorspace-hint-mode', 'string');
+  const videoSync = await readProperty('video-sync', 'string');
 
   // ---- output ----
   // `osd-dimensions` is the whole output surface, margins included. A 2.40:1
@@ -1576,59 +1581,59 @@ async function readAll(
   // a 3840×1600 scope master in a 2560×1600 window came out as "downscale
   // 1.000×", which is both wrong and self-contradictory. Subtract the margins.
   // The screen's own size as mpv's window system reports it (not everywhere).
-  const panelW = await readProperty<number>('display-width', 'int64');
-  const panelH = await readProperty<number>('display-height', 'int64');
-  const outW = await readProperty<number>('osd-dimensions/w', 'int64');
-  const outH = await readProperty<number>('osd-dimensions/h', 'int64');
-  const marginL = (await readProperty<number>('osd-dimensions/ml', 'int64')) ?? 0;
-  const marginR = (await readProperty<number>('osd-dimensions/mr', 'int64')) ?? 0;
-  const marginT = (await readProperty<number>('osd-dimensions/mt', 'int64')) ?? 0;
-  const marginB = (await readProperty<number>('osd-dimensions/mb', 'int64')) ?? 0;
+  const panelW = await readProperty('display-width', 'int64');
+  const panelH = await readProperty('display-height', 'int64');
+  const outW = await readProperty('osd-dimensions/w', 'int64');
+  const outH = await readProperty('osd-dimensions/h', 'int64');
+  const marginL = (await readProperty('osd-dimensions/ml', 'int64')) ?? 0;
+  const marginR = (await readProperty('osd-dimensions/mr', 'int64')) ?? 0;
+  const marginT = (await readProperty('osd-dimensions/mt', 'int64')) ?? 0;
+  const marginB = (await readProperty('osd-dimensions/mb', 'int64')) ?? 0;
   const videoW = outW === null ? null : outW - marginL - marginR;
   const videoH = outH === null ? null : outH - marginT - marginB;
   const letterboxed = marginL + marginR + marginT + marginB > 2;
   // Renamed upstream; try both rather than showing nothing on one of them.
-  const displayFps = await firstOf<number>(
+  const displayFps = await firstOf(
     ['display-fps', 'estimated-display-fps', 'display-fps-override'],
     'double'
   );
   // mpv's own measurement of the refresh; answers only while frames follow
   // the display clock (checked on Windows, mpv 0.42: null under `audio`).
-  const measuredFps = await readProperty<number>('estimated-display-fps', 'double');
-  const audioSpeed = await readProperty<number>('audio-speed-correction', 'double');
-  const duration = await readProperty<number>('duration', 'double');
+  const measuredFps = await readProperty('estimated-display-fps', 'double');
+  const audioSpeed = await readProperty('audio-speed-correction', 'double');
+  const duration = await readProperty('duration', 'double');
 
   const drawingRow = describeDrawing(await invoke<PageDrawing>('webkit_drawing').catch(() => null));
   const system = systemGroup(await invoke<SystemLoad>('system_load').catch(() => null));
 
   // ---- audio ----
-  const audioCodec = await readProperty<string>('audio-codec-name', 'string');
-  const audioBitrate = await readProperty<number>('audio-bitrate', 'int64');
-  const inChannels = await readProperty<string>('audio-params/channels', 'string');
-  const inRate = await readProperty<number>('audio-params/samplerate', 'int64');
-  const inFormat = await readProperty<string>('audio-params/format', 'string');
-  const outChannels = await readProperty<string>('audio-out-params/channels', 'string');
-  const outRate = await readProperty<number>('audio-out-params/samplerate', 'int64');
-  const outFormat = await readProperty<string>('audio-out-params/format', 'string');
-  const exclusive = await readProperty<boolean>('audio-exclusive', 'flag');
+  const audioCodec = await readProperty('audio-codec-name', 'string');
+  const audioBitrate = await readProperty('audio-bitrate', 'int64');
+  const inChannels = await readProperty('audio-params/channels', 'string');
+  const inRate = await readProperty('audio-params/samplerate', 'int64');
+  const inFormat = await readProperty('audio-params/format', 'string');
+  const outChannels = await readProperty('audio-out-params/channels', 'string');
+  const outRate = await readProperty('audio-out-params/samplerate', 'int64');
+  const outFormat = await readProperty('audio-out-params/format', 'string');
+  const exclusive = await readProperty('audio-exclusive', 'flag');
   // The device the sound goes to, for the cause behind the Path line (#25).
   const audioDevice = await Promise.all([getEquipment().catch(() => null), readAudioSettings()])
     .then(([equipment, settings]) => targetDevice(equipment, settings.deviceId))
     .catch(() => null);
-  const ao = await readProperty<string>('current-ao', 'string');
+  const ao = await readProperty('current-ao', 'string');
   // What mpv is doing, not what was asked: the panel says only what is known.
-  const audioDelay = await readProperty<number>('audio-delay', 'double');
+  const audioDelay = await readProperty('audio-delay', 'double');
 
   // ---- health ----
-  const dropped = await readProperty<number>('frame-drop-count', 'int64');
-  const decoderDropped = await readProperty<number>('decoder-frame-drop-count', 'int64');
-  const avsync = await readProperty<number>('avsync', 'double');
-  const cache = await readProperty<number>('demuxer-cache-duration', 'double');
+  const dropped = await readProperty('frame-drop-count', 'int64');
+  const decoderDropped = await readProperty('decoder-frame-drop-count', 'int64');
+  const avsync = await readProperty('avsync', 'double');
+  const cache = await readProperty('demuxer-cache-duration', 'double');
   // Bytes a second the cache is being filled at: a share's real speed.
-  const cacheSpeed = await readProperty<number>('cache-speed', 'int64');
-  const delayed = await readProperty<number>('vo-delayed-frame-count', 'int64');
-  const mistimed = await readProperty<number>('mistimed-frame-count', 'int64');
-  const jitter = await readProperty<number>('vsync-jitter', 'double');
+  const cacheSpeed = await readProperty('cache-speed', 'int64');
+  const delayed = await readProperty('vo-delayed-frame-count', 'int64');
+  const mistimed = await readProperty('mistimed-frame-count', 'int64');
+  const jitter = await readProperty('vsync-jitter', 'double');
   const lateRow = describeLateFrames(delayed, mistimed, jitter);
 
   const passes = await readRenderPasses(displayFps);
@@ -1686,7 +1691,7 @@ async function readAll(
   const outCount =
     serverOut === undefined
       ? null
-      : await readProperty<number>('audio-out-params/channel-count', 'int64');
+      : await readProperty('audio-out-params/channel-count', 'int64');
 
   const outExtra: OutputExtra = {};
   const check = await readOutputCheck({
@@ -1715,8 +1720,8 @@ async function readAll(
   // Read only for the graphs, and only on HDR.
   const measured = hdrSource
     ? await Promise.all([
-        readProperty<number>('video-out-params/max-pq-y', 'double'),
-        readProperty<number>('video-out-params/avg-pq-y', 'double'),
+        readProperty('video-out-params/max-pq-y', 'double'),
+        readProperty('video-out-params/avg-pq-y', 'double'),
       ])
     : [null, null];
   if (sample) {
@@ -1733,7 +1738,7 @@ async function readAll(
       avsyncMs: avsync === null ? null : avsync * 1000,
       dropped: dropped === null && decoderDropped === null ? null : (dropped ?? 0) + (decoderDropped ?? 0),
       late: delayed === null && mistimed === null ? null : (delayed ?? 0) + (mistimed ?? 0),
-      pos: await readProperty<number>('time-pos', 'double'),
+      pos: await readProperty('time-pos', 'double'),
       ...(await eventFacts({
         panelW,
         panelH,

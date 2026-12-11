@@ -227,9 +227,9 @@ export async function filmNow(path?: string): Promise<Film | NoFilm> {
     await sleep(150);
   }
   const [width, height, fps] = await Promise.all([
-    mpvGet<number>('video-params/w', 'int64').catch(() => null),
-    mpvGet<number>('video-params/h', 'int64').catch(() => null),
-    mpvGet<number>('container-fps', 'double').catch(() => null),
+    mpvGet('video-params/w', 'int64').catch(() => null),
+    mpvGet('video-params/h', 'int64').catch(() => null),
+    mpvGet('container-fps', 'double').catch(() => null),
   ]);
   if (!width || !height) return 'timeout';
   return { width, height, fps: fps || null, hdr: gamma === 'pq' || gamma === 'hlg' };

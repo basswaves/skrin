@@ -45,7 +45,7 @@ let lastAsked: number | null = null;
 
 async function subPosBase(): Promise<number> {
   if (basePos === null) {
-    const read = await readProperty<number>('sub-pos', 'double').catch(() => null);
+    const read = await readProperty('sub-pos', 'double').catch(() => null);
     basePos = typeof read === 'number' && Number.isFinite(read) ? read : 100;
   }
   return basePos;

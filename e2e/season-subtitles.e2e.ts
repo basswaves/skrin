@@ -12,7 +12,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { pause } from './kb';
-import { padTap } from './pad';
+import { padTap, stubPads } from './pad';
 
 function focused(page: Page): Promise<string | undefined> {
   return page.evaluate(() => {
@@ -123,19 +123,15 @@ test('by mouse: the limit — fetch what fits, name the rest, the same press tom
 });
 
 test('by controller: A on the button, A on Fetch', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __pads: unknown[] };
-    w.__pads = [];
-    Object.defineProperty(navigator, 'getGamepads', { value: () => w.__pads, configurable: true });
-  });
+  await stubPads(page);
   await openShow(page);
   await press(page, 'ArrowDown');
   await press(page, 'ArrowUp');
   await press(page, 'ArrowRight');
   await expect.poll(() => focused(page)).toBe('Find English subtitles for season 1');
-  await padTap(page, 0);
+  await padTap(page, 'a');
   await expect(note(page)).toHaveText('Needs 3, 5 left today.');
   await expect.poll(() => focused(page)).toBe('Fetch 3');
-  await padTap(page, 0);
+  await padTap(page, 'a');
   await expect(note(page)).toContainText('Fetched English subtitles for 2 episodes.');
 });

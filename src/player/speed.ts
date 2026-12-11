@@ -61,7 +61,7 @@ export async function setSpeed(speed: number): Promise<number | null> {
   if (!hasMpv()) return null;
   if (!atNormal(speed)) {
     if (heldSpdif === null) {
-      const list = (await readProperty<string>('audio-spdif', 'string')) ?? '';
+      const list = (await readProperty('audio-spdif', 'string')) ?? '';
       heldSpdif = list;
       if (list) {
         await mpvCommand('set', ['audio-spdif', '']);
@@ -78,7 +78,7 @@ export async function setSpeed(speed: number): Promise<number | null> {
       console.log(`audio: back at 1×, passthrough ${list} again`);
     }
   }
-  return readProperty<number>('speed', 'double');
+  return readProperty('speed', 'double');
 }
 
 /** A new file: 1×, and the sound's path as its plan has it. Never throws. */
@@ -86,7 +86,7 @@ export async function resetSpeed(): Promise<void> {
   if (!hasMpv()) return;
   if (heldSpdif === null) {
     // mpv keeps `speed` from file to file; it should already be 1.
-    const now = await readProperty<number>('speed', 'double');
+    const now = await readProperty('speed', 'double');
     if (now === null || atNormal(now)) return;
   }
   await setSpeed(1).catch((e) => console.warn('speed: not put back to 1×', e));

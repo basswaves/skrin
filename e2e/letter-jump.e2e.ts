@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { open as openAs, press, settled } from './kb';
-import { padTap } from './pad';
+import { padTap, stubPads } from './pad';
 
 /** The key of the control holding the ring. */
 const ringKey = (page: Page) =>
@@ -91,18 +91,14 @@ test('by mouse: a click on a letter, also reversed; typing still narrows', async
 });
 
 test('a controller: D-pad to the letters and A jumps', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __pads: unknown[] };
-    w.__pads = [];
-    Object.defineProperty(navigator, 'getGamepads', { value: () => w.__pads, configurable: true });
-  });
+  await stubPads(page);
   await movies(page);
   await page.getByRole('button', { name: /^A–Z/ }).click();
   await press(page, 'ArrowDown');
-  for (let i = 0; i < 20 && !(await ringKey(page)).startsWith('letter:'); i++) await padTap(page, 15);
+  for (let i = 0; i < 20 && !(await ringKey(page)).startsWith('letter:'); i++) await padTap(page, 'right');
   expect(await ringKey(page)).toMatch(/^letter:/);
-  await padTap(page, 13);
-  await padTap(page, 0);
+  await padTap(page, 'down');
+  await padTap(page, 'a');
   await expect.poll(() => ringKey(page)).toMatch(/^grid:/);
 });
 

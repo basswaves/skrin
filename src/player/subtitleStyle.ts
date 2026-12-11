@@ -207,12 +207,12 @@ export async function applySubStyle(style: SubStyle): Promise<void> {
   if (!hasMpv()) return setCaptionBox(style.box);
   if (!plain) {
     const [borderStyle, backColor, borderColor, color, borderSize, shadowOffset] = await Promise.all([
-      readProperty<string>('sub-border-style', 'string'),
-      readProperty<string>('sub-back-color', 'string'),
-      readProperty<string>('sub-border-color', 'string'),
-      readProperty<string>('sub-color', 'string'),
-      readProperty<string>('sub-border-size', 'string'),
-      readProperty<string>('sub-shadow-offset', 'string'),
+      readProperty('sub-border-style', 'string'),
+      readProperty('sub-back-color', 'string'),
+      readProperty('sub-border-color', 'string'),
+      readProperty('sub-color', 'string'),
+      readProperty('sub-border-size', 'string'),
+      readProperty('sub-shadow-offset', 'string'),
     ]);
     plain = {
       borderStyle: borderStyle || 'outline-and-shadow',

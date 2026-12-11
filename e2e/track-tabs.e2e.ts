@@ -8,7 +8,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openTrackTab, pause } from './kb';
-import { padTap } from './pad';
+import { padTap, stubPads } from './pad';
 
 async function press(page: Page, key: string, times = 1): Promise<void> {
   for (let i = 0; i < times; i++) {
@@ -150,31 +150,24 @@ test('tabs by mouse', async ({ page }) => {
 });
 
 test('tabs by controller: LB / RB from inside a tab, stopping at the ends', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __pads: unknown[] };
-    w.__pads = [];
-    Object.defineProperty(navigator, 'getGamepads', { value: () => w.__pads, configurable: true });
-  });
+  await stubPads(page);
   await play(page);
   const panel = await openByRemote(page);
-  const LB = 4;
-  const RB = 5;
-
   // The ring in Audio's rows, then RB: Subtitles, the ring on its tab.
   await press(page, 'ArrowDown');
   await expect(page.locator('.track-body .focused')).toHaveCount(1);
-  await padTap(page, RB);
+  await padTap(page, 'rb');
   await expect(current(page)).toHaveText('Subtitles');
   await expect(page.locator('.track-tabs .track-tab.focused')).toHaveText('Subtitles');
   await expect(panel.locator('.track-option', { hasText: /^Off$/ })).toBeVisible();
-  await padTap(page, RB);
+  await padTap(page, 'rb');
   await expect(current(page)).toHaveText('More');
-  await padTap(page, RB);
+  await padTap(page, 'rb');
   await expect(current(page)).toHaveText('More');
-  await padTap(page, LB);
+  await padTap(page, 'lb');
   await expect(current(page)).toHaveText('Subtitles');
-  await padTap(page, LB);
-  await padTap(page, LB);
+  await padTap(page, 'lb');
+  await padTap(page, 'lb');
   await expect(current(page)).toHaveText('Audio');
   // Still in the player, the ring still in the panel: LB / RB moved no page.
   await expect(page.locator('.player')).toBeAttached();

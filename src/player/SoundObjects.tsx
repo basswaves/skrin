@@ -81,11 +81,11 @@ export default function SoundObjects() {
       const [path, stream, pid, t, paused] = await Promise.all([
         // A disc plays as `bd://`; the disc's own folder is what can be read.
         openPath(),
-        readProperty<number>('current-tracks/audio/ff-index', 'int64'),
+        readProperty('current-tracks/audio/ff-index', 'int64'),
         // A disc (`bd://`) has no ff-index; its track is named by its PID.
-        readProperty<number>('current-tracks/audio/src-id', 'int64'),
-        readProperty<number>('time-pos', 'double'),
-        readProperty<boolean>('pause', 'flag'),
+        readProperty('current-tracks/audio/src-id', 'int64'),
+        readProperty('time-pos', 'double'),
+        readProperty('pause', 'flag'),
       ]);
       if (gone || t === null) return;
       clock = { t, at: performance.now(), paused: paused ?? false };

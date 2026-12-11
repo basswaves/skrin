@@ -7,7 +7,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openTrackTab, pause } from './kb';
-import { padTap } from './pad';
+import { padTap, stubPads } from './pad';
 
 interface FakeMpv {
   path: string | null;
@@ -165,11 +165,7 @@ test('speed by mouse in Audio & subtitles', async ({ page }) => {
 });
 
 test('speed by controller: A on Faster in the panel', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __pads: unknown[] };
-    w.__pads = [];
-    Object.defineProperty(navigator, 'getGamepads', { value: () => w.__pads, configurable: true });
-  });
+  await stubPads(page);
   await play(page);
   await page.keyboard.press('ArrowDown');
   for (let i = 0; i < 6 && (await focused(page)) !== 'Audio & subtitles'; i++) {
@@ -184,6 +180,6 @@ test('speed by controller: A on Faster in the panel', async ({ page }) => {
   }
   await press(page, 'ArrowRight');
   await expect.poll(() => focused(page)).toBe('Faster');
-  await padTap(page, 0);
+  await padTap(page, 'a');
   await expect.poll(() => fake(page, (f) => f.playSpeed)).toBe(1.25);
 });

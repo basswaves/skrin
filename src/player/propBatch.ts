@@ -13,7 +13,7 @@
  * `audio-pts`) stay direct.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { readProperty, type ScalarFormat } from './engine';
+import { readProperty, type ScalarFormat, type ScalarValue } from './engine';
 
 type Key = string;
 const keyOf = (name: string, format: ScalarFormat): Key => `${format}\u0000${name}`;
@@ -27,7 +27,7 @@ export class PropBatch {
 
   constructor(
     private readonly fetchMany: (props: [string, ScalarFormat][]) => Promise<unknown[]>,
-    private readonly readOne: <T>(name: string, format: ScalarFormat) => Promise<T | null>
+    private readonly readOne: <F extends ScalarFormat>(name: string, format: F) => Promise<ScalarValue[F] | null>
   ) {}
 
   /** Start a read: fetch everything the last one asked for. */
@@ -50,11 +50,11 @@ export class PropBatch {
     this.snapshot = new Map();
   }
 
-  async read<T>(name: string, format: ScalarFormat): Promise<T | null> {
+  async read<F extends ScalarFormat>(name: string, format: F): Promise<ScalarValue[F] | null> {
     const key = keyOf(name, format);
     this.asked.set(key, [name, format]);
-    if (this.snapshot.has(key)) return this.snapshot.get(key) as T | null;
-    return this.readOne<T>(name, format);
+    if (this.snapshot.has(key)) return this.snapshot.get(key) as ScalarValue[F] | null;
+    return this.readOne(name, format);
   }
 
   /** How many of the last read's properties came in the batch, for tests. */

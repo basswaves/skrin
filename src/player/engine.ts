@@ -183,7 +183,7 @@ export function onSubtitlesWanted(listener: (shown: boolean) => void): () => voi
 export async function setPageDrawsSubtitles(on: boolean): Promise<void> {
   if (isMedia3() || on === pageDrawsSubs) return;
   if (on) {
-    subWish = (await readProperty<boolean>('sub-visibility', 'flag').catch(() => null)) ?? true;
+    subWish = (await readProperty('sub-visibility', 'flag').catch(() => null)) ?? true;
     pageDrawsSubs = true;
     await command('set', ['sub-visibility', 'no']).catch(() => undefined);
     await command('set', ['secondary-sub-visibility', 'no']).catch(() => undefined);
@@ -549,7 +549,7 @@ export function giveBackEngineSoon(): void {
 async function giveBackEngine(): Promise<void> {
   const host = onWindow();
   // Something the timer did not hear of is playing: leave it.
-  const idle = await readProperty<boolean>('idle-active', 'flag');
+  const idle = await readProperty('idle-active', 'flag');
   if (idle !== true || !host.__mpvInit) return;
   host.__mpvInit = undefined;
   // Everything mpv's end could wait for is done by now, and the next start
@@ -606,7 +606,7 @@ export async function bufferedAhead(): Promise<number | null> {
     const { position, buffered } = await media3.state();
     return position !== null && buffered != null ? Math.max(0, buffered - position) : null;
   }
-  const ahead = await readProperty<number>('demuxer-cache-duration', 'double');
+  const ahead = await readProperty('demuxer-cache-duration', 'double');
   return typeof ahead === 'number' && Number.isFinite(ahead) ? Math.max(0, ahead) : null;
 }
 
@@ -795,7 +795,7 @@ export interface Track {
  */
 export async function readTracks(): Promise<Track[]> {
   if (isMedia3()) return media3.tracks();
-  const count = (await readProperty<number>('track-list/count', 'int64')) ?? 0;
+  const count = (await readProperty('track-list/count', 'int64')) ?? 0;
   // A loose Blu-ray clip's languages are in its disc's CLPI, keyed by PID —
   // which is mpv's `src-id` for a transport stream's track. Read only then.
   const languages = clipLanguages;
@@ -821,22 +821,22 @@ export async function readTracks(): Promise<Track[]> {
       visualImpaired,
       layout,
     ] = await Promise.all([
-      readProperty<string>(at('type'), 'string'),
-      readProperty<number>(at('id'), 'int64'),
-      readProperty<string>(at('title'), 'string'),
-      readProperty<string>(at('lang'), 'string'),
-      readProperty<string>(at('codec'), 'string'),
-      readProperty<boolean>(at('selected'), 'flag'),
-      readProperty<boolean>(at('forced'), 'flag'),
-      readProperty<boolean>(at('external'), 'flag'),
-      readProperty<boolean>(at('default'), 'flag'),
-      readProperty<number>(at('demux-channel-count'), 'int64'),
-      readProperty<string>(at('codec-profile'), 'string'),
-      readProperty<boolean>(at('hearing-impaired'), 'flag'),
-      joinLanguages ? readProperty<number>(at('src-id'), 'int64') : null,
-      readProperty<string>(at('external-filename'), 'string'),
-      readProperty<boolean>(at('visual-impaired'), 'flag'),
-      readProperty<string>(at('demux-channels'), 'string'),
+      readProperty(at('type'), 'string'),
+      readProperty(at('id'), 'int64'),
+      readProperty(at('title'), 'string'),
+      readProperty(at('lang'), 'string'),
+      readProperty(at('codec'), 'string'),
+      readProperty(at('selected'), 'flag'),
+      readProperty(at('forced'), 'flag'),
+      readProperty(at('external'), 'flag'),
+      readProperty(at('default'), 'flag'),
+      readProperty(at('demux-channel-count'), 'int64'),
+      readProperty(at('codec-profile'), 'string'),
+      readProperty(at('hearing-impaired'), 'flag'),
+      joinLanguages ? readProperty(at('src-id'), 'int64') : null,
+      readProperty(at('external-filename'), 'string'),
+      readProperty(at('visual-impaired'), 'flag'),
+      readProperty(at('demux-channels'), 'string'),
     ]);
     if (!type) return null;
     return {
@@ -910,7 +910,7 @@ export async function showSubtitles(visible: boolean): Promise<void> {
 export async function subtitlesShown(): Promise<boolean> {
   if (isMedia3()) return (await media3.state()).subtitlesShown;
   if (pageDrawsSubs) return subWish;
-  return (await readProperty<boolean>('sub-visibility', 'flag')) ?? true;
+  return (await readProperty('sub-visibility', 'flag')) ?? true;
 }
 
 /**
@@ -981,7 +981,7 @@ export async function setMuted(muted: boolean): Promise<void> {
  */
 export async function soundGoesUntouched(): Promise<boolean> {
   if (isMedia3()) return (await media3.state()).untouched;
-  const format = await readProperty<string>('audio-out-params/format', 'string');
+  const format = await readProperty('audio-out-params/format', 'string');
   return format?.startsWith('spdif-') ?? false;
 }
 
@@ -1005,13 +1005,13 @@ const MPV_UNNAMED_CHAPTER = '(unnamed)';
  */
 export async function readChapters(): Promise<Chapter[]> {
   if (isMedia3()) return [];
-  const count = (await readProperty<number>('chapters', 'int64')) ?? 0;
+  const count = (await readProperty('chapters', 'int64')) ?? 0;
 
   // All at once, in index order — see `readTracks` for why.
   const read = async (i: number): Promise<Chapter | null> => {
     const [time, title] = await Promise.all([
-      readProperty<number>(`chapter-list/${i}/time`, 'double'),
-      readProperty<string>(`chapter-list/${i}/title`, 'string'),
+      readProperty(`chapter-list/${i}/time`, 'double'),
+      readProperty(`chapter-list/${i}/title`, 'string'),
     ]);
     // A chapter with no start time is not usable for anything here. Its title
     // may still be missing, which is ordinary — most remuxes number chapters
@@ -1030,6 +1030,14 @@ export async function readChapters(): Promise<Chapter[]> {
 
 export type ScalarFormat = 'string' | 'int64' | 'double' | 'flag';
 
+/** What mpv answers in each format: the format asked for decides the type. */
+export interface ScalarValue {
+  string: string;
+  int64: number;
+  double: number;
+  flag: boolean;
+}
+
 /** Whether mpv's terms are there to call at all: not where Media3 plays. */
 export const hasMpv = () => !isMedia3();
 
@@ -1043,8 +1051,11 @@ export async function mpvCommand(
 }
 
 /** Read an mpv property; throws where mpv refuses. See `readProperty`. */
-export async function mpvGet<T>(name: string, format: ScalarFormat): Promise<T | null> {
-  return ((await getProperty(name, format)) ?? null) as T | null;
+export async function mpvGet<F extends ScalarFormat>(
+  name: string,
+  format: F
+): Promise<ScalarValue[F] | null> {
+  return ((await getProperty(name, format)) ?? null) as ScalarValue[F] | null;
 }
 
 /**
@@ -1063,9 +1074,12 @@ export async function mpvSet(name: string, value: string | number | boolean): Pr
  * used to carry their own copy. Scalars only, on purpose: the `node` format is
  * the one that takes the process down (docs/GOTCHAS.md).
  */
-export async function readProperty<T>(name: string, format: ScalarFormat): Promise<T | null> {
+export async function readProperty<F extends ScalarFormat>(
+  name: string,
+  format: F
+): Promise<ScalarValue[F] | null> {
   try {
-    return await mpvGet<T>(name, format);
+    return await mpvGet(name, format);
   } catch {
     return null;
   }

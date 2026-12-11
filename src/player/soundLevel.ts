@@ -186,7 +186,7 @@ export function describeLevel(level: SoundLevel, layout?: string | null): string
  * and the level applies; null while the sound is not open yet.
  */
 export async function decodedAfterAll(): Promise<boolean | null> {
-  const format = await readProperty<string>('audio-out-params/format', 'string');
+  const format = await readProperty('audio-out-params/format', 'string');
   return format ? !format.startsWith('spdif-') : null;
 }
 
@@ -247,7 +247,7 @@ export async function applyLevel(
   decoded = false
 ): Promise<NotApplied> {
   if (!hasMpv()) return null;
-  const spdif = decoded ? '' : ((await readProperty<string>('audio-spdif', 'string')) ?? '');
+  const spdif = decoded ? '' : ((await readProperty('audio-spdif', 'string')) ?? '');
   const notApplied: NotApplied = passesThrough(track?.codec, spdif) ? 'passthrough' : null;
   const levelAf = notApplied ? '' : filterFor(level, track?.layout);
   const boostAt = notApplied ? null : boost;

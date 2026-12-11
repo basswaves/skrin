@@ -46,7 +46,7 @@ export function useBuffering(waiting: boolean, frameShown: boolean, path: string
     if (!waiting || !frameShown) return;
     let live = true;
     const read = () =>
-      void readProperty<number>('cache-buffering-state', 'int64').then((p) => {
+      void readProperty('cache-buffering-state', 'int64').then((p) => {
         if (live) setPercent(p);
       });
     const show = window.setTimeout(() => {

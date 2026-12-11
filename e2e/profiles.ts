@@ -6,7 +6,7 @@
  */
 import { expect, type Page } from '@playwright/test';
 import { afterPress, focusKey, focused } from './kb';
-import { padTap } from './pad';
+import { padTap, stubPads, type Button } from './pad';
 
 export type Way = 'remote' | 'keyboard' | 'controller' | 'mouse';
 export const WAYS: Way[] = ['remote', 'keyboard', 'controller', 'mouse'];
@@ -16,23 +16,16 @@ const KEY: Record<Exclude<Way, 'mouse' | 'controller'>, Record<Move, string>> = 
   remote: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter', back: 'BrowserBack' },
   keyboard: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', ok: 'Enter', back: 'Escape' },
 };
-/** The standard pad's buttons (gamepad.ts). */
-const PAD: Record<Move, number> = { ok: 0, back: 1, up: 12, down: 13, left: 14, right: 15 };
+/** The pad's button for each move. */
+const PAD: Record<Move, Button> = { ok: 'a', back: 'b', up: 'up', down: 'down', left: 'left', right: 'right' };
 
 /** Before `goto`: a stub pad for the controller, and the mock's switches. */
 export async function prepare(page: Page, way: Way, flags: Record<string, string> = {}): Promise<void> {
-  await page.addInitScript(
-    ({ flags, pad }) => {
-      localStorage.removeItem('kinemaMockSystem');
-      for (const [k, v] of Object.entries(flags)) localStorage.setItem(k, v);
-      if (pad) {
-        const w = window as unknown as { __pads: unknown[] };
-        w.__pads = [];
-        Object.defineProperty(navigator, 'getGamepads', { value: () => w.__pads, configurable: true });
-      }
-    },
-    { flags, pad: way === 'controller' }
-  );
+  if (way === 'controller') await stubPads(page);
+  await page.addInitScript((flags) => {
+    localStorage.removeItem('kinemaMockSystem');
+    for (const [k, v] of Object.entries(flags)) localStorage.setItem(k, v);
+  }, flags);
 }
 
 /** One press of `move` the way `way` makes it (not the mouse). */

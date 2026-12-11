@@ -8,7 +8,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { mpv, pause } from './kb';
-import { padTap } from './pad';
+import { padTap, stubPads } from './pad';
 
 /** The control with the ring, by the name a screen reader says (its label, else its text). */
 function focused(page: Page): Promise<string | undefined> {
@@ -132,27 +132,17 @@ test('episodes by mouse: open, another season, play one, close', async ({ page }
 });
 
 test('episodes by controller: LB / RB switch season from inside the list', async ({ page }) => {
-  await play(page, 'saga', async () => {
-    await page.addInitScript(() => {
-      const w = window as unknown as { __pads: unknown[] };
-      w.__pads = [];
-      Object.defineProperty(navigator, 'getGamepads', { value: () => w.__pads, configurable: true });
-    });
-  }
-  );
-  const A = 0;
-  const LB = 4;
-  const RB = 5;
+  await play(page, 'saga', () => stubPads(page));
 
   await toButton(page, 'Episodes');
-  await padTap(page, A);
+  await padTap(page, 'a');
   await expect(panel(page)).toBeVisible();
   await expect.poll(() => focused(page)).toBe('1. Episode 1, playing');
-  await padTap(page, RB);
+  await padTap(page, 'rb');
   await expect(panel(page).locator('.track-tab.current')).toHaveText('2');
-  await padTap(page, RB);
+  await padTap(page, 'rb');
   await expect(panel(page).locator('.track-tab.current')).toHaveText('2');
-  await padTap(page, LB);
+  await padTap(page, 'lb');
   await expect(panel(page).locator('.track-tab.current')).toHaveText('1');
   // Still in the player, the ring still in the panel: LB / RB moved no page.
   await expect(page.locator('.player')).toBeAttached();

@@ -9,7 +9,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { openTrackTab, pause } from './kb';
-import { padTap } from './pad';
+import { padTap, stubPads } from './pad';
 
 interface FakeMpv {
   path: string | null;
@@ -158,17 +158,13 @@ test('by mouse: a click on a device switches it', async ({ page }) => {
 });
 
 test('by controller: A on a device', async ({ page }) => {
-  await page.addInitScript(() => {
-    const w = window as unknown as { __pads: unknown[] };
-    w.__pads = [];
-    Object.defineProperty(navigator, 'getGamepads', { value: () => w.__pads, configurable: true });
-  });
+  await stubPads(page);
   await play(page);
   await openAudioTab(page);
   await downTo(page, 'Sound to Windows default');
   await press(page, 'ArrowRight', 2);
   await expect.poll(() => focused(page)).toBe('Sound to Mock onboard speakers');
-  await padTap(page, 0);
+  await padTap(page, 'a');
   await expect.poll(() => fake(page, (f) => f.audioDevice)).toBe('wasapi/mock-onboard');
 });
 

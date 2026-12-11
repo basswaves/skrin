@@ -58,14 +58,14 @@ export function soundLost(
 /** mpv's sound devices and output, now. */
 export async function readSound(): Promise<SoundSnapshot> {
   const [count, ao] = await Promise.all([
-    readProperty<number>('audio-device-list/count', 'int64'),
-    readProperty<string>('current-ao', 'string'),
+    readProperty('audio-device-list/count', 'int64'),
+    readProperty('current-ao', 'string'),
   ]);
   let devices: string[] | null = null;
   if (count !== null) {
     const names = await Promise.all(
       Array.from({ length: count }, (_, i) =>
-        readProperty<string>(`audio-device-list/${i}/name`, 'string')
+        readProperty(`audio-device-list/${i}/name`, 'string')
       )
     );
     // A name that could not be read makes the whole list unreliable.
