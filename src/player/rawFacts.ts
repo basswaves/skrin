@@ -12,7 +12,9 @@
  * stutter is useless without it. `scrub` is the net under all of it: a path
  * that got into a row anyway becomes `<path>`.
  */
-import type { StatGroup } from './stats';
+import { describeStats, lastStatsFacts, type StatGroup } from './stats';
+import { shareableFacts, type StatsFacts } from './statsFacts';
+import { lastMedia3Snapshot, media3Panel, type Media3Snapshot } from './statsMedia3';
 import {
   copyValue,
   formatFact,
@@ -167,6 +169,47 @@ export interface RawFacts {
   chosen?: Record<string, string>;
   /** The stats panel's groups; omitted where no film plays (Settings). */
   groups?: StatGroup[];
+  /** What the panel was made from (`panelSnapshot`), for rebuilding it from a report. */
+  snapshot?: PanelSnapshot | null;
+}
+
+/**
+ * The readings a panel is made from, by engine: mpv's (statsFacts.ts, names
+ * taken out) or Media3's (statsMedia3.ts, which carries none).
+ */
+export type PanelSnapshot =
+  | { engine: 'mpv'; facts: StatsFacts }
+  | { engine: 'media3'; facts: Media3Snapshot };
+
+/** The panel's last snapshot, fit to paste; null before the panel has been open. */
+export function panelSnapshot(engine: 'mpv' | 'media3'): PanelSnapshot | null {
+  if (engine === 'mpv') {
+    const facts = lastStatsFacts();
+    return facts && { engine, facts: shareableFacts(facts) };
+  }
+  const facts = lastMedia3Snapshot();
+  return facts && { engine, facts };
+}
+
+const SNAPSHOT_HEADING =
+  '== The readings behind the panel (one line of JSON: Skrin rebuilds the panel from it) ==';
+
+/** The snapshot from a pasted report, or null where it has none or it does not parse. */
+export function snapshotFromText(text: string): PanelSnapshot | null {
+  const at = text.indexOf(SNAPSHOT_HEADING);
+  if (at < 0) return null;
+  const line = text.slice(at + SNAPSHOT_HEADING.length).trimStart().split('\n')[0];
+  try {
+    const parsed = JSON.parse(line) as PanelSnapshot;
+    return parsed.engine === 'mpv' || parsed.engine === 'media3' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The panel a snapshot makes: a tester's report rebuilt, row for row. */
+export function replayPanel(s: PanelSnapshot): StatGroup[] {
+  return s.engine === 'mpv' ? describeStats(s.facts).groups : media3Panel(s.facts);
 }
 
 /** The whole text, ready for a post. */
@@ -179,6 +222,7 @@ export function rawFactsText(f: RawFacts): string {
   ];
   if (f.chosen) parts.push(optionsFacts(f.chosen));
   if (f.groups) parts.push(playbackFacts(f.groups));
+  if (f.snapshot) parts.push(`${SNAPSHOT_HEADING}\n${JSON.stringify(f.snapshot)}`);
   return scrub(withoutNames(parts.join('\n\n'), f.equipment)) + '\n';
 }
 

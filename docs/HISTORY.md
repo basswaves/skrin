@@ -5555,3 +5555,11 @@ the sound device's and the sound server's names out first, and the file's
 path never comes in. Proven unchanged by dumping every tab of the mock panel
 before and after, SDR and HDR: identical but for the start time, which varies
 from run to run anyway.
+
+Then (same day, its own change) "Copy facts" in the panel adds that
+snapshot, one line of JSON under its own heading, for both engines: mpv's
+through `shareableFacts`, Media3's (`Media3Snapshot`: its facts, the screen's
+rates and the start, which carry no names) as it is. `snapshotFromText` takes
+it back out of a pasted report and `replayPanel` rebuilds the panel row for
+row, so a tester's report becomes a failing test. It came after the split had
+landed, so the snapshot's shape was settled before people start pasting it.

@@ -7,6 +7,10 @@ makes no stability promises.
 
 ## [Unreleased]
 
+### Changed
+
+- **Copy facts in the details panel adds the readings behind it.** One line of plain data at the end of the copied text, from which Skrin rebuilds the panel exactly, so a problem you post can be turned into a test. Screen and sound-device names and ids are taken out as before, and file names and paths are never in it. Windows, Linux and Android.
+
 ## [0.24.0] — 2026-12-06
 
 ### New

@@ -881,6 +881,16 @@ test('copy facts in the details panel, by remote: plain text, nothing personal',
   expect(text).toContain('== mpv options Skrin set');
   expect(text).toContain('== What the player is doing now');
   expect(text).toContain('[Source]');
+  // The readings behind the rows, one line of JSON that rebuilds the panel.
+  expect(text).toContain('== The readings behind the panel');
+  const pasted = await call<{ engine: string; facts: { mpv: Record<string, unknown> } } | null>(
+    page,
+    '/src/player/rawFacts.ts',
+    'snapshotFromText',
+    text
+  );
+  expect(pasted?.engine).toBe('mpv');
+  expect(Object.keys(pasted?.facts.mpv ?? {}).length).toBeGreaterThan(60);
   // Names and ids of the devices stay out (the mock's screens carry both).
   const eq = await call<{ displays: { name: string; id: string }[]; audio: { name: string; id: string }[] }>(
     page,

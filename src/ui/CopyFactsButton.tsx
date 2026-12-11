@@ -1,7 +1,9 @@
 /**
  * "Copy facts": puts the raw facts (rawFacts.ts) on the clipboard as plain
  * text for a forum post or a bug report. In the stats panel it adds the rows
- * on screen; in Settings → Your equipment, the equipment alone. A FocusButton,
+ * on screen and the readings they were made from (one line of JSON, names
+ * taken out), so a report rebuilds the panel as a test; in Settings → Your
+ * equipment, the equipment alone. A FocusButton,
  * so a remote, a keyboard and a mouse all reach it where the panel takes the
  * ring (opened from Audio & subtitles; on `i` the panel is for watching and
  * takes none, as for its close button).
@@ -15,7 +17,7 @@ import { capabilitiesNow } from '../capabilities';
 import { hasMpv } from '../player/engine';
 import { chosenOptions } from '../player/chosenOptions';
 import { getEquipment, type Equipment } from '../player/equipment';
-import { rawFactsText } from '../player/rawFacts';
+import { panelSnapshot, rawFactsText } from '../player/rawFacts';
 import { readCorrections } from '../player/corrections';
 import type { StatGroup } from '../player/stats';
 import { copyText } from './copyText';
@@ -53,6 +55,8 @@ export default function CopyFactsButton({
       corrections,
       chosen: hasMpv() ? chosenOptions() : undefined,
       groups,
+      // The readings behind the rows, only where the rows are copied.
+      snapshot: groups ? panelSnapshot(hasMpv() ? 'mpv' : 'media3') : undefined,
     });
     setOutcome((await copyText(text)) ? 'copied' : 'failed');
     window.clearTimeout(timer.current);

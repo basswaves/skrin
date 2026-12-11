@@ -11,7 +11,7 @@
  */
 import { screen as readScreen } from './media3';
 import { playerFacts, type PlayerFacts } from './engine';
-import { startRow } from './startTime';
+import { startRowFor, startState, type StartState } from './startTime';
 import { bitrate, describeCadence, num, resolution, resolutionClass, type StatGroup } from './stats';
 
 const DASH = '—';
@@ -191,9 +191,32 @@ export function media3Groups(facts: PlayerFacts, modeRates: number[] = []): Stat
   return groups;
 }
 
-export async function readMedia3Stats(): Promise<StatGroup[]> {
+/**
+ * Everything the panel is made from, as plain JSON: Media3's facts, the
+ * screen's rates at its size, and the start. "Copy facts" includes it, so a
+ * pasted report rebuilds the panel (`media3Panel`).
+ */
+export interface Media3Snapshot {
+  facts: PlayerFacts;
+  modeRates: number[];
+  start: StartState;
+}
+
+let lastSnapshot: Media3Snapshot | null = null;
+
+/** The snapshot behind the panel's last refresh; null before the panel has been open. */
+export const lastMedia3Snapshot = (): Media3Snapshot | null => lastSnapshot;
+
+/** The panel from one snapshot; reads nothing. */
+export function media3Panel({ facts, modeRates, start }: Media3Snapshot): StatGroup[] {
   // Start goes with Decoding: a group of its own would be one more stop for
   // the remote, and a change to every map of this panel.
+  return media3Groups(facts, modeRates).map((g) =>
+    g.heading === 'Decoding' ? { ...g, rows: [startRowFor(start), ...g.rows] } : g
+  );
+}
+
+export async function readMedia3Stats(): Promise<StatGroup[]> {
   const facts = await playerFacts();
   // The screen's own list of modes; if Android cannot give it, no mode is named.
   const modeRates = await readScreen()
@@ -201,7 +224,6 @@ export async function readMedia3Stats(): Promise<StatGroup[]> {
       s.modes.filter((m) => m.width === facts.screen.width && m.height === facts.screen.height).map((m) => m.rate)
     )
     .catch(() => []);
-  return media3Groups(facts, modeRates).map((g) =>
-    g.heading === 'Decoding' ? { ...g, rows: [startRow(), ...g.rows] } : g
-  );
+  lastSnapshot = { facts, modeRates, start: startState() };
+  return media3Panel(lastSnapshot);
 }
