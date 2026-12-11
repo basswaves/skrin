@@ -4038,6 +4038,19 @@ Needs attention for the rest. What changed is how a winner is seen.
   own folder, a show's folder or the one above a season folder. The same
   path as an NFO id; an NFO wins. A folder's id counts only for the title the
   folder is named after, so a folder of many films cannot lend one id to all.
+  *Round 18 C (arr stack, step 1):* `{tvdb-…}` / `[tvdbid-…]` read too (Sonarr
+  writes `{tvdb-…}`, Jellyfin `[tvdbid-…]`; Radarr `{imdb-…}`/`{tmdb-…}`),
+  used for shows only, through TMDB `/find` (`tvdb_id`) — the host and path
+  already in use. A TMDB id is checked once (`/movie/{id}` or `/tv/{id}`, 404 =
+  unknown) before it is trusted: an unknown or wrong-kind id falls to the next
+  id, then to normal matching, never a guess. NFO and name ids that name
+  different titles match nothing (Needs attention, reason says both) instead of
+  the NFO silently winning. Already-matched titles are not rescanned for a new
+  id — the same as NFO ids; a hand match is therefore never overwritten. The
+  episode's own file name is not read (its id would be the episode's).
+  Sources: Radarr/Sonarr naming (Trash Guides: `{imdb-tt…}`, `{tmdb-…}`,
+  `{tvdb-…}`), Jellyfin naming docs (`[imdbid-…]`, `[tmdbid-…]`,
+  `[tvdbid-…]`), Plex/Emby naming (`{imdb-…}`, `{tmdb-…}`, `{tvdb-…}`).
 - **Other names.** A candidate is also scored by its title before ": "
   (0.9 of the value, so "Alien" stays "Alien" and not "Alien: Covenant"), its
   original title and, only when the plain names did not decide and the year

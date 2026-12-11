@@ -3875,3 +3875,12 @@ the file `unknown` (SDR to Skrin); set it in the filter instead
 (`setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc`,
 `scripts/make-format-clips.sh`). The Linux test PC has libmpv but no `mpv`
 binary: read its `decoder-list` through python ctypes on `libmpv.so.2`.
+
+### A TMDB id from a name or NFO is not proof it exists
+
+`resolveIds` used to hand a TMDB id straight to the match; an id TMDB does not
+hold (typo, deleted entry, a show's id on a film folder) then failed later at
+the details fetch and the title stayed unmatched with a fetch error, or took
+another title's metadata when the id existed for the other kind. Now
+`tmdbExists` asks `/movie/{id}` or `/tv/{id}` first; 404 = unknown → next id →
+normal matching. Only a 404 means "unknown"; other failures throw.

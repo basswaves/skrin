@@ -1325,6 +1325,23 @@ export async function tmdbFindByTvdb(
   return tmdbFind(key, tvdbId, 'tvdb_id', isSeries);
 }
 
+/**
+ * Whether TMDB holds this id for this kind. Only a 404 says no; any other
+ * failure (network, key) is thrown, never taken for "unknown".
+ */
+export async function tmdbExists(key: string, id: string, isSeries: boolean): Promise<boolean> {
+  return tmdbQueued(async () => {
+    const response = await tmdbFetch(key, `/${isSeries ? 'tv' : 'movie'}/${encodeURIComponent(id)}`);
+    if (response.status === 401) {
+      await noteTmdbRejection(key);
+      throw new TmdbKeyRejected('TMDB id check failed: HTTP 401, the key was not accepted');
+    }
+    if (response.status === 404) return false;
+    if (!response.ok) throw new Error(`TMDB id check failed: HTTP ${response.status}`);
+    return true;
+  });
+}
+
 async function tmdbFind(
   key: string,
   id: string,

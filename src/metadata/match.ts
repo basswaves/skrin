@@ -675,7 +675,12 @@ export function idsInGroupNames(group: FileGroup): NfoIds | null {
     const names = group.isSeries ? [named(folder), named(above)] : [file.file_name, named(folder)];
     const ids = names.map(idsInName).find((x) => x !== null) ?? null;
     if (!ids) continue;
-    if (found && (found.imdb !== ids.imdb || found.tmdb !== ids.tmdb)) return null;
+    if (
+      found &&
+      (found.imdb !== ids.imdb || found.tmdb !== ids.tmdb || found.tvdb !== ids.tvdb)
+    ) {
+      return null;
+    }
     found = ids;
   }
   return found;
@@ -739,34 +744,47 @@ async function resolveGroup(
    * provider, though the answer still has to clear the normal threshold.
    */
   const nfo = await nfoForGroup(group).catch(() => null);
-
-  if (nfo) {
-    const resolved = await resolveNfoIds(nfo, group.isSeries, keys).catch(() => null);
-    if (resolved) {
-      return {
-        provider: resolved.provider,
-        providerId: resolved.providerId,
-        confidence: 1,
-        reason: `nfo: ${resolved.via} from ${sourceName(nfo.source)}`,
-        matched: true,
-      };
-    }
-  }
+  const fromNfo = nfo
+    ? await resolveNfoIds(nfo, group.isSeries, keys).catch(() => null)
+    : null;
 
   // An id in the file or folder name: the same decision written into a name
-  // instead of a file beside it. An NFO's id came first and wins.
-  const named = idsInGroupNames(group);
-  if (named) {
-    const resolved = await resolveIds(named, group.isSeries, keys);
-    if (resolved) {
+  // instead of a file beside it.
+  const namedIds = idsInGroupNames(group);
+  const fromName = namedIds ? await resolveIds(namedIds, group.isSeries, keys) : null;
+
+  if (fromNfo && nfo) {
+    // The NFO is the user's own curated file and wins — unless the name says
+    // something else: then neither is picked, the person is asked.
+    if (
+      fromName &&
+      (fromName.provider !== fromNfo.provider || fromName.providerId !== fromNfo.providerId)
+    ) {
       return {
-        provider: resolved.provider,
-        providerId: resolved.providerId,
-        confidence: 1,
-        reason: `name: ${resolved.via}`,
-        matched: true,
+        provider: null,
+        providerId: null,
+        confidence: 0,
+        reason: `the name says ${fromName.via} but ${sourceName(nfo.source)} says ${fromNfo.via}`,
+        matched: false,
       };
     }
+    return {
+      provider: fromNfo.provider,
+      providerId: fromNfo.providerId,
+      confidence: 1,
+      reason: `nfo: ${fromNfo.via} from ${sourceName(nfo.source)}`,
+      matched: true,
+    };
+  }
+
+  if (fromName) {
+    return {
+      provider: fromName.provider,
+      providerId: fromName.providerId,
+      confidence: 1,
+      reason: `name: ${fromName.via}`,
+      matched: true,
+    };
   }
 
   // The NFO's own title, when it has one, is what gets searched from here on.

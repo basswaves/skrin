@@ -20,7 +20,9 @@ import { invoke } from '@tauri-apps/api/core';
 import type { MediaFile } from '../library/api';
 import { parseGenres } from '../ui/api';
 import {
+  tmdbExists,
   tmdbFindByImdb,
+  tmdbFindByTvdb,
   tvmazeLookupByImdb,
   tvmazeLookupByTvdb,
 } from './providers';
@@ -143,12 +145,18 @@ export async function resolveIds(
   }
 
   if (keys.tmdb) {
-    if (tmdb) {
+    // A TMDB id TMDB does not know (a typo, a deleted entry, the other kind)
+    // is no answer: on to the next id, then to the normal search.
+    if (tmdb && (await tmdbExists(keys.tmdb, tmdb, isSeries))) {
       return { provider: 'tmdb', providerId: tmdb, via: `tmdb:${tmdb}` };
     }
     if (imdb) {
       const found = await tmdbFindByImdb(keys.tmdb, imdb, isSeries);
       if (found) return { provider: 'tmdb', providerId: found, via: `imdb:${imdb}` };
+    }
+    if (tvdb && isSeries) {
+      const found = await tmdbFindByTvdb(keys.tmdb, tvdb, true);
+      if (found) return { provider: 'tmdb', providerId: found, via: `tvdb:${tvdb}` };
     }
   }
 
@@ -182,16 +190,19 @@ export async function resolveIds(
 
 const IMDB_IN_NAME = /(?:^|[^a-z0-9])imdb(?:id)?[-=](tt\d{6,10})(?![0-9])/i;
 const TMDB_IN_NAME = /(?:^|[^a-z0-9])tmdb(?:id)?[-=](\d{1,9})(?![0-9])/i;
+const TVDB_IN_NAME = /(?:^|[^a-z0-9])tvdb(?:id)?[-=](\d{1,9})(?![0-9])/i;
 
 /**
  * An id written into a file or folder name: Jellyfin's `[imdbid-tt…]` and
- * `[tmdbid-…]`, Plex's and Emby's `{imdb-tt…}` and `{tmdb-…}`, or the bare
- * `imdb-tt…` / `tmdb-…`, in any case. Null when the name carries none.
+ * `[tmdbid-…]`, Plex's and Emby's `{imdb-tt…}` and `{tmdb-…}`, Radarr's and
+ * Sonarr's `{imdb-…}` / `{tmdb-…}` / `{tvdb-…}`, Jellyfin's `[tvdbid-…]`, or
+ * the bare `imdb-tt…` / `tmdb-…` / `tvdb-…`, in any case. Null when the name carries none.
  */
 export function idsInName(name: string): NfoIds | null {
   const imdb = IMDB_IN_NAME.exec(name)?.[1]?.toLowerCase() ?? null;
   const tmdb = TMDB_IN_NAME.exec(name)?.[1] ?? null;
-  return imdb || tmdb ? { tmdb, imdb, tvdb: null } : null;
+  const tvdb = TVDB_IN_NAME.exec(name)?.[1] ?? null;
+  return imdb || tmdb || tvdb ? { tmdb, imdb, tvdb } : null;
 }
 
 /** Just the filename, for a reason string that has to stay readable. */

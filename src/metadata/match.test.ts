@@ -224,3 +224,14 @@ describe('groupFiles: a country in the show folder', () => {
     expect(groups[0].files).toHaveLength(2);
   });
 });
+
+describe('tvdb ids in names', () => {
+  it('reads Sonarr and Jellyfin tvdb tokens, in any case, and rejects empty ones', () => {
+    expect(idsInName('Show (2008) {tvdb-81189}')?.tvdb).toBe('81189');
+    expect(idsInName('Show (2008) [tvdbid-81189]')?.tvdb).toBe('81189');
+    expect(idsInName('Show (2008) [TVDBID=81189]')?.tvdb).toBe('81189');
+    expect(idsInName('Show {tvdb-}')).toBeNull();
+    expect(idsInName('Show {tmdb-}')).toBeNull();
+    expect(idsInName('Show {tvdbx-5}')).toBeNull();
+  });
+});
