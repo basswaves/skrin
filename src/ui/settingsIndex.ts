@@ -105,6 +105,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   {
     section: 'playback',
+    label: 'Play something',
+    about: 'random pick suggest confirm instant at once ask first button ctrl s evening nothing to choose',
+    values: ['Ask first', 'Play at once'],
+  },
+  {
+    section: 'playback',
     label: 'Start videos in full screen',
     about: 'fullscreen autoplay start film window F double click refresh rate HDR match',
     values: ['Off', 'On'],

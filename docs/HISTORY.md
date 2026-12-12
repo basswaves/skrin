@@ -5717,3 +5717,16 @@ everything) took that reason away for installed copies.
 - Not changed: first run asks nothing; no other program's entries are
   touched; DECISIONS' "an installer is acceptable" (uninstall leaves nothing)
   still holds, so no settled decision changed.
+
+## Play something: ask first or play at once (GitHub #43, round 18 E, 2026-12-12)
+
+A tester running a projector / TV setup wanted the button to start the pick
+without the confirmation. Settings → Playback → "Play something": **Ask first**
+(default, what it always did: the pick with Play, Another, Not now) or **Play
+at once**. At once is the same pick (`drawPick`, somethingPick.ts rules and
+the last-picks memory) handed to the same `playTitle` as Play; the player's
+title says what is playing and Back leaves it. When nothing is left to pick
+the dialog still opens and says so. The setting (`play_something_mode`) is read
+at each press, so it needs no restart. Ask first stays the default because a
+film started by a stray press is a surprise (the reason the dialog existed);
+no settled decision changed.

@@ -15,7 +15,8 @@ import DrawnPoster from './DrawnPoster';
 import { sizedPoster } from './poster';
 import type { Title } from './api';
 import { episodeRefName, firstUnwatchedEpisode, type ContinueItem } from '../player/api';
-import { candidates, pick, remember, whyLine, type Pool } from './somethingPick';
+import { whyLine, type Pool } from './somethingPick';
+import { drawPick } from './somethingAtOnce';
 
 const PLAY_KEY = 'something-play';
 
@@ -37,12 +38,7 @@ export default function PlaySomething({ pool, resumable, onPlay, onClose }: Prop
   const { ref, focusKey } = useFocusGroup('menu', { current: PLAY_KEY });
 
   const draw = useCallback(() => {
-    const resuming = new Set(
-      resumable.filter((item) => item.kind !== 'video').map((item) => item.title_id)
-    );
-    const picked = pick(candidates(pool.titles, resuming));
-    if (picked) remember(picked);
-    return picked;
+    return drawPick(pool, resumable);
   }, [pool, resumable]);
   // The first pick as the dialog opens (remembering it twice in a strict
   // development render is harmless: `remember` keeps one of each).

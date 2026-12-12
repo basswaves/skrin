@@ -91,6 +91,7 @@ import CollectionPage from './CollectionPage';
 import PersonPage from './PersonPage';
 import PlaySomething from './PlaySomething';
 import { isPlaySomethingKey, type Pool } from './somethingPick';
+import { drawPick, readSomethingMode } from './somethingAtOnce';
 import { registerSelfTestPlay, runSelfTest, selfTestPlan } from '../selftest';
 import { fileState, startEngine } from '../player/engine';
 import MissingFile, { type MissingTarget } from './MissingFile';
@@ -886,16 +887,36 @@ export default function Browse() {
     if (view.name === 'grid') return { titles: gridTitles, from: view.heading };
     return null;
   }, [view, titles, gridTitles]);
+  // Asked first, or played at once (Settings → Playback, #43): the same pick
+  // either way. One press at a time while the setting is read.
+  const somethingBusy = useRef(false);
+  const openSomething = useCallback(
+    (pool: Pool) => {
+      if (somethingBusy.current) return;
+      somethingBusy.current = true;
+      void readSomethingMode()
+        .then((mode) => {
+          const picked = mode === 'now' ? drawPick(pool, resumable) : null;
+          // Nothing left to pick: the dialog says so, as when asked first.
+          if (picked) return playTitle(picked);
+          setSomething(pool);
+        })
+        .finally(() => {
+          somethingBusy.current = false;
+        });
+    },
+    [resumable, playTitle]
+  );
   useEffect(() => {
     if (!somethingPool || something || leaving || setupOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isPlaySomethingKey(e)) return;
       e.preventDefault();
-      setSomething(somethingPool);
+      openSomething(somethingPool);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [somethingPool, something, leaving, setupOpen]);
+  }, [somethingPool, something, leaving, setupOpen, openSomething]);
 
   // On Home, which is not a list, typing opens Search with the letters in it
   // (round 14 D1); a letter typed before the box has the ring goes in too.
@@ -1088,7 +1109,7 @@ export default function Browse() {
                 .catch((e) => setError(userError(e)))
             }
             onSeeAll={openGrid}
-            onPlaySomething={() => somethingPool && setSomething(somethingPool)}
+            onPlaySomething={() => somethingPool && openSomething(somethingPool)}
             onResume={(item) =>
               void startPlayback(
                 item.kind === 'video'
@@ -1188,7 +1209,7 @@ export default function Browse() {
             showBack={!view.kind}
             onSelect={openDetail}
             onBack={goBack}
-            onPlaySomething={() => somethingPool && setSomething(somethingPool)}
+            onPlaySomething={() => somethingPool && openSomething(somethingPool)}
             onNewCollection={
               view.kind ? () => openView({ name: 'collection', id: null, kind: view.kind }) : undefined
             }

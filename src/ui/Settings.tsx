@@ -131,6 +131,7 @@ import {
 import { VIDEO_SYNC_KEY } from '../player/mpvOptions';
 import { STILL_WATCHING_KEY } from '../player/stillWatching';
 import { MINI_PLAYER_KEY } from '../player/useMiniPlayer';
+import { SOMETHING_MODE_KEY, somethingMode, type SomethingMode } from './somethingAtOnce';
 import { START_FULLSCREEN_KEY, startFullscreenOffered } from '../player/startFullscreen';
 import { THEME_MUSIC_KEY } from './themeMusic';
 import { buildNfoExports, writeNfo } from '../metadata/nfo';
@@ -406,6 +407,7 @@ export default function Settings({
   const [stillWatching, setStillWatching] = useState(true);
   const [miniPlayer, setMiniPlayer] = useState(true);
   const [startFullscreen, setStartFullscreen] = useState(false);
+  const [somethingAt, setSomethingAt] = useState<SomethingMode>('ask');
   const [themeMusic, setThemeMusic] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -559,6 +561,7 @@ export default function Settings({
       setStillWatching((await getSetting(STILL_WATCHING_KEY)) !== 'off');
       setMiniPlayer((await getSetting(MINI_PLAYER_KEY)) !== 'off');
       setStartFullscreen((await getSetting(START_FULLSCREEN_KEY)) === 'on');
+      setSomethingAt(somethingMode(await getSetting(SOMETHING_MODE_KEY)));
       setThemeMusic((await getSetting(THEME_MUSIC_KEY)) === 'on');
 
       setSkiptroPath((await getSetting(SKIPTRO_PATH_KEY)) ?? '');
@@ -1284,6 +1287,19 @@ export default function Settings({
                     void setSetting(STILL_WATCHING_KEY, v).catch((e) => setError(userError(e)));
                   }}
                   note="After three episodes in a row that played on by themselves, with no key, mouse or remote pressed, Skrin asks before starting the next one, so a show does not run on to the end of the season for nobody."
+                />
+                <ChoiceRow<SomethingMode>
+                  label="Play something"
+                  choices={[
+                    { value: 'ask', label: 'Ask first' },
+                    { value: 'now', label: 'Play at once' },
+                  ]}
+                  value={somethingAt}
+                  onChange={(v) => {
+                    setSomethingAt(v);
+                    void setSetting(SOMETHING_MODE_KEY, v).catch((e) => setError(userError(e)));
+                  }}
+                  note="What the Play something button (Ctrl+S on Home, a genre or a shelf) does. Ask first shows what Skrin picked, with Play, Another and Not now. Play at once starts the pick straight away, chosen the same way; Back leaves it."
                 />
                 {/* Only where the picture is in Skrin's window (Windows):
                     TV mode is always full screen, and Linux's mpv window
