@@ -65,18 +65,47 @@ test('a flick coasts on after the button is let go', async ({ page }) => {
   await bigHome(page);
   const track = await wideRail(page);
   await track.scrollIntoViewIfNeeded();
-  // A machine under load can space the moves so far apart that the release
-  // reads as a held drag, which rightly does not coast: flick again then.
-  let coasted = false;
-  for (let i = 0; i < 3 && !coasted; i++) {
-    await drag(page, track, -160, 3);
-    const released = await scrollLeft(track);
-    coasted = await expect
-      .poll(() => scrollLeft(track), { timeout: 1500 })
-      .toBeGreaterThan(released + 40)
-      .then(() => true, () => false);
-  }
-  expect(coasted).toBe(true);
+  // The speed at release is read from the pointer events' own time stamps,
+  // over the last 80 ms. Playwright's mouse sends each move as its own
+  // round trip, and a machine under load spaces those out past 80 ms, which
+  // reads as a held drag and rightly does not coast (round 18 P: the flake).
+  // So the whole gesture is dispatched inside one task, with a few
+  // milliseconds between events, which no load can stretch.
+  const box = await track.locator('.card').nth(1).boundingBox();
+  if (!box) throw new Error('no card');
+  const released = await track.evaluate(
+    async (row, at) => {
+    const card = row.querySelectorAll('.card')[1] as HTMLElement;
+    const fire = (type: string, x: number) =>
+      card.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          pointerId: 7,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: x,
+          clientY: at.y,
+        })
+      );
+    const wait = (ms: number) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end);
+    };
+    fire('pointerdown', at.x);
+    for (let i = 1; i <= 4; i++) {
+      wait(8);
+      fire('pointermove', at.x - i * 40);
+    }
+    wait(4);
+    fire('pointerup', at.x - 160);
+    return row.scrollLeft;
+    },
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  );
+  await expect.poll(() => scrollLeft(track), { timeout: 3000 }).toBeGreaterThan(released + 40);
   await expect(page.locator('.detail')).toHaveCount(0);
 });
 

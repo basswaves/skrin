@@ -11,10 +11,21 @@ makes no stability promises.
 
 - **One frame forward or back.** While a film is paused, `.` steps one frame forward and `,` one frame back, and two small buttons beside Play do the same for a mouse or remote; a controller's RB and LB step while paused. A step from playing pauses first. The player says the frame's time to the millisecond, with the key: “Frame +1 · 0:41:12.375 · .”. Stepping back is slower (the frames before have to be worked out again), so holding the key steps as fast as frames arrive and stops when you let go. Windows and Linux.
 - **Start videos in full screen** (Settings → Playback, off unless you switch it on). At a desk on Windows, a film, episode or video goes straight to full screen as it starts, so the refresh rate and HDR are matched at once instead of when you press F. Leaving the player puts the window back. Linux already opens films full screen, and TV mode always is. The refresh-rate and HDR settings and Playback details now say that matching waits for full screen while a video plays in a window.
+- **Offered to Windows as a video player, by default.** An installed copy of Skrin now offers itself as a video player when installed, so it appears in “Open with” and in Default apps; uninstalling removes it. Settings → Playback has the switch (**Offered to Windows as a video player**, no longer opens Windows' settings) and a separate **Make Skrin the default…** button. On Linux that button sets Skrin as the default for video files for you. A copy run from a ZIP folder stays off until you switch it on, so a deleted folder leaves nothing behind. Windows never has its own choice of default changed by Skrin.
+- **Play something: ask first or play at once** (Settings → Playback, ask first unless you change it; GitHub #43). “Play at once” starts the pick without the question.
+- **Newer formats named from the file.** VVC (H.266), ProRes and APV now have their own names on the badges and the details page, and a picture's colour sampling (4:2:2, 4:4:4) is shown beside its bit depth. Where this computer cannot decode a format, Skrin says so instead of “may be damaged”. Files read by an older version are read again where their profile could be 4:2:2 or 4:4:4, in the background.
+- **Ids in folder and file names, as Radarr, Sonarr, Jellyfin and Plex write them.** `{tmdb-603}`, `[tmdbid-603]`, `{imdb-tt0133093}`, and now `{tvdb-81189}` / `[tvdbid-81189]` for shows, match the exact title with no guessing. An id TMDB does not know is ignored and the normal match runs; an id in the name and a different one in the `.nfo` match nothing and the title goes to Needs attention, saying both.
 
 ### Changed
 
 - **Copy facts in the details panel adds the readings behind it.** One line of plain data at the end of the copied text, from which Skrin rebuilds the panel exactly, so a problem you post can be turned into a test. Screen and sound-device names and ids are taken out as before, and file names and paths are never in it. Windows, Linux and Android.
+
+### Fixed
+
+- The Dolby Vision tab on a Blu-ray disc folder (it had nothing to read).
+- A child's Home with nothing allowed was blank; it now says why and where to change it.
+- “1 minutes”, “1 episodes” and “1 files” now read “1 minute”, “1 episode”, “1 file”.
+- A tab that appears while the details panel is open (such as Sound objects) goes last, so the numbers you already know do not move.
 
 ## [0.24.0] — 2026-12-06
 
