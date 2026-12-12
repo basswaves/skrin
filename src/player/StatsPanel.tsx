@@ -22,6 +22,7 @@ import { useDvLive } from './useDvLive';
 import {
   extrasOf,
   OVERHEAD,
+  forgetShownTabs,
   panelView,
   rowWhy,
   speakersOf,
@@ -83,6 +84,8 @@ function WidePanel({
     return drops.length > 0 ? drops[drops.length - 1].why : null;
   }, [graph]);
   const view = useMemo(() => panelView(stats, lastDropAgo, lastDrop), [stats, lastDropAgo, lastDrop]);
+  // Closed: the next panel opens in the usual order (statsView.ts, inShownOrder).
+  useEffect(() => forgetShownTabs, []);
   const compact = mode === 'compact' && !dialog;
   const current = view.tabs.find((t) => t.id === tab) ?? view.tabs[0];
   // The Dolby Vision tab's rows, read from the file only while it is open.

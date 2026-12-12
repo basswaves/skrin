@@ -188,6 +188,37 @@ export function tabsOf(groups: StatGroup[]): Tab[] {
   return tabs.filter((t) => t.id === 'overview' || t.id === 'objects' || t.id === 'dv' || t.groups.length > 0);
 }
 
+/**
+ * The tabs in the order they were first shown while the panel is open: a tab
+ * that appears later (Sound objects, once the sound is read; Dolby Vision)
+ * goes last, so the numbers a person has learned or is about to press do not
+ * move under them (round 17 Found). Pure: `seen` is what was shown before.
+ */
+export function inShownOrder(tabs: Tab[], seen: readonly TabId[]): Tab[] {
+  const known = seen.filter((id) => tabs.some((t) => t.id === id));
+  const rank = (t: Tab) => {
+    const at = known.indexOf(t.id);
+    return at >= 0 ? at : known.length;
+  };
+  // Sorting is stable: the newcomers keep their usual order among themselves.
+  return tabs.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
+}
+
+/** The order shown since the panel opened (see inShownOrder); empty while closed. */
+let shownTabs: TabId[] = [];
+
+/** `tabsOf`, in the order already shown to the person. */
+export function tabsInView(groups: StatGroup[]): Tab[] {
+  const tabs = inShownOrder(tabsOf(groups), shownTabs);
+  shownTabs = tabs.map((t) => t.id);
+  return tabs;
+}
+
+/** The panel closed: the next one opens in the usual order. */
+export function forgetShownTabs(): void {
+  shownTabs = [];
+}
+
 /** Whether the film has HDR10+, as the file's probe says (dolbyVision.ts, `describeFileMetadata`). */
 export function hasHdr10Plus(groups: StatGroup[]): boolean {
   return row(groups, 'HDR10+ brightness') !== undefined;
@@ -220,7 +251,7 @@ export function panelView(
     band,
     speakers: band.find((r) => r.speakers)?.speakers ?? null,
     columns: overviewColumns(groups),
-    tabs: tabsOf(groups),
+    tabs: tabsInView(groups),
   };
 }
 

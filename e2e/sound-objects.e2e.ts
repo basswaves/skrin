@@ -114,3 +114,31 @@ test('a Dolby Vision film on a disc folder shows its tab rows too', async ({ pag
   await expect(body).not.toContainText(/cannot|could not/i);
   await expect(body).toContainText(/L1|brightness/i);
 });
+
+// A tab that appears while the panel is open goes last, so no number moves
+// under a press (round 17 Found).
+test('Sound objects appearing late does not move the other tabs’ numbers', async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem('kinemaMockSystem'));
+  await page.goto('/');
+  await expect.poll(() => focused(page)).toContain('Play');
+  await page.evaluate(() => {
+    const f = (window as unknown as { __fakeMpv: { extra: Record<string, unknown> } }).__fakeMpv;
+    f.extra = { ...f.extra, 'audio-codec-name': 'aac' };
+  });
+  await press(page, 'Enter');
+  await expect(page.locator('.player')).toBeAttached();
+  await press(page, 'i');
+  const names = () => page.locator('.sw-tab').allTextContents();
+  await expect.poll(async () => (await names()).length).toBeGreaterThan(3);
+  const before = await names();
+  expect(before.some((n) => n.includes('Sound objects'))).toBe(false);
+  await page.evaluate(() => {
+    const f = (window as unknown as { __fakeMpv: { extra: Record<string, unknown> } }).__fakeMpv;
+    f.extra = { ...f.extra, 'audio-codec-name': 'truehd' };
+  });
+  await expect.poll(async () => (await names()).some((n) => n.includes('Sound objects')), { timeout: 15000 }).toBe(true);
+  const after = await names();
+  // Every tab that was there keeps its place; the newcomer is last.
+  expect(after.slice(0, before.length)).toEqual(before);
+  expect(after[after.length - 1]).toContain('Sound objects');
+});

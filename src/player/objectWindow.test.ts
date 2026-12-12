@@ -146,3 +146,19 @@ describe('a track with nothing to draw', () => {
     expect(noObjectsWords('DTS-HD MA')).toBe('DTS-HD MA: channels only, with no DTS:X or Auro-3D in this stretch of the track. Read from the track itself.');
   });
 });
+
+describe('tabs keep their numbers while the panel is open', () => {
+  it('a tab that appears later goes last', async () => {
+    const { inShownOrder } = await import('./statsView');
+    const t = (id: string) => ({ id, name: id, groups: [] }) as never;
+    const first = ['overview', 'smooth', 'sound', 'network', 'all'].map(t);
+    const later = ['overview', 'smooth', 'sound', 'objects', 'network', 'all'].map(t);
+    const shown = (first as { id: string }[]).map((x) => x.id) as never[];
+    const ids = (inShownOrder(later as never, shown) as { id: string }[]).map((x) => x.id);
+    expect(ids).toEqual(['overview', 'smooth', 'sound', 'network', 'all', 'objects']);
+    // Nothing shown yet: the usual order.
+    expect((inShownOrder(later as never, []) as { id: string }[]).map((x) => x.id)).toEqual(
+      ['overview', 'smooth', 'sound', 'objects', 'network', 'all']
+    );
+  });
+});
