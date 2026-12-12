@@ -211,6 +211,8 @@ export const detectionHandlers: Record<string, Handler> = {
   // A Dolby Vision film's metadata a frame at a time (dv_live.rs): a new
   // scene every 2 s, with L2 trims for 100 and 600 nits and 2.40:1 bars.
   dv_frames: (a) => {
+    // As dv_live.rs: an address (a disc's `bd://`) has no file to read.
+    if (String(a.path).includes('://')) return null;
     const from = Number(a.from);
     const to = from + Number(a.seconds);
     const frames = [];

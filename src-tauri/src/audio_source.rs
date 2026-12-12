@@ -143,7 +143,7 @@ impl AudioSource for crate::mkv_audio::Mkv {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A playlist as a disc writes it (libbluray's `mpls_parse.c`): header,

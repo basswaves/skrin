@@ -107,11 +107,34 @@ enum Source {
     Mp4(Mp4, usize),
     /// A transport stream: its picture streams, base layer first.
     Ts(Ts, Vec<u16>),
+    /// A Blu-ray disc folder's film (played as `bd://`): its playlist read
+    /// clip by clip in the playlist's time, the way `audio_source::Disc` is.
+    Disc(Vec<crate::disc::PlayItem>, usize, Ts, Vec<u16>),
+}
+
+/// A transport stream's base layer gives only its first bytes, its
+/// enhancement layer only its last.
+fn ts_ends(ts: &mut Ts, pids: &[u16], from: f64, to: f64, each: &mut Ends) -> io::Result<()> {
+    let base = pids[0];
+    ts.video_frames(pids, from, to, HEAD as usize, TAIL as usize, &mut |pid, t, a, b| {
+        if pid == base {
+            each(t, a, &[], false);
+        } else {
+            each(t, &[], b, false);
+        }
+    })
 }
 
 impl Source {
     /// The reader for a film with an HEVC picture track; `None` for any other.
     fn open(path: &Path) -> io::Result<Option<Source>> {
+        // A disc folder (or its BDMV): the film is its longest playlist.
+        if path.is_dir() {
+            let Some(items) = crate::disc::main_playlist(path).filter(|i| !i.is_empty()) else { return Ok(None) };
+            let t = Ts::open(&items[0].clip)?;
+            let pids: Vec<u16> = t.hevc_pids().into_iter().take(2).collect();
+            return Ok((!pids.is_empty()).then(|| Source::Disc(items, 0, t, pids)));
+        }
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
         Ok(match ext.as_str() {
             "mkv" | "webm" => {
@@ -142,15 +165,26 @@ impl Source {
                 m.block_ends(*track, from, to, u64::from(HEAD), u64::from(TAIL), |t, a, b| each(t, a, b, true))
             }
             Source::Mp4(m, track) => m.sample_ends(*track, from, to, HEAD, TAIL, &mut |t, a, b| each(t, a, b, true)),
-            Source::Ts(ts, pids) => {
-                let base = pids[0];
-                ts.video_frames(pids, from, to, HEAD as usize, TAIL as usize, &mut |pid, t, a, b| {
-                    if pid == base {
-                        each(t, a, &[], false);
-                    } else {
-                        each(t, &[], b, false);
+            Source::Ts(ts, pids) => ts_ends(ts, pids, from, to, each),
+            Source::Disc(items, open, ts, pids) => {
+                for i in 0..items.len() {
+                    let (start, end, in_pts) = (items[i].start, items[i].start + items[i].seconds(), items[i].in_pts);
+                    if end <= from || start >= to {
+                        continue;
                     }
-                })
+                    // The same clip again (a film that returns to it) stays open.
+                    if i != *open {
+                        if items[i].clip != items[*open].clip {
+                            *ts = Ts::open(&items[i].clip)?;
+                        }
+                        *open = i;
+                    }
+                    // The clip's own seconds (from its first time stamp) where the stretch begins.
+                    let shift = (in_pts as f64 - ts.base_pts() as f64) / 90_000.0;
+                    let (lo, hi) = (from.max(start) - start + shift, to.min(end) - start + shift);
+                    ts_ends(ts, pids, lo, hi, &mut |t, a, b, p| each(t - shift + start, a, b, p))?;
+                }
+                Ok(())
             }
         }
     }
@@ -443,6 +477,48 @@ mod tests {
         for (i, chunk) in pes.chunks(184).enumerate() {
             out.extend(ts_packet(pid, i == 0, cc, chunk));
         }
+    }
+
+    /// A disc folder (played as `bd://`) is read clip by clip in the
+    /// playlist's time: a clip of HEVC pictures every 0.1 s from PTS 900 000,
+    /// and a playlist of two stretches of it, 10–20 s then 40–50 s (round 18 E;
+    /// the Sound objects tab had the same cause, #22).
+    #[test]
+    fn a_disc_folder_is_read_in_its_playlists_time() {
+        let dir = std::env::temp_dir().join(format!("skrin-disc-dv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bdmv = dir.join("BDMV");
+        for sub in ["PLAYLIST", "STREAM", "CLIPINF"] {
+            std::fs::create_dir_all(bdmv.join(sub)).unwrap();
+        }
+        std::fs::write(bdmv.join("index.bdmv"), b"INDX0300").unwrap();
+        let (mut c0, mut c1, mut c2) = (0u8, 0u8, 0u8);
+        let mut clip = Vec::new();
+        let mut pat = vec![0, 0x00, 0xB0, 13, 0, 1, 0xC1, 0, 0, 0, 1, 0xE1, 0x00];
+        pat.extend_from_slice(&[0; 4]);
+        clip.extend(ts_packet(0, true, &mut c0, &pat));
+        let mut pmt = vec![0, 0x02, 0xB0, 0, 0, 1, 0xC1, 0, 0, 0xF0, 0x11, 0xF0, 0];
+        pmt.extend_from_slice(&[0x24, 0xF0, 0x11, 0xF0, 0]);
+        pmt[3] = (pmt.len() - 4 + 4) as u8;
+        pmt.extend_from_slice(&[0; 4]);
+        clip.extend(ts_packet(0x100, true, &mut c1, &pmt));
+        for k in 0..600u64 {
+            pes_packets(0x1011, 900_000 + k * 9000, &[0, 0, 0, 1, 0x02, 0x01, 0xAB, 0xAB], &mut c2, &mut clip);
+        }
+        std::fs::write(bdmv.join("STREAM").join("00001.m2ts"), clip).unwrap();
+        let at = |s: u32| (900_000 + s * 90_000) / 2;
+        std::fs::write(
+            bdmv.join("PLAYLIST").join("00001.mpls"),
+            crate::audio_source::tests::mpls(&[("00001", at(10), at(20)), ("00001", at(40), at(50))]),
+        )
+        .unwrap();
+        let mut src = Source::open(&dir).unwrap().expect("a disc folder is read");
+        let mut times = Vec::new();
+        src.ends(9.75, 10.25, &mut |t, _, _, _| times.push((t * 10.0).round() as i64)).unwrap();
+        // Through the join: the first stretch's end, then the second's start.
+        assert_eq!(times, [98, 99, 100, 101, 102]);
+        assert!(Source::open(&dir.join("BDMV")).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A UHD Blu-ray's two picture streams made from a real profile 7 MKV

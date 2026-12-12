@@ -367,6 +367,9 @@ comma in a folder name would need quoting. Two things follow:
   open path with the file it meant to open (`samePath`) refuses it, and the
   file never counts as open. `openPath` in engine.ts answers with the disc's
   own path instead.
+  The Dolby Vision / HDR10+ tab (`useDvLive`) read `path` too and had the same
+  cause; it asks `openPath` and `dv_live.rs` reads a disc folder clip by clip
+  (round 18 E).
   So does anything that reads the film itself by `path`: the Sound objects
   tab said "cannot be shown" for every disc folder until it asked
   `openPath` (round 17 F); the disc's film is then its longest playlist,

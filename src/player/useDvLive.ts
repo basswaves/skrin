@@ -5,7 +5,7 @@
  * changed only when the frame's metadata does — a scene, mostly.
  */
 import { useEffect, useRef, useState } from 'react';
-import { readProperty } from './engine';
+import { openPath, readProperty } from './engine';
 import { closeDvFrames, dvGroups, frameAt, needsRead, readDvFrames, type DvFrame, type DvWindow } from './dvLive';
 import type { StatGroup } from './stats';
 
@@ -33,7 +33,8 @@ export function useDvLive(active: boolean): StatGroup[] {
 
     const tick = async () => {
       const [path, t] = await Promise.all([
-        readProperty('path'),
+        // The film's own file or disc folder: a disc plays as `bd://` (#22's cause).
+        openPath().catch(() => null),
         readProperty('time-pos'),
       ]);
       if (gone || t === null || !path) return;
