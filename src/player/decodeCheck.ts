@@ -299,6 +299,23 @@ export function cannotDecodeNotice(
   return parts.join(' ');
 }
 
+/**
+ * A file that would not open at all, with a picture this system has no
+ * decoder for and nothing else to play (a film with no sound track): said as
+ * the cannot-decode line rather than "may be damaged". Null where the tracks
+ * say nothing of the kind, so the usual failure message stands.
+ */
+export function openFailedForDecoder(
+  tracks: TrackFacts[],
+  decoders: Set<string> | null,
+  system: string
+): string | null {
+  if (tracks.some((t) => t.type === 'audio')) return null;
+  const verdict = pictureVerdict({ tracks, gamma: null, timePos: null, readerPts: null, decoders });
+  if (verdict.state !== 'none' || verdict.gap?.kind !== 'video' || verdict.gap.why !== 'no-decoder') return null;
+  return cannotDecodeNotice([verdict.gap], system);
+}
+
 /** The notices that stand for as long as the film is shown with no picture. */
 export function isNoPictureNotice(notice: string): boolean {
   return / video(?: \([^)]*\))?, so there is no picture\./.test(notice);

@@ -6,6 +6,7 @@ import {
   isNoPictureNotice,
   otherSoundPlays,
   parseDecoders,
+  openFailedForDecoder,
   parseReaderPts,
   pictureVerdict,
   soundGap,
@@ -234,5 +235,18 @@ describe('VVC wording', () => {
     const notice = cannotDecodeNotice([{ kind: 'video', codec: 'vvc', profile: null, why: 'no-decoder' }], 'Linux');
     expect(notice).toContain('cannot decode VVC (H.266) video, so there is no picture');
     expect(notice).not.toMatch(/full build|leave/);
+  });
+});
+
+describe('openFailedForDecoder', () => {
+  const vvc = track({ type: 'video', id: 1, codec: 'vvc' });
+  it('names the missing decoder for a file with a picture it cannot decode and no sound', () => {
+    expect(openFailedForDecoder([vvc], FREE, 'Linux')).toMatch(/cannot decode VVC \(H\.266\) video, so there is no picture/);
+  });
+  it('leaves a file with sound, or a decodable picture, to the usual message', () => {
+    expect(openFailedForDecoder([vvc, track({ type: 'audio', id: 2, codec: 'aac' })], FREE, 'Linux')).toBeNull();
+    expect(openFailedForDecoder([track({ type: 'video', id: 1, codec: 'h264' })], FREE, 'Linux')).toBeNull();
+    expect(openFailedForDecoder([], FREE, 'Linux')).toBeNull();
+    expect(openFailedForDecoder([vvc], null, 'Linux')).toBeNull();
   });
 });

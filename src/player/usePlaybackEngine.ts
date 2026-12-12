@@ -28,6 +28,7 @@ import {
   otherSoundPlays,
   readDecoders,
   readPictureVerdict,
+  openFailedForDecoder,
   readTrackFacts,
   soundGap,
   type Gap,
@@ -375,10 +376,20 @@ export function usePlaybackEngine({
           void (async () => {
             const disc = await discFailure();
             const state = disc ? 'unknown' : await fileState(failed);
+            // A picture this system cannot decode, and no sound to play
+            // instead: said so, not "damaged" (round 18 B's finding).
+            const cannot =
+              disc || state !== 'readable'
+                ? null
+                : await Promise.all([readTrackFacts(), readDecoders()])
+                    .then(([tracks, decoders]) =>
+                      openFailedForDecoder(tracks, decoders, capabilitiesNow()?.system ?? 'The system')
+                    )
+                    .catch(() => null);
             if (sessionRef.current.path !== failed) return;
             const message = disc
               ? discFailedMessage(disc)
-              : loadFailedMessage(detail, state, failed);
+              : (cannot ?? loadFailedMessage(detail, state, failed));
             dispatch({ type: 'error', message });
           })();
           // Reveal the controls and leave them up: nothing is playing, so there
