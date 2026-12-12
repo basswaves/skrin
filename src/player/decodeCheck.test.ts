@@ -7,6 +7,7 @@ import {
   otherSoundPlays,
   parseDecoders,
   openFailedForDecoder,
+  tracksFromProbe,
   parseReaderPts,
   pictureVerdict,
   soundGap,
@@ -248,5 +249,36 @@ describe('openFailedForDecoder', () => {
     expect(openFailedForDecoder([track({ type: 'video', id: 1, codec: 'h264' })], FREE, 'Linux')).toBeNull();
     expect(openFailedForDecoder([], FREE, 'Linux')).toBeNull();
     expect(openFailedForDecoder([vvc], null, 'Linux')).toBeNull();
+  });
+});
+
+describe('tracksFromProbe', () => {
+  // mpv has unloaded a file that failed to open, so its track list is empty:
+  // what the library's own probe read stands in (round 18 P: the Linux test PC).
+  const details = (audio: string[], video: string | null) =>
+    ({
+      container: 'matroska,webm',
+      duration_secs: 4,
+      bit_rate: null,
+      video: video ? { codec: video, profile: null } : null,
+      audio: audio.map((codec) => ({ codec, profile: null })),
+      subtitles: [],
+    }) as never;
+
+  it('turns the probe into tracks the check can read', () => {
+    const tracks = tracksFromProbe(details(['aac'], 'vvc'));
+    expect(tracks.map((t) => [t.type, t.codec])).toEqual([
+      ['video', 'vvc'],
+      ['audio', 'aac'],
+    ]);
+  });
+  it('gives the cannot-decode line for a silent VVC file whose open failed', () => {
+    expect(openFailedForDecoder(tracksFromProbe(details([], 'vvc')), FREE, 'Linux')).toMatch(
+      /cannot decode VVC \(H\.266\) video, so there is no picture/
+    );
+    expect(openFailedForDecoder(tracksFromProbe(details(['aac'], 'vvc')), FREE, 'Linux')).toBeNull();
+  });
+  it('says nothing of a file the probe never read', () => {
+    expect(tracksFromProbe(null)).toEqual([]);
   });
 });

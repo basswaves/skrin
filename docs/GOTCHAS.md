@@ -428,6 +428,14 @@ said "playing in stereo" for a track nothing could decode. And the screen
 switch waited its full 15 s, paused, for a first frame that could not come
 (review 2026-11, A3-01/02/05).
 
+A file with a picture nothing can decode **and no sound** does not open at
+all: mpv ends it with an error and has unloaded it by then, so `track-list`
+is empty at that point. The check that names the missing decoder
+(`openFailedForDecoder`) then reads the library's probe instead
+(`tracksFromProbe`); an outside video, with no library file, keeps the generic
+"may be damaged" line. Unit tests with a list of tracks proved nothing here;
+only the real Linux PC showed it (round 18 P).
+
 A decoder can also open and then fail on every frame (10-bit, interlaced or
 8K H.264 through OpenH264): the track stays selected, `vo-configured` stays
 `no`, and no property counts the errors.

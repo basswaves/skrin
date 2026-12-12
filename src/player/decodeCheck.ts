@@ -32,6 +32,7 @@
  */
 import { mpvGet } from './engine';
 import { samePath } from './session';
+import type { MediaDetails } from '../ui/badges';
 import { plainCodec } from '../ui/codecNames';
 
 /** What the check needs to know about one track, as mpv lists it. */
@@ -314,6 +315,21 @@ export function openFailedForDecoder(
   const verdict = pictureVerdict({ tracks, gamma: null, timePos: null, readerPts: null, decoders });
   if (verdict.state !== 'none' || verdict.gap?.kind !== 'video' || verdict.gap.why !== 'no-decoder') return null;
   return cannotDecodeNotice([verdict.gap], system);
+}
+
+/**
+ * The tracks of a file mpv has already let go of (it unloads one that failed
+ * to open, and its track list is empty then), from what the library's probe
+ * read of it. Empty when the file was never probed.
+ */
+export function tracksFromProbe(details: MediaDetails | null): TrackFacts[] {
+  if (!details) return [];
+  const tracks: TrackFacts[] = [];
+  const add = (type: string, codec: string, profile: string | null) =>
+    tracks.push({ type, id: tracks.length + 1, selected: false, codec, albumart: false, profile });
+  if (details.video?.codec) add('video', details.video.codec, details.video.profile ?? null);
+  for (const a of details.audio ?? []) if (a.codec) add('audio', a.codec, a.profile ?? null);
+  return tracks;
 }
 
 /** The notices that stand for as long as the film is shown with no picture. */

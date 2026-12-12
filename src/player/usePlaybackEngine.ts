@@ -5,6 +5,7 @@
  * limit, and stopping when the player closes. What each event *means* is
  * session.ts's to decide.
  */
+import { fileFacts } from '../ui/badges';
 import { applyAudioDelay } from './audioDelay';
 import { applySubDelay } from './subDelay';
 import { applyStereo } from './stereoView';
@@ -29,6 +30,7 @@ import {
   readDecoders,
   readPictureVerdict,
   openFailedForDecoder,
+  tracksFromProbe,
   readTrackFacts,
   soundGap,
   type Gap,
@@ -127,6 +129,17 @@ async function reopenWith(
   checkAudio.current?.();
 }
 
+/**
+ * The tracks of the file that just failed to open: mpv's own list, and where
+ * mpv has already unloaded the file (it has, after a failed open) the library
+ * probe's.
+ */
+async function readOpenedTracks(fileId: number | null) {
+  const tracks = await readTrackFacts();
+  if (tracks.length > 0 || fileId === null) return tracks;
+  return tracksFromProbe((await fileFacts(fileId).catch(() => null))?.details ?? null);
+}
+
 export function usePlaybackEngine({
   target,
   session,
@@ -164,6 +177,8 @@ export function usePlaybackEngine({
   const audioFallback = useRef(0);
   /** The resume point handed to mpv with the load, for the toast once it opens. */
   const pending = useRef<PendingResume>(noPendingResume());
+  /** The library file being opened, for what its probe knows when mpv has let the file go. */
+  const openingFileId = useRef<number | null>(null);
   /**
    * Frame-timing mode, in a ref rather than state because it is applied inside
    * the mpv event listener — reading it from a closure would apply whatever the
@@ -269,6 +284,7 @@ export function usePlaybackEngine({
     dispatch({ type: 'load', path: target.path, at: performance.now() });
     setNotice(null);
     audioFallback.current = 0;
+    openingFileId.current = target.fileId;
     gaps.current = { picture: null, sound: null, otherSound: false };
 
     // Everything up to the film playing, in its order (filmStart.ts).
@@ -381,11 +397,19 @@ export function usePlaybackEngine({
             const cannot =
               disc || state !== 'readable'
                 ? null
-                : await Promise.all([readTrackFacts(), readDecoders()])
-                    .then(([tracks, decoders]) =>
-                      openFailedForDecoder(tracks, decoders, capabilitiesNow()?.system ?? 'The system')
-                    )
-                    .catch(() => null);
+                : await Promise.all([readOpenedTracks(openingFileId.current), readDecoders()])
+                    .then(([tracks, decoders]) => {
+                      // The log line a failed open leaves: what the check had to go on.
+                      console.warn(
+                        `open failed: ${tracks.length} tracks (${tracks.map((t) => `${t.type}:${t.codec}`).join(', ')}), ` +
+                          `${decoders ? decoders.size : 'no'} decoders read`
+                      );
+                      return openFailedForDecoder(tracks, decoders, capabilitiesNow()?.system ?? 'The system');
+                    })
+                    .catch((e) => {
+                      console.warn(`open failed: the check could not read: ${e}`);
+                      return null;
+                    });
             if (sessionRef.current.path !== failed) return;
             const message = disc
               ? discFailedMessage(disc)
