@@ -8,5 +8,10 @@ fn main() {
         kinema_lib::uninstall_cleanup();
         return;
     }
+    // The installer, after it has copied the program: offer it to Windows.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--offer-player") {
+        kinema_lib::offer_on_install();
+        return;
+    }
     kinema_lib::run()
 }

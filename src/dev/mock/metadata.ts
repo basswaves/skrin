@@ -294,11 +294,26 @@ export const metadataHandlers: Record<string, Handler> = {
     return null;
   },
   // Offering Skrin to Windows (default_player.rs): a flag, and the presses.
-  player_offer: () => ({ offered: live.playerOffered }),
+  player_offer: () => {
+    const linux = flag('kinemaMockSystem') === 'linux';
+    // Linux: a package (offers itself) or the unpacked folder; Windows: setup or ZIP.
+    const installed = linux ? flag('kinemaMockPackaged') === '1' : flag('kinemaMockZip') !== '1';
+    return {
+      offered: linux ? installed || live.playerOffered : live.playerOffered,
+      installed,
+      can_make_default: linux ? flag('kinemaMockNoXdg') !== '1' && (installed || live.playerOffered) : true,
+    };
+  },
   offer_as_player: () => {
     live.playerOffered = true;
-    live.defaultAppsOpened += 1;
     return null;
+  },
+  make_default_player: () => {
+    const packaged = flag('kinemaMockPackaged') === '1';
+    if (flag('kinemaMockNoXdg') === '1') throw new Error('This system has no xdg-mime.');
+    if (!packaged && !live.playerOffered) throw new Error('Skrin has no desktop entry here to make the default. Add it to the app menu first.');
+    live.defaultsMade += 1;
+    return 'Skrin is now the default for 14 kinds of video.';
   },
   open_default_apps: () => {
     live.defaultAppsOpened += 1;

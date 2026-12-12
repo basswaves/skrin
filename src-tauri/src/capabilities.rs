@@ -152,7 +152,7 @@ fn work_out() -> Capabilities {
         system_output: cfg!(target_os = "android"),
         runs_programs: cfg!(desktop),
         installs_ffmpeg: cfg!(windows),
-        offers_player: cfg!(windows) || (cfg!(target_os = "linux") && !crate::app_menu::packaged()),
+        offers_player: cfg!(windows) || cfg!(target_os = "linux"),
         mini_player: cfg!(windows),
         screen_keyboard: cfg!(mobile),
         opens_folders: cfg!(desktop),

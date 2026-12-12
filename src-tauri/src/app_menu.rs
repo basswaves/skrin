@@ -178,6 +178,78 @@ pub fn refresh() {
     }
 }
 
+/// Where a package puts its entry; Tauri names it after the product.
+const PACKAGE_DIRS: &[&str] = &["/usr/share/applications", "/usr/local/share/applications"];
+const PACKAGE_NAMES: &[&str] = &["skrin.desktop", "Skrin.desktop", "kinema.desktop"];
+
+/// The desktop file that opens Skrin, by the name `xdg-mime` takes: the
+/// package's entry, or this button's own. None when the system has neither.
+fn desktop_file(packages: &[PathBuf], data: Option<&Path>) -> Option<String> {
+    let mut places: Vec<PathBuf> = packages.to_vec();
+    if let Some(data) = data {
+        places.push(data.join("applications"));
+    }
+    for dir in places {
+        for name in PACKAGE_NAMES {
+            if dir.join(name).is_file() {
+                return Some((*name).to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn find_desktop_file() -> Option<String> {
+    let packages: Vec<PathBuf> = PACKAGE_DIRS.iter().map(PathBuf::from).collect();
+    // A package's entry wins over a folder's; a folder's only counts when it
+    // is this button's own (the MARK line).
+    let data = data_home().filter(|d| ours(d).is_some());
+    desktop_file(&packages, data.as_deref())
+}
+
+fn xdg_mime() -> Option<PathBuf> {
+    std::env::var_os("PATH")
+        .and_then(|p| std::env::split_paths(&p).map(|d| d.join("xdg-mime")).find(|f| f.is_file()))
+}
+
+/// What the "Make Skrin the default…" button can do here: the system has
+/// `xdg-mime` and a desktop file for Skrin.
+pub fn can_make_default() -> bool {
+    xdg_mime().is_some() && find_desktop_file().is_some()
+}
+
+/// The arguments of the one `xdg-mime` call that makes `desktop` the default
+/// for every type Skrin opens.
+fn default_args(desktop: &str) -> Vec<String> {
+    let mut args = vec!["default".to_owned(), desktop.to_owned()];
+    args.extend(MIME_TYPES.iter().map(|m| (*m).to_owned()));
+    args
+}
+
+/// Make Skrin the default for its video types, as the user pressed for, and
+/// say what happened. Asked afterwards, so a desktop that ignored it says so.
+pub fn make_default() -> Result<String, String> {
+    let tool = xdg_mime().ok_or("This system has no xdg-mime, so Skrin cannot set the default from here. Choose it in your file manager's Open with.")?;
+    let desktop = find_desktop_file().ok_or("Skrin has no desktop entry here to make the default. Add it to the app menu first.")?;
+    let run = std::process::Command::new(&tool)
+        .args(default_args(&desktop))
+        .output()
+        .map_err(|e| format!("xdg-mime could not be run: {e}"))?;
+    if !run.status.success() {
+        return Err("xdg-mime did not accept the change. Choose the default in your file manager's Open with.".into());
+    }
+    let now = std::process::Command::new(&tool)
+        .args(["query", "default", MIME_TYPES[0]])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    if now.as_deref() == Some(desktop.as_str()) {
+        Ok(format!("Skrin is now the default for {} kinds of video.", MIME_TYPES.len()))
+    } else {
+        Err("The desktop did not keep the change. Choose the default in your file manager's Open with.".into())
+    }
+}
+
 /// Tell the desktop the types changed, where the system has the tool for it.
 fn update_database(data: &Path) {
     let _ = std::process::Command::new("update-desktop-database")
@@ -216,6 +288,31 @@ mod tests {
         assert!(write(&data, "/opt/k/kinema").is_err());
         assert!(!stale(&data, "/opt/k/kinema"));
         std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn the_default_is_one_xdg_mime_call_naming_every_type() {
+        let args = default_args("skrin.desktop");
+        assert_eq!(&args[..3], ["default", "skrin.desktop", "video/x-matroska"]);
+        assert_eq!(args.len(), 2 + MIME_TYPES.len());
+        assert!(args.contains(&"video/mp4".to_owned()));
+    }
+
+    #[test]
+    fn the_desktop_file_is_the_one_the_system_has() {
+        let root = std::env::temp_dir().join(format!("skrin-desk-{}", std::process::id()));
+        let pkg = root.join("pkg");
+        let data = root.join("data");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::create_dir_all(data.join("applications")).unwrap();
+        // Nothing yet: nothing to set the default to.
+        assert_eq!(desktop_file(std::slice::from_ref(&pkg), Some(&data)), None);
+        std::fs::write(data.join("applications/kinema.desktop"), "x").unwrap();
+        assert_eq!(desktop_file(std::slice::from_ref(&pkg), Some(&data)).as_deref(), Some("kinema.desktop"));
+        // A package's entry comes first.
+        std::fs::write(pkg.join("skrin.desktop"), "x").unwrap();
+        assert_eq!(desktop_file(&[pkg], Some(&data)).as_deref(), Some("skrin.desktop"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// The packages' `.desktop` names the same types as the folder's entry, and

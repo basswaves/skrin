@@ -1,6 +1,17 @@
 //! Offering Skrin to Windows as a video player (Settings → Playback). On
-//! Linux the same button puts the unpacked folder in the app menu and in
-//! "Open with" (`app_menu.rs`); the packages do that themselves.
+//! Linux the unpacked folder is put in the app menu and in "Open with"
+//! (`app_menu.rs`); the packages do that themselves, and the "Make Skrin the
+//! default…" button there sets the default with `xdg-mime`.
+//!
+//! **Who offers itself.** A copy made by the installer (its `uninstall.exe`
+//! is beside the program) is offered to Windows without a question, as other
+//! video players are: the installer writes the offer (`--offer-player`, run
+//! by `hooks.nsh`), and every launch writes it if it is missing, so a copy
+//! updated from a version that never offered gets it. Switching it off in
+//! Settings takes it away and is remembered (`switched_off`), through
+//! updates and launches. The ZIP stays off until switched on: a deleted
+//! folder would leave its entries behind. Windows' own choice of default
+//! stays the user's (the "Make Skrin the default…" button only opens it).
 //!
 //! Windows does not let a program make itself the default for anything: the
 //! choice is the user's, made in Settings → Default apps, and protected so no
@@ -49,8 +60,71 @@ const OLD_EXE: &str = "kinema.exe";
 
 #[derive(Serialize)]
 pub struct PlayerOffer {
-    /// Skrin is offered to Windows as a video player.
+    /// Skrin is offered to the system as a video player.
     pub offered: bool,
+    /// Made by an installer or a package, so the offer is Skrin's own to
+    /// keep (Windows' setup copy; Linux's .deb/.rpm), not a ZIP or folder.
+    pub installed: bool,
+    /// The "Make Skrin the default…" button has something to do here.
+    pub can_make_default: bool,
+}
+
+/// What a launch (or the installer) does with the offer.
+#[derive(Debug, PartialEq, Eq)]
+enum Automatic {
+    /// Not offered, and this copy offers itself: write it.
+    Write,
+    /// Offered for another place (the folder moved): write it for this one.
+    Move,
+    Leave,
+}
+
+/// A copy from the installer offers itself unless the user switched that
+/// off; a ZIP never does by itself, but follows its own offer when moved.
+fn automatic(installed: bool, switched_off: bool, offered: bool, moved: bool) -> Automatic {
+    if offered {
+        if moved { Automatic::Move } else { Automatic::Leave }
+    } else if installed && !switched_off {
+        Automatic::Write
+    } else {
+        Automatic::Leave
+    }
+}
+
+/// The file whose presence says the user switched the offer off. In Skrin's
+/// own data folder, so it goes with the library and settings.
+#[cfg(windows)]
+fn off_marker() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(|a| std::path::PathBuf::from(a).join("com.kinema.app").join("offer-off"))
+}
+
+#[cfg(windows)]
+fn switched_off() -> bool {
+    off_marker().is_some_and(|p| p.is_file())
+}
+
+#[cfg(windows)]
+fn remember_off(off: bool) {
+    let Some(path) = off_marker() else { return };
+    if off {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, "The offer to Windows was switched off in Settings.\n");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Made by the installer: it leaves its uninstaller beside the program, the
+/// ZIP has none (the same test the update button uses).
+#[cfg(windows)]
+fn installed() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("uninstall.exe")))
+        .is_some_and(|p| p.is_file())
 }
 
 /// One value to write: under `key`, `name` (None for the key's default) set
@@ -342,28 +416,35 @@ const BASE: &str = "Software";
 pub fn player_offer() -> PlayerOffer {
     #[cfg(windows)]
     {
-        PlayerOffer { offered: offer::is_offered(BASE) }
+        PlayerOffer { offered: offer::is_offered(BASE), installed: installed(), can_make_default: true }
     }
     #[cfg(target_os = "linux")]
     {
-        PlayerOffer { offered: crate::app_menu::is_added() }
+        let packaged = crate::app_menu::packaged();
+        PlayerOffer {
+            offered: packaged || crate::app_menu::is_added(),
+            installed: packaged,
+            can_make_default: crate::app_menu::can_make_default(),
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        PlayerOffer { offered: false }
+        PlayerOffer { offered: false, installed: false, can_make_default: false }
     }
 }
 
-/// Offer Skrin to Windows, then open its page in Default apps for the user to
-/// choose what it opens.
+/// Offer Skrin to Windows (the switch in Settings, on). It does not open
+/// Windows' settings: that is the other button.
 #[tauri::command]
 pub fn offer_as_player(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(windows)]
     {
+        let _ = app;
         let (exe, name) = offer::exe()?;
         offer::write(BASE, &exe, &name)?;
+        remember_off(false);
         crate::log!("default player: offered to Windows ({exe})");
-        open_default_apps(app)
+        Ok(())
     }
     #[cfg(target_os = "linux")]
     {
@@ -388,6 +469,22 @@ pub fn open_default_apps(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Linux: make Skrin the default for every video type, with `xdg-mime`, and
+/// say what that did.
+#[tauri::command]
+pub fn make_default_player() -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let said = crate::app_menu::make_default()?;
+        crate::log!("default player: {said}");
+        Ok(said)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("Only Linux sets the default from here; Windows lets you choose it in Default apps.".into())
+    }
+}
+
 /// Take back everything an offer wrote.
 #[tauri::command]
 pub fn remove_as_player() -> Result<(), String> {
@@ -395,6 +492,8 @@ pub fn remove_as_player() -> Result<(), String> {
     {
         let (_, name) = offer::exe()?;
         offer::remove(BASE, &name);
+        // An installed copy would offer itself again at the next launch.
+        remember_off(installed());
         crate::log!("default player: offer to Windows removed");
         if offer::is_offered(BASE) {
             return Err("Windows kept Skrin's entry; try again.".into());
@@ -420,16 +519,37 @@ pub fn refresh() {
     #[cfg(windows)]
     if !cfg!(debug_assertions) && crate::selftest::plan_path().is_none() {
         let Ok((exe, name)) = offer::exe() else { return };
-        if offer::is_offered(BASE) && offer::stale(BASE, &exe) {
-            match offer::write(BASE, &exe, &name) {
+        let offered = offer::is_offered(BASE);
+        match automatic(installed(), switched_off(), offered, offered && offer::stale(BASE, &exe)) {
+            Automatic::Leave => {}
+            Automatic::Move => match offer::write(BASE, &exe, &name) {
                 Ok(()) => crate::log!("default player: Skrin has moved; the offer now names {exe}"),
                 Err(e) => crate::log!("default player: could not update the offer: {e}"),
-            }
+            },
+            Automatic::Write => match offer::write(BASE, &exe, &name) {
+                Ok(()) => crate::log!("default player: this copy was installed; offered to Windows ({exe})"),
+                Err(e) => crate::log!("default player: could not offer Skrin: {e}"),
+            },
         }
     }
     #[cfg(target_os = "linux")]
     if !cfg!(debug_assertions) && crate::selftest::plan_path().is_none() {
         crate::app_menu::refresh();
+    }
+}
+
+/// Run by the installer after it has copied the program
+/// (`skrin.exe --offer-player`, `hooks.nsh`): the offer, unless the user once
+/// switched it off. Silent, like `uninstall_cleanup`.
+pub fn offer_on_install() {
+    #[cfg(windows)]
+    {
+        if switched_off() {
+            return;
+        }
+        if let Ok((exe, name)) = offer::exe() {
+            let _ = offer::write(BASE, &exe, &name);
+        }
     }
 }
 
@@ -463,6 +583,30 @@ pub fn uninstall_cleanup() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_installed_copy_offers_itself_a_zip_does_not() {
+        use Automatic::*;
+        // installed, switched_off, offered, moved
+        assert_eq!(automatic(true, false, false, false), Write);
+        assert_eq!(automatic(false, false, false, false), Leave);
+        // Offered already: left, or moved with the folder.
+        assert_eq!(automatic(true, false, true, false), Leave);
+        assert_eq!(automatic(true, false, true, true), Move);
+        assert_eq!(automatic(false, false, true, true), Move);
+    }
+
+    #[test]
+    fn a_remembered_off_stays_off_at_every_launch_and_update() {
+        use Automatic::*;
+        assert_eq!(automatic(true, true, false, false), Leave);
+        // Launched again and again, as after each update: still nothing.
+        for _ in 0..3 {
+            assert_eq!(automatic(true, true, false, false), Leave);
+        }
+        // Switched on again clears the memory, and the next launch keeps it.
+        assert_eq!(automatic(true, false, true, false), Leave);
+    }
 
     #[test]
     fn an_offer_names_every_type_and_the_command() {

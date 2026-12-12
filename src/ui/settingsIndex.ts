@@ -130,6 +130,18 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     about: 'default player open with File Explorer file manager app menu',
     when: (can) => can.offers_player,
   },
+  {
+    section: 'playback',
+    label: 'Offered to Windows as a video player',
+    about: 'default apps open with video player install',
+    when: (can) => can.offers_player && can.system !== 'Linux',
+  },
+  {
+    section: 'playback',
+    label: 'Make Skrin the default…',
+    about: 'default player default apps xdg-mime open every video',
+    when: (can) => can.offers_player,
+  },
 
   // Picture & sound
   {

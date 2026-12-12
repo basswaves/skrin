@@ -6,6 +6,14 @@
 ; Tauri does not know about. None of them runs for an update (/UPDATE), when
 ; the old version is removed only to be replaced.
 
+; Skrin is offered to Windows as a video player, as other video players are,
+; with no question: the program offers itself (default_player.rs), for an
+; update too, unless the person switched it off in Settings. Removed again by
+; the uninstall hook below.
+!macro NSIS_HOOK_POSTINSTALL
+  ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --offer-player'
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
     ; Skrin must be closed first, so the clean-up is not undone by a

@@ -100,7 +100,11 @@ export function installMockBackend(): void {
     /** Files dropped on the window, as Tauri reports them. */
     dropFiles: (paths: string[]) =>
       emitEvent('tauri://drag-drop', { paths, position: { x: 10, y: 10 } }),
-    playerOffer: () => ({ offered: live.playerOffered, defaultAppsOpened: live.defaultAppsOpened }),
+    playerOffer: () => ({
+      offered: live.playerOffered,
+      defaultAppsOpened: live.defaultAppsOpened,
+      defaultsMade: live.defaultsMade,
+    }),
     posterOf,
   };
   document.title = 'Skrin (mock backend)';

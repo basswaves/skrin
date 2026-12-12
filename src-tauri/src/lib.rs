@@ -13,6 +13,7 @@ mod db;
 mod app_menu;
 mod default_player;
 pub use default_player::uninstall_cleanup;
+pub use default_player::offer_on_install;
 mod detect;
 mod disc;
 mod discord;
@@ -613,6 +614,7 @@ pub fn run() {
             default_player::player_offer,
             default_player::offer_as_player,
             default_player::open_default_apps,
+            default_player::make_default_player,
             default_player::remove_as_player,
             playback::set_watched,
             playback::continue_watching,

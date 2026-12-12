@@ -16,7 +16,9 @@ export const live = {
   myListClock: 0,
   clock: 1000,
   openedTaken: false,
-  playerOffered: false,
+  // An installed copy (or package) offers itself; `kinemaMockZip` is the ZIP.
+  playerOffered: flag('kinemaMockZip') !== '1' && flag('kinemaMockSystem') !== 'linux',
+  defaultsMade: 0,
   mockPreviewFiles: 1440,
   mockPreviewJobOn: false,
   mockPreviewJobFrom: 0,

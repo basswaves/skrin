@@ -5678,3 +5678,42 @@ says "This system cannot decode VVC (H.266) video, so there is no picture" —
 without the "full build" pointer, which is kept to the formats known to be
 left out of such builds. Android: Media3's decoder list decides; the tile
 names what the file is, never whether it plays.
+
+## Offered to Windows as a video player by default (round 18 D, 2026-12-12)
+
+The owner asked why an installed Skrin must be switched on in Settings before
+Windows lists it as a video player when no other app asks. The reason was
+history: the offer was built on 2026-10-17 (above) when only the portable ZIP
+existed, and a ZIP folder that is deleted leaves its registry entries behind,
+so it was opt-in with a Remove. The installer (2026-10-16, uninstall removes
+everything) took that reason away for installed copies.
+
+- **Installed copy** (its `uninstall.exe` is beside the program — the test
+  the update button uses): the installer runs `skrin.exe --offer-player`
+  after copying (`hooks.nsh`, no question), every launch writes the offer
+  if it is missing (`refresh`, so a copy updated from a version that never
+  offered gets it), uninstall removes it as before. **ZIP:** unchanged, off
+  until switched on.
+- **The switch remembers off.** Settings → Playback → "Offered to Windows as
+  a video player" (On/Off). Off on an installed copy removes the offer and
+  writes a marker file `offer-off` in the app data folder (not the
+  registry: it goes with the library and settings, and the installer's
+  command line can read it without the database). Launch and installer both
+  skip the offer while it exists; On clears it. A marker, not a setting row,
+  because `--offer-player` runs before and without the app. The ZIP never
+  writes it.
+- **Two things were one button; now two.** The switch no longer opens
+  Windows' settings. "Make Skrin the default…" (shown while offered) opens
+  Default apps on Skrin's page, with one line saying Windows lets only the
+  user choose. Windows still protects the default; nothing writes it.
+- **Linux** (`app_menu.rs`): the .deb/.rpm already offer Skrin (MimeType in
+  the .desktop file); the section is now shown for packages too, with only
+  the button. It runs one `xdg-mime default <desktop file> <every video
+  type>` on the press and asks `xdg-mime query default` afterwards, so a
+  desktop that ignored it says so. Gate: xdg-mime on PATH and a desktop file
+  found (the package's, or the folder's own entry once added); otherwise no
+  button and the old hint. The unpacked folder keeps "Add Skrin to the app
+  menu" first.
+- Not changed: first run asks nothing; no other program's entries are
+  touched; DECISIONS' "an installer is acceptable" (uninstall leaves nothing)
+  still holds, so no settled decision changed.

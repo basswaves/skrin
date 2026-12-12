@@ -127,11 +127,23 @@ export type PowerAction = 'close' | 'sleep' | 'shutdown';
 /** Close Skrin, or put the PC to sleep or shut it down (power.rs). */
 export const powerAction = (action: PowerAction) => invoke<void>('power_action', { action });
 
-/** Skrin offered to Windows as a video player (default_player.rs). */
-export const playerOffer = () => invoke<{ offered: boolean }>('player_offer');
-/** Offer Skrin to Windows, then open its page in Default apps. */
+/**
+ * Skrin offered to the system as a video player (default_player.rs).
+ * `installed`: made by an installer or package, which offers itself;
+ * `can_make_default`: the "Make Skrin the default…" button has something to do.
+ */
+export interface PlayerOffer {
+  offered: boolean;
+  installed: boolean;
+  can_make_default: boolean;
+}
+export const playerOffer = () => invoke<PlayerOffer>('player_offer');
+/** Offer Skrin to Windows (the switch on); Linux: put the folder in the app menu. */
 export const offerAsPlayer = () => invoke<void>('offer_as_player');
+/** Windows: Skrin's page in Default apps. */
 export const openDefaultApps = () => invoke<void>('open_default_apps');
+/** Linux: make Skrin the default for its video types; says what it did. */
+export const makeDefaultPlayer = () => invoke<string>('make_default_player');
 /** Take back everything the offer wrote. */
 export const removeAsPlayer = () => invoke<void>('remove_as_player');
 

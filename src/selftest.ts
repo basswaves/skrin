@@ -57,7 +57,7 @@ import type { PlaybackTarget } from './player/api';
 import { capabilitiesNow } from './capabilities';
 import { countCallbacks, expandActions } from './selftestPlan';
 import { setTvMode } from './ui/tv';
-import { offerAsPlayer, playerOffer, removeAsPlayer } from './ui/api';
+import { makeDefaultPlayer, offerAsPlayer, openDefaultApps, playerOffer, removeAsPlayer } from './ui/api';
 import { simklStatus, traktStatus } from './metadata/tracking';
 import { findSubtitles } from './player/onlineSubtitles';
 import { checkSubTiming } from './player/subTiming';
@@ -264,6 +264,8 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
   playerOffer,
   offerAsPlayer,
   removeAsPlayer,
+  openDefaultApps,
+  makeDefaultPlayer,
   // Playlists (playlists.rs): one made and filled on the copied library, so
   // the plan's `playlist` plays through it in the real player.
   createPlaylist,

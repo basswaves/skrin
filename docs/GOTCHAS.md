@@ -3884,3 +3884,13 @@ the details fetch and the title stayed unmatched with a fetch error, or took
 another title's metadata when the id existed for the other kind. Now
 `tmdbExists` asks `/movie/{id}` or `/tv/{id}` first; 404 = unknown → next id →
 normal matching. Only a 404 means "unknown"; other failures throw.
+
+### An installer hook that runs the app cannot read the library
+
+`hooks.nsh` runs `skrin.exe --offer-player` (and `--uninstall-cleanup`)
+before any window or database exists, from `main()` ahead of Tauri. Anything
+such a call must know — here "the user switched the offer off" — has to be
+somewhere plain: a marker file in `%APPDATA%\com.kinema.app\offer-off`, not a
+settings row. The same call also runs for an update (`/UPDATE`), so it must
+read the marker or an update would silently turn the offer back on. Windows:
+`APPDATA` is the only path it can build without an `AppHandle`.

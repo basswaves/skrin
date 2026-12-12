@@ -150,7 +150,10 @@ test('every setting the search knows is found on its section, next to its name',
           if (!ring) return false;
           const part = ring.closest('.choice-row, .settings-field') ?? ring.closest('section');
           const logos = part ? Array.from(part.querySelectorAll('img[alt]')) : [];
-          const said = [part?.textContent ?? '', ...logos.map((i) => i.getAttribute('alt'))];
+          // A section's own name (its heading) lands on its first control, which
+          // can be a row of its own (Opening videos on Windows: the switch).
+          const heading = ring.closest('section')?.querySelector('h2')?.textContent ?? '';
+          const said = [part?.textContent ?? '', heading, ...logos.map((i) => i.getAttribute('alt'))];
           return said.join(' ').toLowerCase().includes(want.toLowerCase());
         },
         find,

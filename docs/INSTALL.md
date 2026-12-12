@@ -17,13 +17,18 @@ On Windows you can use either file:
   installer fetches it from Microsoft, so it needs an internet connection that
   one time; without one it stops with "Failed to install WebView2" and installs
   nothing. To remove Skrin, use Settings → Apps.
-  That removes the program, the shortcuts and the "Offer Skrin as a video
-  player" entries in Windows. It then asks, with a box you must tick, whether
+  The installer also lists Skrin in Windows as a video player (Open with, and
+  Default apps), as other players do; Windows still leaves the choice of
+  default to you (Settings → Playback → Opening videos → "Make Skrin the
+  default…"). Switch "Offered to Windows as a video player" off there if you
+  would rather it did not. Uninstalling removes the program, the shortcuts and
+  those entries in Windows. It then asks, with a box you must tick, whether
   to delete your library and settings too; left unticked, they stay. Installing
   a newer version over it keeps everything.
 - **The ZIP** needs no installing: extract it anywhere and run `skrin.exe`. It
-  is a folder, and deleting the folder removes it (use Settings → Playback →
-  Opening videos → Remove first if you offered Skrin as a video player).
+  is a folder, and deleting the folder removes it (switch "Offered to Windows as a
+  video player" off in Settings → Playback → Opening videos first if you
+  switched it on; the ZIP never offers itself).
 
 ### Windows will ask once whether to run it
 
