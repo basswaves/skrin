@@ -94,6 +94,20 @@ for (const way of WAYS) {
     await expect(results).not.toContainText('Example Saga');
   });
 
+  test(`${way}: no folder allowed: Home says why, and where to change it`, async ({ page }) => {
+    await prepare(page, way, house({ roots: [99] }));
+    await page.goto('/');
+    await expect(page.locator('.profile-picker h1')).toBeVisible();
+    if (way === 'mouse') await page.locator('.profile-pick', { hasText: 'Ben' }).click();
+    else {
+      await expect.poll(() => focusKey(page)).toBe('profile-pick:2');
+      await step(page, way, 'ok');
+    }
+    const note = page.locator('.child-nothing');
+    await expect(note).toContainText('Nothing is chosen for this profile yet');
+    await expect(note).toContainText('Settings → Profiles');
+  });
+
   test(`${way}: time's up: nothing new starts, the PIN gives 30 minutes`, async ({ page }) => {
     await prepare(page, way, house({ minutes: 40, roots: [1, 7] }, { kinemaMockWatchUsed: '2400' }));
     await startAsBen(page, way);

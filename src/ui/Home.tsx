@@ -23,10 +23,10 @@ import { useLanding } from './focusStore';
 import FocusGroup, { FocusProvider } from './FocusGroup';
 import { useFocusGroup, useNavGroup } from './focusGroups';
 import { count } from './format';
+import { useIsChild } from '../profiles/child';
 import type { ContinueItem } from '../player/api';
 import { parseGenres, type Title } from './api';
 import { chosenHero, pickHero } from './hero';
-import { counted } from './plural';
 import { useScanStatus } from '../library/pipeline';
 import { scanWords } from '../library/scanWords';
 import { useMyList } from '../library/myList';
@@ -111,6 +111,7 @@ export default function Home(props: Props) {
   const { titles, loaded, hasVideos = false, setupOpen, onSetupClosed, onFirstScan } = props;
   const { folders = { count: 0, files: 0 }, reviewCount, onReview, onAddFolder } = props;
   const scan = useScanStatus();
+  const child = useIsChild();
 
   // Until finished or left, however soon the first scan fills the library
   // behind them: titles arriving must not take the questions away mid-answer.
@@ -142,6 +143,21 @@ export default function Home(props: Props) {
           <p className="muted">{scanWords(scan)}</p>
           <p className="muted">Your films and shows appear here as soon as they are found.</p>
         </section>
+      );
+    }
+    // A child's profile with nothing allowed on it: a line saying why, not a
+    // blank page or a first run that is not theirs to do (round 17 Found).
+    if (child) {
+      return (
+        <FocusScreen key="child-nothing">
+          <section className="first-run first-scan child-nothing">
+            <h1>Nothing is chosen for this profile yet</h1>
+            <p className="muted">
+              A child's profile shows only the folders it is allowed. A grown-up can choose them
+              in Settings → Profiles.
+            </p>
+          </section>
+        </FocusScreen>
       );
     }
     // Folders added and scanned, and nothing in them named: what was found and
@@ -479,7 +495,7 @@ function Hero({
           <div className="hero-meta">
             {title.year ?? ''}
             {title.rating ? ` · ★ ${title.rating.toFixed(1)}` : ''}
-            {title.kind === 'series' ? ` · ${counted(title.file_count, 'episode')}` : ''}
+            {title.kind === 'series' ? ` · ${count(title.file_count, 'episode')}` : ''}
             {parseGenres(title.genres).length > 0 ? ` · ${parseGenres(title.genres).join(', ')}` : ''}
           </div>
           {title.overview && <p className="hero-overview">{title.overview}</p>}
