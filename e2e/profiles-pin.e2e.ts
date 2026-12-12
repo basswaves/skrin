@@ -4,7 +4,10 @@
  * tries are left, five wrong mean a wait said on screen, and leaving a
  * child's profile asks for it too — by remote (number keys), keyboard
  * (digits), game controller (the on-screen pad) and mouse (the pad).
- * The mock's wait is 3 s instead of 30 (`kinemaMockPinWait`); pin.rs's own
+ * The mock's wait is 10 s instead of 30 (`kinemaMockPinWait`), 20 for the
+ * controller, which types the PIN in many more steps: the wait is real time,
+ * and typing the right PIN into it must finish inside it, however loaded the
+ * machine (round 18 E; it ended first at 8 frames a second). pin.rs's own
  * test holds the 30.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -15,8 +18,10 @@ const HOUSE = {
   kinemaMockFirstName: 'Ann',
   kinemaMockProfiles: JSON.stringify([{ name: 'Ben', child: true }]),
   kinemaMockPin: '1234',
-  kinemaMockPinWait: '3',
 };
+
+/** The wait after five wrong tries, in seconds, for how long typing takes. */
+const waitFor = (way: Way) => (way === 'controller' ? 20 : 10);
 
 /** Past the picker at start, on the profile `name`. */
 async function pickAtStart(page: Page, way: Way, name: 'Ann' | 'Ben'): Promise<void> {
@@ -48,7 +53,7 @@ async function pressSettings(page: Page, way: Way): Promise<void> {
 
 for (const way of WAYS) {
   test(`${way}: Settings locked, wrong PIN, the wait, then open`, async ({ page }) => {
-    await prepare(page, way, HOUSE);
+    await prepare(page, way, { ...HOUSE, kinemaMockPinWait: String(waitFor(way)) });
     await page.goto('/');
     await pickAtStart(page, way, 'Ann');
 
@@ -76,7 +81,7 @@ for (const way of WAYS) {
     await enterPin(page, way, '1234');
     await expect(page.locator('.pin-note')).toContainText('Five wrong tries');
     await expect(page.locator('.settings-nav')).toHaveCount(0);
-    await expect(page.locator('.pin-note')).not.toContainText('Five wrong tries', { timeout: 8000 });
+    await expect(page.locator('.pin-note')).not.toContainText('Five wrong tries', { timeout: (waitFor(way) + 6) * 1000 });
 
     await enterPin(page, way, '1234');
     await expect(page.locator('.settings-nav')).toBeVisible();
