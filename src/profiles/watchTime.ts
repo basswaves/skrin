@@ -37,6 +37,13 @@ export function leftText(left: WatchLeft | null): string | null {
   return mins <= 0 ? 'No watch time left today' : `${mins} min left today`;
 }
 
+/** The quiet note: "1 minute", not "1 minutes"; used up reads as said. */
+export function noteText(leftSecs: number): string {
+  if (leftSecs <= 0) return "Today's watch time is used up. This one plays to the end.";
+  const mins = Math.ceil(leftSecs / 60);
+  return `${mins} ${mins === 1 ? 'minute' : 'minutes'} of watch time left today.`;
+}
+
 /** How often playing time is counted. */
 const TICK_MS = 15_000;
 /** The quiet note this long before the end. */
@@ -62,11 +69,7 @@ export function useWatchTimeCount(playing: boolean, say: (text: string) => void)
           if (left.left_secs == null || noted.current) return;
           if (left.left_secs <= NOTE_AT_SECS) {
             noted.current = true;
-            sayRef.current(
-              left.left_secs <= 0
-                ? "Today's watch time is used up. This one plays to the end."
-                : `${Math.ceil(left.left_secs / 60)} minutes of watch time left today.`
-            );
+            sayRef.current(noteText(left.left_secs));
           }
         })
         .catch((e) => console.warn('watch time:', e));

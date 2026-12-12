@@ -48,6 +48,7 @@ import {
 } from '../metadata/match';
 import { BUILTIN_TMDB_KEY } from '../metadata/builtinKey';
 import Art from '../ui/Art';
+import { counted } from '../ui/plural';
 import './library.css';
 
 const PARSE_BATCH = 500;
@@ -402,7 +403,7 @@ export default function LibraryView() {
             <span className="root-path" title={root.path}>
               {root.path}
             </span>
-            <span className="muted">{root.file_count} files</span>
+            <span className="muted">{counted(root.file_count, 'file')}</span>
             <button
               onClick={async () => {
                 await removeLibraryRoot(root.id);

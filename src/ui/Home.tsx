@@ -26,6 +26,7 @@ import { count } from './format';
 import type { ContinueItem } from '../player/api';
 import { parseGenres, type Title } from './api';
 import { chosenHero, pickHero } from './hero';
+import { counted } from './plural';
 import { useScanStatus } from '../library/pipeline';
 import { scanWords } from '../library/scanWords';
 import { useMyList } from '../library/myList';
@@ -478,7 +479,7 @@ function Hero({
           <div className="hero-meta">
             {title.year ?? ''}
             {title.rating ? ` · ★ ${title.rating.toFixed(1)}` : ''}
-            {title.kind === 'series' ? ` · ${title.file_count} episodes` : ''}
+            {title.kind === 'series' ? ` · ${counted(title.file_count, 'episode')}` : ''}
             {parseGenres(title.genres).length > 0 ? ` · ${parseGenres(title.genres).join(', ')}` : ''}
           </div>
           {title.overview && <p className="hero-overview">{title.overview}</p>}
