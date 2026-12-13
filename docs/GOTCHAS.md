@@ -3806,10 +3806,27 @@ without the second.
 `Client::list_shares` binds `srvsvc` with the 64-bit encoding alone, and
 Samba — inside most home NAS boxes — answers
 `ProposedTransferSyntaxesNotSupported`. **Do:** `srvsvc.rs` sends
-`NetrShareEnum` in classic NDR over the library's pipe. The library also
-cannot finish a guest's sign-in ("session setup succeeded before SSPI
-authentication completed"), and panicked when two sign-ins ran at once on
-one connection; netshare signs in to one server one share at a time.
+`NetrShareEnum` in classic NDR over the library's pipe. The library panicked
+when two sign-ins ran at once on one connection, so netshare signs in to
+one server one share at a time.
+
+### Android network drives can fail at three different stages
+
+- **Address check (#46).** smb-rs 0.12.1 expects a wildcard reply to its
+  legacy negotiation request. Some routers immediately select SMB 2.0.2.
+  Use direct SMB2 negotiation for both the check and the kept connection.
+  This still offers SMB 3. The loopback test in `netshare.rs` checks both.
+- **Sign-in (#44).** "Session setup succeeded before SSPI authentication
+  completed" also happens with named accounts. The server said success
+  while the client still needed to verify the exchange. One possible cause
+  is a missing final integrity token (see
+  [sspi-rs #640](https://github.com/Devolutions/sspi-rs/issues/640)).
+  The error alone cannot identify the cause. Keep verification enabled
+  and never retry a named account as a guest.
+- **Reading a film.** smb-rs sends the requested buffer length as-is.
+  Respect the server's maximum read size and the 64 KiB limit without
+  multi-credit support. Test a read spanning several blocks and a seek
+  near the end of the file. A successful folder listing proves neither.
 
 ### Media3 says nothing about a file's tracks until it has read them
 

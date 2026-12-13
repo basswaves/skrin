@@ -98,6 +98,12 @@ export function smbWords(raw: string): string {
 }
 
 const RULES: [RegExp, string | ((raw: string) => string)][] = [
+  // The server replied with success before the client could verify sign-in.
+  // This also happens with named accounts. It doesn't identify a guest.
+  [
+    /SMB session setup succeeded before SSPI authentication completed/i,
+    'The network drive answered, but Skrin couldn’t verify the sign-in. Check for a software update on the device sharing the folder, or try sharing it from another computer.',
+  ],
   [/(?:message status|with status): [^(]*\(0x[0-9a-f]{8}\)/i, smbWords],
   [
     /input\/output error|stale file handle/i,

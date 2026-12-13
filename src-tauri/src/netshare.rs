@@ -99,6 +99,8 @@ struct Login {
 /// A kept connection to one server.
 struct Server {
     client: Arc<Client>,
+    /// Negotiated once per connection, including after waking a NAS.
+    read_size: std::sync::OnceLock<usize>,
     /// The shares it is signed in to, lower-cased. Locked while one is being
     /// signed in to: two sign-ins at once on one connection crashed inside the
     /// SMB library (a scan and a film starting together would do it).
@@ -164,16 +166,34 @@ pub fn try_sign_in(server: &str) -> io::Result<()> {
     connect(&parse(&format!("{SCHEME}{server}/IPC$"))?).map(|_| ())
 }
 
+/// Use the same negotiation for the address check, sign-in and reconnects.
+/// smb-rs's legacy preamble expects a wildcard reply and rejects servers
+/// that select SMB 2.0.2 immediately. A direct SMB2 request still offers
+/// every supported SMB 2 and 3 dialect.
+fn client_config(port: Option<u16>, timeout: Duration) -> ClientConfig {
+    let mut config = ClientConfig::default();
+    config.connection.port = port;
+    config.connection.timeout = Some(timeout);
+    config.connection.smb2_only_negotiate = true;
+    // DFS referrals lead to other servers Skrin has no sign-in for.
+    config.dfs = false;
+    config
+}
+
 /// Whether a file server answers at `server` at all — asked before anyone
 /// types a user name and password for it (owner, 2026-10-04). Connects and
 /// agrees on SMB's version, nothing more; signs in to nothing.
 pub fn reachable(server: &str) -> io::Result<()> {
     let addr = parse(&format!("{SCHEME}{server}/IPC$"))?;
-    let mut config = ClientConfig::default();
-    config.connection.port = addr.port;
-    config.connection.timeout = Some(Duration::from_secs(5));
-    let client = Client::new(config);
-    let answered = client.connect(&addr.server).map(|_| ()).map_err(to_io);
+    let client = Client::new(client_config(addr.port, Duration::from_secs(5)));
+    let answered = client.connect(&addr.server).map(|_| ()).map_err(|e| match e {
+        // These errors require a reply. Don't tell the user to turn the NAS on.
+        smb::Error::NegotiationError(_)
+        | smb::Error::InvalidMessage(_)
+        | smb::Error::ReceivedErrorMessage(..)
+        | smb::Error::UnexpectedMessageStatus(_) => io::Error::new(io::ErrorKind::InvalidData, e.to_string()),
+        _ => to_io(e),
+    });
     if let Err(e) = client.close() {
         log::debug!("netshare: closing a check: {e}");
     }
@@ -185,7 +205,12 @@ pub fn reachable(server: &str) -> io::Result<()> {
 pub async fn check_server(server: String) -> Result<(), String> {
     crate::jobs::off_main(move || {
         reachable(&server).map_err(|e| {
-            crate::log!("network: nothing answered at {server}: {e}");
+            crate::log!("network: checking {server}: {e}");
+            if e.kind() == io::ErrorKind::InvalidData {
+                return format!(
+                    "{server} answered, but Skrin could not agree on an SMB version. Check that the drive supports SMB 2 or 3."
+                );
+            }
             format!(
                 "Nothing answers as a network drive at {server}. Check the address, and that the NAS or computer is on."
             )
@@ -260,12 +285,12 @@ fn connect(addr: &Address) -> io::Result<Arc<Server>> {
             .servers
             .entry(host)
             .or_insert_with(|| {
-                let mut config = ClientConfig::default();
-                config.connection.port = addr.port;
-                config.connection.timeout = Some(TIMEOUT);
-                // DFS referrals lead to other servers Skrin has no sign-in for.
-                config.dfs = false;
-                Arc::new(Server { client: Arc::new(Client::new(config)), shares: Mutex::default() })
+                let config = client_config(addr.port, TIMEOUT);
+                Arc::new(Server {
+                    client: Arc::new(Client::new(config)),
+                    read_size: Default::default(),
+                    shares: Mutex::default(),
+                })
             })
             .clone();
         (server, login)
@@ -367,6 +392,15 @@ pub fn stat(path: &str) -> io::Result<Entry> {
     })
 }
 
+// Without LARGE_MTU (in particular on SMB 2.0.2) a read can use only one
+// credit. smb-rs sends the whole buffer length, even above MaxReadSize.
+const SINGLE_CREDIT: usize = 64 * 1024;
+
+fn read_size(max_read: u32, large_mtu: bool) -> usize {
+    let ceiling = if large_mtu { 1 << 20 } else { SINGLE_CREDIT };
+    if max_read == 0 { SINGLE_CREDIT } else { ceiling.min(max_read as usize) }
+}
+
 /// A file on a share, open for reading anywhere in it.
 pub struct RemoteFile {
     open: Open,
@@ -376,6 +410,7 @@ pub struct RemoteFile {
     /// film being played on the old one. After `open`, so the file is closed
     /// first.
     _server: Arc<Server>,
+    block: usize,
 }
 
 impl RemoteFile {
@@ -388,9 +423,7 @@ impl RemoteFile {
         let Some(Resource::File(f)) = &self.open.0 else { unreachable!("opened as a file") };
         let mut done = 0;
         while done < buf.len() {
-            // The server's largest read is often 1–8 MiB; the library
-            // splits nothing, so ask in pieces it will take.
-            let end = buf.len().min(done + (1 << 20));
+            let end = buf.len().min(done + self.block);
             let n = f.read_block(&mut buf[done..end], pos + done as u64, None, false)?;
             if n == 0 {
                 break;
@@ -413,7 +446,14 @@ pub fn open(path: &str) -> io::Result<RemoteFile> {
             }
             _ => return Err(io::Error::new(io::ErrorKind::IsADirectory, format!("{path} is a folder"))),
         };
-        Ok(RemoteFile { open, len, _server: server.clone() })
+        let block = *server.read_size.get_or_init(|| {
+            let connection = server.client.get_connection(&addr.server).ok();
+            let info = connection.as_ref().and_then(|c| c.conn_info());
+            info.map_or(SINGLE_CREDIT, |i| {
+                read_size(i.negotiation.max_read_size, i.negotiation.caps.large_mtu())
+            })
+        });
+        Ok(RemoteFile { open, len, _server: server.clone(), block })
     })
 }
 
@@ -487,6 +527,61 @@ mod tests {
 
     fn addr_of(path: &str) -> Address {
         Address::parse(path).unwrap()
+    }
+
+    #[test]
+    fn reads_fit_the_negotiated_connection() {
+        assert_eq!(read_size(1 << 20, false), 65536);
+        assert_eq!(read_size(65536, true), 65536);
+        assert_eq!(read_size(256 << 10, true), 256 << 10);
+        assert_eq!(read_size(8 << 20, true), 1 << 20);
+        assert_eq!(read_size(0, true), 65536);
+    }
+
+    /// An older router (#46) picks 2.0.2 straight away. Exercise the real
+    /// client without a NAS, credentials or even a session setup.
+    #[test]
+    fn address_check_accepts_smb_202_and_still_offers_smb_3() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let router = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut size = [0; 4];
+            socket.read_exact(&mut size).unwrap();
+            let size = u32::from_be_bytes(size) as usize;
+            assert!((100..=65536).contains(&size));
+            let mut request = vec![0; size];
+            socket.read_exact(&mut request).unwrap();
+            assert_eq!(&request[..4], b"\xfeSMB");
+            // NEGOTIATE has a 64-byte header, 36 fixed bytes, then dialects.
+            let count = u16::from_le_bytes([request[66], request[67]]) as usize;
+            let dialects = &request[100..100 + 2 * count];
+            assert!(dialects.chunks_exact(2).any(|d| d == [2, 2]));
+            assert!(dialects.chunks_exact(2).any(|d| d == [0x11, 3]));
+
+            let mut reply = [0u8; 128];
+            reply[..4].copy_from_slice(b"\xfeSMB");
+            reply[4] = 64; // header size
+            reply[14] = 1; // one credit
+            reply[16] = 1; // server to client
+            reply[24..32].copy_from_slice(&request[24..32]); // message id
+            reply[64] = 65; // NEGOTIATE response structure size
+            reply[66] = 1; // signing enabled
+            reply[68..70].copy_from_slice(&0x0202u16.to_le_bytes());
+            for limit in reply[92..104].chunks_exact_mut(4) {
+                limit.copy_from_slice(&65536u32.to_le_bytes());
+            }
+            reply[120] = 128; // empty security buffer at the end
+            socket.write_all(&(reply.len() as u32).to_be_bytes()).unwrap();
+            socket.write_all(&reply).unwrap();
+            // Keep the socket alive while the worker delivers the response.
+            // The address check closes it without sending any credentials.
+            assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+        });
+        reachable(&host).unwrap();
+        router.join().unwrap();
     }
 
     #[test]

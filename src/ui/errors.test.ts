@@ -95,6 +95,15 @@ describe('endsAtLabel', () => {
 });
 
 describe('a network drive’s refusal', () => {
+  it('distinguishes an incomplete sign-in from an unreachable drive or a rejected password', () => {
+    const reason = 'Invalid state: SMB session setup succeeded before SSPI authentication completed.';
+    for (const prefix of ['Could not reach nas', 'Skrin could not ask nas for its shares']) {
+      const shown = describeError(`${prefix}: ${reason}`);
+      expect(shown).toContain('answered, but Skrin couldn’t verify the sign-in');
+      expect(shown).not.toMatch(/guest|password|SSPI|could not reach/i);
+    }
+  });
+
   const smb = (code: string, name = 'Some Status') =>
     `Server returned an error message with status: ${name} (0x${code}).`;
 
