@@ -1332,10 +1332,7 @@ fn backup_before_upgrade(conn: &Connection, dir: &Path) -> Result<Option<std::pa
         .unwrap_or(0);
     let target = dir.join(format!("library-v{version}-{stamp}.db"));
 
-    conn.execute("VACUUM INTO ?1", [target.to_string_lossy()])
-        .map_err(|e| DbError::Backup(format!("{}: {e}", target.display())))?;
-    leave_secrets_out(&target)?;
-
+    publish_backup(conn, &target)?;
     prune_backups(dir);
     Ok(Some(target))
 }
@@ -1357,11 +1354,36 @@ pub(crate) const SECRET_SETTINGS: [&str; 9] = [
     "opensubtitles_token",
 ];
 
-/// Removes [`SECRET_SETTINGS`] from a fresh copy. A copy that cannot be
-/// cleaned is deleted rather than kept with the secrets in it.
+/// Only the final rename makes a snapshot visible to recovery and retention.
+/// A crash can leave a partial file, so never reuse a staging name.
+fn publish_backup(conn: &Connection, target: &Path) -> Result<(), DbError> {
+    let nonce: String = conn.query_row("SELECT hex(randomblob(16))", [], |r| r.get(0))?;
+    let staged = target.with_extension(format!("{nonce}.part"));
+    let publish = || {
+        conn.execute("VACUUM INTO ?1", [staged.to_string_lossy()])
+            .map_err(|e| DbError::Backup(format!("{}: {e}", target.display())))?;
+        leave_secrets_out(&staged)?;
+        crate::backup::check_copy(&staged).map_err(DbError::Backup)?;
+        std::fs::OpenOptions::new().write(true).open(&staged)
+            .and_then(|file| file.sync_all())
+            .and_then(|_| std::fs::rename(&staged, target))
+            .map_err(|e| DbError::Backup(format!("{}: {e}", target.display())))
+    };
+    let result = publish();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    result
+}
+
+/// Removes [`SECRET_SETTINGS`] from a fresh copy.
 fn leave_secrets_out(copy: &Path) -> Result<(), DbError> {
     let clean = || -> rusqlite::Result<()> {
         let conn = Connection::open(copy)?;
+        // Settings first appeared in v2.
+        if conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1 {
+            return Ok(());
+        }
         // A copy made before an upgrade to v42 has no `profile_settings`.
         let profiled: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'profile_settings')",
@@ -1379,10 +1401,7 @@ fn leave_secrets_out(copy: &Path) -> Result<(), DbError> {
         }
         Ok(())
     };
-    clean().map_err(|e| {
-        let _ = std::fs::remove_file(copy);
-        DbError::Backup(format!("{}: {e}", copy.display()))
-    })
+    clean().map_err(|e| DbError::Backup(format!("{}: {e}", copy.display())))
 }
 
 /// Keep the newest [`BACKUPS_KEPT`] copies. Best effort: a copy that cannot be
@@ -1401,7 +1420,10 @@ fn prune_backups(dir: &Path) {
         .collect();
 
     copies.sort_by_key(|copy| std::cmp::Reverse(copy.0));
-    for (_, old) in copies.into_iter().skip(BACKUPS_KEPT) {
+    for (_, old) in copies.into_iter()
+        .filter(|(_, path)| crate::backup::check_copy(path).is_ok())
+        .skip(BACKUPS_KEPT)
+    {
         let _ = std::fs::remove_file(old);
     }
 }
@@ -1466,21 +1488,24 @@ fn periodic_backup_at(
     if !has_videos {
         return Ok(None);
     }
-    let newest = auto_copies(dir).into_iter().map(|(stamp, _)| stamp).max();
-    if newest.is_some_and(|stamp| now.saturating_sub(stamp) < AUTO_EVERY_SECS) {
+    let mut copies = auto_copies(dir);
+    copies.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
+    if copies.iter().take_while(|(stamp, _)| now.saturating_sub(*stamp) < AUTO_EVERY_SECS)
+        .any(|(_, path)| crate::backup::check_copy(path).is_ok())
+    {
         return Ok(None);
     }
 
     std::fs::create_dir_all(dir)
         .map_err(|e| DbError::Backup(format!("{}: {e}", dir.display())))?;
     let target = dir.join(format!("{AUTO_PREFIX}v{SCHEMA_VERSION}-{now}.db"));
-    conn.execute("VACUUM INTO ?1", [target.to_string_lossy()])
-        .map_err(|e| DbError::Backup(format!("{}: {e}", target.display())))?;
-    leave_secrets_out(&target)?;
+    publish_backup(conn, &target)?;
 
-    let mut copies = auto_copies(dir);
-    copies.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
-    for (_, old) in copies.into_iter().skip(AUTO_KEPT) {
+    // The newly published copy takes one slot.
+    for (_, old) in copies.into_iter()
+        .filter(|(_, path)| path != &target && crate::backup::check_copy(path).is_ok())
+        .skip(AUTO_KEPT - 1)
+    {
         let _ = std::fs::remove_file(old);
     }
     Ok(Some(target))
@@ -1940,11 +1965,14 @@ mod tests {
         let dir = std::env::temp_dir().join("pn-db-backup-prune");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        let conn = at_version(1);
         for n in 0..5 {
-            std::fs::write(dir.join(format!("library-v{n}-{n}.db")), b"x").unwrap();
+            let path = dir.join(format!("library-v1-{n}.db"));
+            conn.execute("VACUUM INTO ?1", [path.to_string_lossy()]).unwrap();
             // Distinct mtimes, so "newest" is well defined.
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+        std::fs::write(dir.join("library-v1-5.db"), []).unwrap();
         std::fs::write(dir.join("unrelated.txt"), b"keep me").unwrap();
 
         prune_backups(&dir);
@@ -1957,7 +1985,7 @@ mod tests {
         left.sort();
         assert_eq!(
             left,
-            vec!["library-v2-2.db", "library-v3-3.db", "library-v4-4.db", "unrelated.txt"]
+            vec!["library-v1-2.db", "library-v1-3.db", "library-v1-4.db", "library-v1-5.db", "unrelated.txt"]
         );
     }
 
@@ -2195,6 +2223,31 @@ mod tests {
         let conn = open(&dir.join("library.db")).unwrap();
         assert!(periodic_backup_at(&conn, &dir.join(BACKUP_DIR), 1_000_000).unwrap().is_none());
         assert!(backups_in(&dir).is_empty());
+    }
+
+    #[test]
+    fn invalid_weeklies_neither_delay_retries_nor_count_towards_retention() {
+        let (dir, writer) = library_on_disk("weekly-retry", SCHEMA_VERSION);
+        let backups = dir.join(BACKUP_DIR);
+        for week in 1..=4 {
+            periodic_backup_at(&writer, &backups, week * WEEK).unwrap().unwrap();
+        }
+        std::fs::write(backups.join(format!("library-auto-v42-{}.db", 5 * WEEK - 1)), []).unwrap();
+        let copy = periodic_backup_at(&writer, &backups, 5 * WEEK).unwrap().unwrap();
+        assert!(copy.is_file());
+        assert!(backups.join(format!("library-auto-v{SCHEMA_VERSION}-{}", 2 * WEEK))
+            .with_extension("db").exists());
+    }
+
+    #[test]
+    fn a_failed_validation_publishes_nothing_and_can_retry_immediately() {
+        let (dir, writer) = library_on_disk("weekly-invalid", SCHEMA_VERSION);
+        let backups = dir.join(BACKUP_DIR);
+        writer.execute_batch("PRAGMA user_version=0").unwrap();
+        assert!(periodic_backup_at(&writer, &backups, WEEK).is_err());
+        assert!(backups_in(&dir).is_empty());
+        writer.execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION}")).unwrap();
+        assert!(periodic_backup_at(&writer, &backups, WEEK).unwrap().is_some());
     }
 
     /// A month of weekly copies is kept, and the copies made before an upgrade

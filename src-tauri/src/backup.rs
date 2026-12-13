@@ -185,6 +185,9 @@ fn swap_in(data_dir: &Path, source: &Path) -> Result<(), SwapFailed> {
     };
     std::fs::copy(source, &incoming)
         .map_err(|e| fail(format!("The safety copy could not be copied: {e}")))?;
+    // Check the standalone bytes we will actually install, without any
+    // write-ahead log beside the source.
+    check_copy(&incoming).map_err(fail)?;
     // On disk before the old library is given up for it.
     std::fs::OpenOptions::new()
         .write(true)
@@ -354,7 +357,7 @@ pub fn failed_open_message(
 
 /// Refuse a copy that is damaged or too new for this Skrin, before it
 /// replaces anything.
-fn check_copy(path: &Path) -> Result<(), String> {
+pub(crate) fn check_copy(path: &Path) -> Result<(), String> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("The safety copy could not be opened: {e}"))?;
     let verdict: String = conn
@@ -369,7 +372,31 @@ fn check_copy(path: &Path) -> Result<(), String> {
     if version > SCHEMA_VERSION {
         return Err("The safety copy is from a newer Skrin than this one.".to_string());
     }
+    // Even a zero-byte file passes quick_check. Match the declared version
+    // against Skrin's own migrations, without requiring any rows to exist.
+    if version < 1 || !matches_schema(&conn, version as usize)
+        .map_err(|e| format!("The safety copy could not be checked: {e}"))?
+    {
+        return Err("The safety copy is not a complete Skrin library.".to_string());
+    }
     Ok(())
+}
+
+fn matches_schema(copy: &Connection, version: usize) -> rusqlite::Result<bool> {
+    fn columns(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+        let mut stmt = conn.prepare(
+            "SELECT t.name, c.name FROM sqlite_schema AS t, pragma_table_info(t.name) AS c
+             WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*' ORDER BY t.name, c.name",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    }
+
+    let expected = Connection::open_in_memory()?;
+    for sql in &db::MIGRATIONS[..version] {
+        expected.execute_batch(sql)?;
+    }
+    Ok(columns(copy)? == columns(&expected)?)
 }
 
 /// Copy the current library to `aside`, the way the weekly copy is made. If the
@@ -617,6 +644,34 @@ mod tests {
         let found = newest_good_copy(&dir).unwrap();
         assert_eq!(found.name, "library-v17-200.db");
         assert_eq!(date_of(&BackupCopy { made_at: 1_790_198_863, ..found }), "2026-09-23");
+    }
+
+    #[test]
+    fn only_a_complete_library_can_be_offered_or_restored() {
+        let dir = folder("incomplete");
+        let backups = dir.join(BACKUP_DIR);
+        let live = dir.join("library.db");
+        library_at(&live, 900.0);
+        let old = "library-v1-100.db";
+        Connection::open(backups.join(old)).unwrap()
+            .execute_batch(&format!("{} PRAGMA user_version=1;", db::MIGRATIONS[0])).unwrap();
+        let bad = "library-auto-v42-200.db";
+        let path = backups.join(bad);
+        std::fs::write(&path, []).unwrap();
+        for sql in [
+            String::new(),
+            "CREATE TABLE unrelated(x);".into(),
+            "PRAGMA user_version=1;".into(),
+            format!("{} PRAGMA user_version={SCHEMA_VERSION};", db::MIGRATIONS[0]),
+        ] {
+            Connection::open(&path).unwrap().execute_batch(&sql).unwrap();
+            assert_eq!(newest_good_copy(&dir).unwrap().name, old);
+            assert!(put_back(&dir, bad).is_err());
+            assert_eq!(position_in(&live), 900.0);
+            assert_eq!(list(&dir).len(), 2);
+        }
+        put_back(&dir, old).unwrap();
+        db::open(&live).unwrap();
     }
 
     fn copy_named(name: &str, kind: &str) -> BackupCopy {
