@@ -318,6 +318,7 @@ export default function FoldersPage({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' && e.key !== 'Backspace' && e.key !== 'BrowserBack') return;
+      if (document.querySelector('.net-keyboard')) return;
       // Taken already: the key list closing over this page.
       if (e.defaultPrevented) return;
       const target = e.target as HTMLElement;

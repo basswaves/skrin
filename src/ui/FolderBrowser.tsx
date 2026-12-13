@@ -220,6 +220,9 @@ export default function FolderBrowser({ request }: { request: FolderRequest }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'BrowserBack') {
+        // Back belongs to the keyboard over this dialog, even on a TV
+        // where the event target can be the page itself.
+        if (document.querySelector('.net-keyboard')) return;
         const target = e.target as HTMLElement;
         if (target.tagName === 'INPUT') {
           if (e.key === 'Backspace') return;

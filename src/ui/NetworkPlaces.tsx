@@ -15,8 +15,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { navFocus, navFocused } from './focusStore';
 import FocusButton from './FocusButton';
-import FocusInput from './FocusInput';
-import FocusGroup from './FocusGroup';
+import NetworkInput from './NetworkInput';
 import { rawError, userError } from './errors';
 import { carryKeyboard } from './typing';
 import {
@@ -130,17 +129,16 @@ function Servers({ onStep }: { onStep: (next: NetStep) => void }) {
         </li>
       </ul>
       <p className="muted folder-note">
-        A network drive is your NAS, or a computer that shares a folder with your films. It needs
-        that shared folder, and you need its user name and password — Skrin cannot connect as a
-        guest yet.
+        Some PCs don’t announce themselves. Choose Type an address to enter a name or IP address.
+        You need a user name and password for the shared folder, even if it allows guests.
       </p>
       {found === null ? (
         <p className="muted folder-note">Looking for network drives…</p>
       ) : (
         found.length === 0 && (
           <p className="muted folder-note">
-            None announced itself. Type its address instead: the NAS’s own app, or your router’s
-            list of devices, shows it — such as 192.168.1.20.
+            No drives found. Look for the address in the NAS’s app or your router’s list of
+            devices, for example 192.168.1.20.
           </p>
         )
       )}
@@ -175,17 +173,14 @@ function Address({ onStep }: { onStep: (next: NetStep) => void }) {
   };
   return (
     <div className="folder-note">
-      <label className="settings-field">
-        <span>The computer’s or the NAS’s address, or its name</span>
-        <FocusInput
-          focusKey="net-address"
-          className="settings-input"
-          value={address}
-          onChange={setAddress}
-          placeholder="192.168.1.20"
-          onEnter={() => void navFocus('net-next')}
-        />
-      </label>
+      <NetworkInput
+        label="The computer’s or the NAS’s address, or its name"
+        focusKey="net-address"
+        value={address}
+        onChange={setAddress}
+        placeholder="192.168.1.20"
+        onEnter={() => void navFocus('net-next')}
+      />
       {error && <p className="leave-error">{error}</p>}
       <FocusButton
         focusKey="net-next"
@@ -225,39 +220,28 @@ function SignIn({ server, onStep }: { server: Server; onStep: (next: NetStep) =>
   // leaves for the person to press once they have looked (owner, 2026-10-04).
   return (
     <div className="folder-note">
-      <label className="settings-field">
-        <span>User name</span>
-        <FocusInput
-          focusKey="net-user"
-          className="settings-input"
-          value={user}
-          onChange={setUser}
-          onEnter={() => {
-            carryKeyboard();
-            void navFocus('net-password');
-          }}
-        />
-      </label>
-      <div className="settings-field">
-        <span>Password</span>
-        {/* A row: Right from the password's end is Show, Down is Connect. */}
-        <FocusGroup kind="row" className="folder-password" current="net-password">
-          <FocusInput
-            focusKey="net-password"
-            className="settings-input"
-            type={shown ? 'text' : 'password'}
-            value={password}
-            onChange={setPassword}
-            onEnter={() => void navFocus('net-connect')}
-          />
-          <FocusButton
-            className="btn-secondary"
-            onSelect={() => setShown((s) => !s)}
-          >
-            {shown ? 'Hide' : 'Show'}
-          </FocusButton>
-        </FocusGroup>
-      </div>
+      <NetworkInput
+        label="User name"
+        focusKey="net-user"
+        value={user}
+        onChange={setUser}
+        onEnter={() => {
+          carryKeyboard();
+          void navFocus('net-password');
+        }}
+      />
+      <NetworkInput
+        label="Password"
+        focusKey="net-password"
+        type={shown ? 'text' : 'password'}
+        value={password}
+        onChange={setPassword}
+        onEnter={() => void navFocus('net-connect')}
+      >
+        <FocusButton className="btn-secondary" onSelect={() => setShown((s) => !s)}>
+          {shown ? 'Hide' : 'Show'}
+        </FocusButton>
+      </NetworkInput>
       {error && <p className="leave-error">{error}</p>}
       <FocusButton
         focusKey="net-connect"
@@ -367,16 +351,13 @@ function Shares({
           </FocusButton>
         </>
       )}
-      <label className="settings-field">
-        <span>Or type the name the folder is shared as on {server.name}, such as films</span>
-        <FocusInput
-          focusKey="net-share"
-          className="settings-input"
-          value={typed}
-          onChange={setTyped}
-          onEnter={() => void navFocus('net-open')}
-        />
-      </label>
+      <NetworkInput
+        label={`Or type the name the folder is shared as on ${server.name}, such as films`}
+        focusKey="net-share"
+        value={typed}
+        onChange={setTyped}
+        onEnter={() => void navFocus('net-open')}
+      />
       {typedPath && (
         <p className="leave-error">
           That is a path on the computer, not a shared folder’s name. Type the name the folder is

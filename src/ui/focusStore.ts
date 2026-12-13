@@ -321,6 +321,19 @@ function settle(): void {
   const screen = screens[screens.length - 1];
   const fresh = screen.arrivedAt === inputs;
 
+  // Closing a dialog inside another (the keyboard over the folder browser)
+  // returns to its opener before the outer dialog can claim its first button.
+  // A new dialog replacing the old one still wins: its opener is outside.
+  if (returnFromModal) {
+    const back = returnFromModal;
+    returnFromModal = null;
+    const liveInside = focused !== null && entries.has(focused) && enter(tree, focused, memory) === focused;
+    if (!liveInside && entries.has(back) && allowed(back) && enter(tree, back, memory) === back) {
+      setFocused(back, 'program');
+      return;
+    }
+  }
+
   // A dialog open: the ring is in it (by its rules: a menu's current, else
   // its first), whatever else is waiting.
   const modal = topModal();
@@ -330,16 +343,6 @@ function settle(): void {
       if (land) setFocused(land, 'program');
     }
     return;
-  }
-  // A dialog closed: back to the control that opened it, if it is still here.
-  if (returnFromModal) {
-    const back = returnFromModal;
-    returnFromModal = null;
-    const liveInside = focused !== null && entries.has(focused) && enter(tree, focused, memory) === focused;
-    if (!liveInside && entries.has(back) && enter(tree, back, memory) === back) {
-      setFocused(back, 'program');
-      return;
-    }
   }
 
   if (returned && returned.at !== acts) returned = null;

@@ -323,6 +323,70 @@ test('Android: a computer that shares no folder says so, and a typed path is exp
   await expect(browser).not.toContainText('No folders inside');
 });
 
+test('Android: a TV without a system keyboard can type by remote and Back keeps the form', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.addInitScript(() => {
+    localStorage.setItem('kinemaMockSystem', 'android');
+    localStorage.setItem('kinemaMockEmpty', '1');
+  });
+  await page.goto('/');
+  await expect.poll(() => focused(page)).toBe('Add movies folder');
+  await press(page, 'Enter');
+  for (let i = 0; i < 4 && !(await focused(page))?.startsWith('Network drives'); i++) {
+    await press(page, 'ArrowDown');
+  }
+  await press(page, 'Enter');
+  await expect.poll(() => focused(page)).toBe('Living room NASnas');
+  const browser = page.locator('.folder-browser');
+  const keyboard = page.locator('.net-keyboard');
+  await expect(browser).toContainText('Some PCs don’t announce themselves');
+  await press(page, 'ArrowDown');
+  await press(page, 'Enter'); // Type an address
+  await expect(browser.locator('input')).toBeFocused();
+  await press(page, 'ArrowRight');
+  await press(page, 'Enter');
+  await expect(keyboard.locator('.focused')).toHaveText('1');
+  await expect(keyboard).toBeInViewport({ ratio: 1 });
+  await press(page, 'Enter');
+  await press(page, 'ArrowDown');
+  await press(page, 'Enter');
+  await expect(keyboard.locator('.net-preview')).toHaveText('1.');
+  await press(page, 'Escape');
+  await expect(keyboard).toHaveCount(0);
+  await expect(browser.locator('input')).toHaveValue('1.');
+  await expect.poll(() => focused(page)).toBe('Keyboard');
+  await press(page, 'Escape');
+  await expect.poll(() => focused(page)).toBe('Living room NASnas');
+  await press(page, 'Enter');
+  await expect(browser.locator('input').first()).toBeFocused();
+  await press(page, 'ArrowDown');
+  const password = browser.locator('.folder-password input');
+  await expect(password).toBeFocused();
+  await press(page, 'ArrowRight', 2);
+  await press(page, 'Enter');
+  await expect(keyboard.locator('.focused')).toHaveText('1');
+  await press(page, 'ArrowDown', 4);
+  await press(page, 'Enter'); // ABC
+  await press(page, 'ArrowUp', 3);
+  await press(page, 'ArrowRight');
+  await press(page, 'Enter'); // A
+  await press(page, 'ArrowDown', 3);
+  await press(page, 'ArrowRight');
+  await press(page, 'Enter'); // #+=
+  await press(page, 'ArrowUp', 3);
+  await press(page, 'ArrowLeft');
+  await press(page, 'Enter'); // !
+  await expect(keyboard.locator('.net-preview')).toHaveText('••');
+  await press(page, 'ArrowDown', 3);
+  await press(page, 'ArrowRight', 4);
+  await press(page, 'Enter'); // Done
+  await expect(keyboard).toHaveCount(0);
+  await expect(password).toHaveValue('A!');
+  await expect(password).toHaveAttribute('type', 'password');
+  await press(page, 'ArrowDown');
+  await expect.poll(() => focused(page)).toBe('Connect');
+});
+
 test('Android: OK opens the keyboard, its Enter moves on, and Connect waits to be pressed', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 540 });
   await page.addInitScript(() => {

@@ -15,6 +15,7 @@ interface Props {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  label?: string;
   className?: string;
   type?: 'text' | 'password';
   /**
@@ -32,6 +33,7 @@ export default function FocusInput({
   value,
   onChange,
   placeholder,
+  label,
   className = '',
   type = 'text',
   onEnter,
@@ -58,6 +60,7 @@ export default function FocusInput({
       spellCheck={false}
       className={`${className} ${focused ? 'focused' : ''}`.trim()}
       placeholder={placeholder}
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
