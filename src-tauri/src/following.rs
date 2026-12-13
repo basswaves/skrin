@@ -24,7 +24,7 @@
 //!
 //! Nothing here touches the disk: the scan already has the sizes and times.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::collections::{HashMap, HashSet};
 
 /// One row, as much as pairing needs.
@@ -114,7 +114,7 @@ pub fn follow(conn: &mut Connection, added: &[i64]) -> rusqlite::Result<Vec<i64>
         return Ok(Vec::new());
     }
     let new: Vec<Row> = {
-        let mut stmt = conn.prepare_cached(&format!("{ROW} WHERE m.id = ?1 AND m.size_bytes > 0"))?;
+        let mut stmt = conn.prepare_cached(&format!("{ROW} WHERE m.id = ?1 AND m.missing = 0 AND m.size_bytes > 0"))?;
         let mut rows = Vec::new();
         for id in added {
             if let Ok(r) = stmt.query_row([id], row) {
@@ -147,7 +147,6 @@ pub fn follow(conn: &mut Connection, added: &[i64]) -> rusqlite::Result<Vec<i64>
     let tx = conn.transaction()?;
     let mut followed = Vec::with_capacity(found.len());
     {
-        let mut drop_new = tx.prepare("DELETE FROM media_files WHERE id = ?1")?;
         let mut take = tx.prepare(
             "UPDATE media_files
                 SET root_id = ?2, path = ?3, parent_dir = ?4, file_name = ?5, extension = ?6,
@@ -166,8 +165,8 @@ pub fn follow(conn: &mut Connection, added: &[i64]) -> rusqlite::Result<Vec<i64>
         ))?;
         for (g, n) in found {
             let (old, new) = (&gone[g], &new[n]);
-            drop_new.execute([new.id])?;
-            take.execute(params![
+            absorb_file(&tx, old.id, new.id)?;
+            let changed = take.execute(params![
                 old.id,
                 new.root_id,
                 new.path,
@@ -178,6 +177,9 @@ pub fn follow(conn: &mut Connection, added: &[i64]) -> rusqlite::Result<Vec<i64>
                 new.modified,
                 now
             ])?;
+            if changed != 1 {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
             read_again.execute([old.id])?;
             carry_paths(&tx, old.id, &old.path, &new.path, &old.parent_dir, &new.parent_dir)?;
             crate::log!("scan: followed a file renamed or moved, row {}", old.id);
@@ -186,6 +188,47 @@ pub fn follow(conn: &mut Connection, added: &[i64]) -> rusqlite::Result<Vec<i64>
     }
     tx.commit()?;
     Ok(followed)
+}
+
+/// A scan may already have indexed the destination. Only replace a row
+/// belonging to the expected folder. Any other collision must abort the move.
+pub(crate) fn absorb_destination(
+    tx: &Transaction<'_>,
+    keep: i64,
+    root: i64,
+    path: &str,
+) -> rusqlite::Result<usize> {
+    let other = tx
+        .prepare_cached("SELECT id FROM media_files WHERE root_id = ?1 AND path = ?2 AND id <> ?3")?
+        .query_row(params![root, path, keep], |r| r.get(0))
+        .optional()?;
+    match other {
+        Some(id) => absorb_file(tx, keep, id),
+        None => Ok(0),
+    }
+}
+
+/// Deleting the duplicate cascades to its playback rows. First take each
+/// person's newest resume point (the original wins ties), keeping a watched
+/// mark through a rewatch just as playback::store_progress does.
+fn absorb_file(tx: &Transaction<'_>, keep: i64, other: i64) -> rusqlite::Result<usize> {
+    tx.prepare_cached(
+        "INSERT INTO playback_state
+            (profile_id, file_id, position_secs, duration_secs, completed, updated_at, fraction, old_copy_secs)
+         SELECT profile_id, ?1, position_secs, duration_secs, completed, updated_at, fraction, old_copy_secs
+           FROM playback_state WHERE file_id = ?2
+         ON CONFLICT(profile_id, file_id) DO UPDATE SET
+            position_secs = CASE WHEN excluded.updated_at > updated_at THEN excluded.position_secs ELSE position_secs END,
+            duration_secs = CASE WHEN excluded.updated_at > updated_at THEN excluded.duration_secs ELSE duration_secs END,
+            fraction = CASE WHEN excluded.updated_at > updated_at THEN excluded.fraction ELSE fraction END,
+            old_copy_secs = CASE WHEN excluded.completed AND (NOT completed OR excluded.updated_at > updated_at)
+                                 THEN excluded.old_copy_secs ELSE old_copy_secs END,
+            completed = MAX(completed, excluded.completed),
+            updated_at = MAX(updated_at, excluded.updated_at)",
+    )?
+    .execute(params![keep, other])?;
+    tx.prepare_cached("DELETE FROM media_files WHERE id = ?1")?
+        .execute([other])
 }
 
 /// The other places a file's path or folder is kept, moved with it: a chosen
@@ -289,8 +332,7 @@ pub fn moved_paths(conn: &Connection, root_id: i64, new_root: &str) -> rusqlite:
 pub struct Moved {
     /// Rows that took the new path.
     pub files: usize,
-    /// Rows already at the new place (the folder was added there as well):
-    /// the older row wins and these go.
+    /// Duplicate rows at the new place whose progress went to the original.
     pub replaced: usize,
 }
 
@@ -313,6 +355,12 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
         rows.collect::<rusqlite::Result<_>>().map_err(to_string_err)?
     };
     let wanted = crate::library::comparable(new_root);
+    let source = crate::library::comparable(&old_root);
+    if wanted != source
+        && (crate::library::is_within(&wanted, &source) || crate::library::is_within(&source, &wanted))
+    {
+        return Err(format!("That folder overlaps the folder you are moving:\n{old_root}"));
+    }
     let mut absorb: Option<(i64, String)> = None;
     for (id, path, other_kind) in others {
         let known = crate::library::comparable(&path);
@@ -342,16 +390,21 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
         };
         let mut dirs: Vec<(String, String)> = Vec::new();
         for (id, path, dir) in rows {
-            let Some(new_path) = relocated(&old_root, &target, &path) else { continue };
+            let new_path = relocated(&old_root, &target, &path)
+                .ok_or_else(|| format!("Cannot move a file outside its library folder:\n{path}"))?;
             let new_dir = relocated(&old_root, &target, &dir).unwrap_or_else(|| target.clone());
-            moved.replaced += tx
-                .execute("DELETE FROM media_files WHERE path = ?1 AND id <> ?2", params![new_path, id])
+            if let Some((other, _)) = &absorb {
+                moved.replaced += absorb_destination(&tx, id, *other, &new_path).map_err(to_string_err)?;
+            }
+            let changed = tx
+                .execute(
+                    "UPDATE media_files SET path = ?2, parent_dir = ?3 WHERE id = ?1",
+                    params![id, new_path, new_dir],
+                )
                 .map_err(to_string_err)?;
-            tx.execute(
-                "UPDATE media_files SET path = ?2, parent_dir = ?3 WHERE id = ?1",
-                params![id, new_path, new_dir],
-            )
-            .map_err(to_string_err)?;
+            if changed != 1 {
+                return Err(format!("The library file changed during the move:\n{path}"));
+            }
             carry_file(&tx, id, &path, &new_path).map_err(to_string_err)?;
             if !dirs.iter().any(|(d, _)| *d == dir) {
                 dirs.push((dir, new_dir));
@@ -661,6 +714,20 @@ mod tests {
         assert_eq!(resume(&lib, id), 42.0);
     }
 
+    #[test]
+    fn following_a_move_keeps_progress_saved_before_the_scan_finished() {
+        let mut lib = Lib::new("in-flight", &[("Shows/Episode.mkv", 31), ("Other/Episode.mkv", 31)]);
+        let old = lib.id("Shows/Episode.mkv");
+        let new = lib.id("Other/Episode.mkv");
+        lib.conn
+            .execute("UPDATE media_files SET missing = 1 WHERE id = ?1", [old])
+            .unwrap();
+        played(&lib, new, 456.0);
+        assert_eq!(follow(&mut lib.conn, &[new]).unwrap(), vec![old]);
+        assert_eq!(lib.id("Other/Episode.mkv"), old);
+        assert_eq!(resume(&lib, old), 456.0);
+    }
+
     /// A copy to another library folder gets a new time: the same name and
     /// size are enough, one against one. Two such files are not.
     #[test]
@@ -823,10 +890,74 @@ mod tests {
         assert_eq!(report.files_added, 3, "today's behaviour: three new rows");
         assert_eq!(lib.rows(), 6);
 
+        // Someone watched the new copy before the two folders were reconciled.
+        let duplicate = lib.id("Moved/Show/S01E01.mkv");
+        lib.conn.execute("INSERT INTO profiles (id) VALUES (2)", []).unwrap();
+        lib.conn
+            .execute(
+                "INSERT INTO playback_state (profile_id, file_id, position_secs, duration_secs, completed, updated_at)
+                 VALUES (2, ?1, 321, 1800, 1, 42)",
+                [duplicate],
+            )
+            .unwrap();
         let there = lib.path("Moved");
         let moved = move_root(&mut lib.conn, 1, &there).unwrap();
         assert_eq!(moved, Moved { files: 3, replaced: 3 });
         after_move(&mut lib, &ids);
+        let kept: (i64, f64, f64, bool, i64) = lib.conn.query_row(
+            "SELECT file_id, position_secs, duration_secs, completed, updated_at FROM playback_state WHERE profile_id = 2",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        ).unwrap();
+        assert_eq!(kept, (ids[0], 321.0, 1800.0, true, 42));
+    }
+
+    #[test]
+    fn it_moved_refuses_both_directions_of_self_overlap_without_touching_either_file() {
+        let mut lib = Lib::new("nested", &[("Shows/x.mkv", 11), ("Shows/sub/x.mkv", 12)]);
+        lib.conn.execute("DELETE FROM library_roots WHERE id = 2", []).unwrap();
+        let outer = lib.id("Shows/x.mkv");
+        let inner = lib.id("Shows/sub/x.mkv");
+        played(&lib, outer, 123.0);
+        played(&lib, inner, 321.0);
+        for target in [lib.path("Shows/sub"), lib.dir.to_string_lossy().into_owned()] {
+            let err = move_root(&mut lib.conn, 1, &target).unwrap_err();
+            assert!(err.contains("overlaps"), "{err}");
+            assert_eq!(lib.id("Shows/x.mkv"), outer);
+            assert_eq!(lib.id("Shows/sub/x.mkv"), inner);
+            assert_eq!(resume(&lib, outer), 123.0);
+            assert_eq!(resume(&lib, inner), 321.0);
+        }
+    }
+
+    #[test]
+    fn a_failed_move_rolls_back_the_destination_and_its_progress() {
+        let (mut lib, ids) = moved_away("rollback");
+        let there = lib.path("Moved");
+        lib.conn
+            .execute(
+                "INSERT INTO library_roots (id, path, kind, added_at) VALUES (3, ?1, 'tv', 0)",
+                [&there],
+            )
+            .unwrap();
+        scan_all(&mut lib.conn).unwrap();
+        let duplicate = lib.id("Moved/Show/S01E01.mkv");
+        played(&lib, duplicate, 456.0);
+        // Fail after the destination row was absorbed but before its path is taken.
+        lib.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER stop_move BEFORE UPDATE OF path ON media_files
+             BEGIN SELECT RAISE(ABORT, 'move interrupted'); END;",
+            )
+            .unwrap();
+        assert!(move_root(&mut lib.conn, 1, &there)
+            .unwrap_err()
+            .contains("move interrupted"));
+        assert_eq!(lib.rows(), 6);
+        assert_eq!(lib.id("Shows/Show/S01E01.mkv"), ids[0]);
+        assert_eq!(lib.id("Moved/Show/S01E01.mkv"), duplicate);
+        assert_eq!(resume(&lib, duplicate), 456.0);
+        assert_eq!(resume(&lib, ids[1]), 77.0);
     }
 
     #[test]

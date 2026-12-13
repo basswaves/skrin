@@ -123,9 +123,8 @@ pub fn locate(facts: &Facts) -> Whereabouts {
 }
 
 /// The library file `file_id` is now `new_path`: its row takes the new path,
-/// with everything that hangs on it. A row the scan already made for the new
-/// path (no history of its own yet, or a second copy) goes; the older row
-/// wins, as `following::move_root` does.
+/// with everything that hangs on it. If a scan already indexed the new path,
+/// take its playback state for each profile before removing that duplicate.
 pub fn relink(conn: &mut Connection, file_id: i64, new_path: &str) -> Result<(), String> {
     let new = seen_file(Path::new(new_path))
         .ok_or_else(|| "That is not a video file Skrin can play. Choose the film's own file.".to_string())?;
@@ -160,9 +159,8 @@ pub fn relink(conn: &mut Connection, file_id: i64, new_path: &str) -> Result<(),
             .into());
     }
     let tx = conn.transaction().map_err(to_string_err)?;
-    tx.execute("DELETE FROM media_files WHERE path = ?1 AND id <> ?2", params![new.path, file_id])
-        .map_err(to_string_err)?;
-    tx.execute(
+    crate::following::absorb_destination(&tx, file_id, root_id, &new.path).map_err(to_string_err)?;
+    let changed = tx.execute(
         "UPDATE media_files
             SET root_id = ?2, path = ?3, parent_dir = ?4, file_name = ?5, extension = ?6,
                 size_bytes = ?7, modified_at = ?8, last_seen_at = ?9, missing = 0
@@ -180,6 +178,9 @@ pub fn relink(conn: &mut Connection, file_id: i64, new_path: &str) -> Result<(),
         ],
     )
     .map_err(to_string_err)?;
+    if changed != 1 {
+        return Err("That file is no longer in the library.".into());
+    }
     crate::following::carry_paths(&tx, file_id, &old_path, &new.path, &old_dir, &new.parent_dir)
         .map_err(to_string_err)?;
     tx.commit().map_err(to_string_err)?;
@@ -430,6 +431,65 @@ mod tests {
             })
             .unwrap();
         assert_eq!(rows, 1, "one row for the file, the old one");
+    }
+
+    #[test]
+    fn relinking_merges_each_profiles_resume_point_and_watched_mark() {
+        let mut lib = Lib::new("profiles", &[("Films/Old.mkv", 11), ("More/New.mkv", 11)]);
+        let old = lib.id("Films/Old.mkv");
+        let new = lib.id("More/New.mkv");
+        std::fs::remove_file(lib.path("Films/Old.mkv")).unwrap();
+        lib.conn
+            .execute_batch(&format!(
+                "INSERT INTO profiles (id) VALUES (2), (3), (4), (5);
+             INSERT INTO playback_state
+                 (profile_id, file_id, position_secs, duration_secs, completed, updated_at, fraction, old_copy_secs)
+             VALUES
+                 (1, {old}, 100, 1000, 1, 10, NULL, 900),
+                 (1, {new}, 250, 1100, 0, 20, NULL, NULL),
+                 (2, {old}, 400, 1200, 0, 30, NULL, NULL),
+                 (2, {new},   0, 1100, 1, 20, NULL, 800),
+                 (3, {old}, 300, 1000, 0, 10, NULL, NULL),
+                 (3, {new}, 500, 1000, 0, 10, NULL, NULL),
+                 (4, {old}, 600, 1200, 0, 40, NULL, NULL),
+                 (5, {new},   0, NULL, 0, 50, 0.75, NULL);"
+            ))
+            .unwrap();
+        let path = lib.path("More/New.mkv");
+        relink(&mut lib.conn, old, &path).unwrap();
+        assert_eq!(lib.id("More/New.mkv"), old);
+        let mut stmt = lib
+            .conn
+            .prepare(
+                "SELECT profile_id, position_secs, duration_secs, completed, updated_at, fraction, old_copy_secs
+               FROM playback_state WHERE file_id = ?1 ORDER BY profile_id",
+            )
+            .unwrap();
+        let states = stmt
+            .query_map([old], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, Option<f64>>(2)?,
+                    r.get::<_, bool>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, Option<f64>>(5)?,
+                    r.get::<_, Option<f64>>(6)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            states,
+            vec![
+                (1, 250.0, Some(1100.0), true, 20, None, Some(900.0)),
+                (2, 400.0, Some(1200.0), true, 30, None, Some(800.0)),
+                (3, 300.0, Some(1000.0), false, 10, None, None),
+                (4, 600.0, Some(1200.0), false, 40, None, None),
+                (5, 0.0, None, false, 50, Some(0.75), None),
+            ]
+        );
     }
 
     #[test]
