@@ -557,9 +557,9 @@ mod tests {
             assert_eq!(&request[..4], b"\xfeSMB");
             // NEGOTIATE has a 64-byte header, 36 fixed bytes, then dialects.
             let count = u16::from_le_bytes([request[66], request[67]]) as usize;
-            let dialects = &request[100..100 + 2 * count];
-            assert!(dialects.chunks_exact(2).any(|d| d == [2, 2]));
-            assert!(dialects.chunks_exact(2).any(|d| d == [0x11, 3]));
+            let (dialects, _) = request[100..100 + 2 * count].as_chunks::<2>();
+            assert!(dialects.contains(&0x0202u16.to_le_bytes()));
+            assert!(dialects.contains(&0x0311u16.to_le_bytes()));
 
             let mut reply = [0u8; 128];
             reply[..4].copy_from_slice(b"\xfeSMB");
@@ -570,7 +570,7 @@ mod tests {
             reply[64] = 65; // NEGOTIATE response structure size
             reply[66] = 1; // signing enabled
             reply[68..70].copy_from_slice(&0x0202u16.to_le_bytes());
-            for limit in reply[92..104].chunks_exact_mut(4) {
+            for limit in reply[92..104].as_chunks_mut::<4>().0 {
                 limit.copy_from_slice(&65536u32.to_le_bytes());
             }
             reply[120] = 128; // empty security buffer at the end
