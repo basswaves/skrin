@@ -806,7 +806,7 @@ export const mockWatchUsed = new Map<number, number>();
         sort: i + 1,
         created_at: 0,
       });
-      if (p.child) mockRootsOf.set(i + 2, p.roots ?? []);
+      if (p.child && p.roots) mockRootsOf.set(i + 2, p.roots);
     }
   } catch {
     // No profiles asked for.
@@ -978,6 +978,11 @@ export const kidsRoot = {
   name: null as string | null,
   file_count: 1,
 };
+if (KIDS_FOLDER) {
+  for (const file of files.filter((f) => f.titleId === FILM_ID)) {
+    file.path = file.path.replace('C:\\fixture', kidsRoot.path);
+  }
+}
 export function withWatchState(title: StoredTitle): Title {
   return {
     ...watchStateOf(title),

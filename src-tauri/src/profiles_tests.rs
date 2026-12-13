@@ -681,6 +681,64 @@ fn a_child_starts_with_every_film_and_show_folder_and_no_videos_folder() {
 }
 
 #[test]
+fn no_folders_stays_empty_after_an_update_and_a_new_root() {
+    let conn = library();
+    let kid = add(&conn, "Kid", None, true).unwrap().id;
+    set_roots(&conn, kid, &[]).unwrap();
+    conn.execute("INSERT INTO library_roots (path, kind, added_at) VALUES ('C:/new', 'movies', 0)", []).unwrap();
+    update(&conn, kid, Some(2), Some(true)).unwrap();
+    assert!(roots(&conn, kid).unwrap().is_empty());
+    with(kid, || {
+        assert!(crate::playback::first_unwatched(&conn, 2).unwrap().is_none());
+        assert!(crate::metadata::episodes_for(&conn, "", 2).unwrap().is_empty());
+    });
+    with(1, || assert!(crate::playback::first_unwatched(&conn, 2).unwrap().is_some()));
+}
+
+#[test]
+fn a_split_show_uses_allowed_files_before_ranking_and_stepping() {
+    use crate::playback::{adjacent_episode, continue_list, first_unwatched};
+    let conn = library();
+    let kid = add(&conn, "Kid", None, true).unwrap().id;
+    // Episode two and a larger copy of episode one are in a newly added folder.
+    conn.execute_batch(
+        "INSERT INTO library_roots (id, path, kind, added_at) VALUES (3, 'C:/other', 'tv', 0);
+         UPDATE media_files SET root_id = 3, path = 'C:/other/2.mkv', parent_dir = 'C:/other' WHERE id = 3;
+         INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension, size_bytes,
+             modified_at, first_seen_at, last_seen_at, match_status, title_id, parsed_season, parsed_episode)
+         VALUES (5, 1, 'C:/m/3.mkv', 'C:/m', '3.mkv', 'mkv', 1, 0, 0, 0, 'matched', 2, 1, 3),
+                (6, 3, 'C:/other/1.mkv', 'C:/other', '1.mkv', 'mkv', 100, 0, 0, 0, 'matched', 2, 1, 1);"
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO playback_state (profile_id, file_id, position_secs, duration_secs, completed, updated_at)
+         VALUES (?1, 2, 0, 900, 1, 10), (?1, 3, 500, 900, 0, 20), (?1, 6, 100, 900, 0, 30),
+                (?1, 4, 300, 900, 0, 40)",
+        [kid],
+    ).unwrap();
+    with(kid, || {
+        let episodes = crate::metadata::episodes_for(&conn, "", 2).unwrap();
+        assert_eq!(episodes.iter().map(|e| e.file_id).collect::<Vec<_>>(), [Some(2), Some(5)]);
+        let show = conn.query_row(
+            &format!("{} WHERE t.id = 2", crate::metadata::TITLE_SELECT),
+            rusqlite::named_params! { ":art": "", ":profile": kid }, crate::metadata::map_title,
+        ).unwrap();
+        assert_eq!((show.file_count, show.episodes_owned, show.root_ids), (2, 2, vec![1]));
+        assert_eq!(first_unwatched(&conn, 2).unwrap().unwrap().file_id, 5);
+        assert_eq!(adjacent_episode(&conn, 2, true).unwrap().unwrap().file_id, 5);
+        assert_eq!(adjacent_episode(&conn, 5, false).unwrap().unwrap().file_id, 2);
+        let cards = continue_list(&conn, "", 1).unwrap();
+        assert_eq!(cards.len(), 1);
+        assert!(cards[0].is_next_up);
+        assert_eq!(cards[0].file_id, 5);
+        set_roots(&conn, kid, &[2]).unwrap();
+        assert_eq!(continue_list(&conn, "", 1).unwrap()[0].file_id, 4);
+        set_roots(&conn, kid, &[]).unwrap();
+        assert!(continue_list(&conn, "", 20).unwrap().is_empty());
+    });
+    with(1, || assert_eq!(adjacent_episode(&conn, 2, true).unwrap().unwrap().file_id, 3));
+}
+
+#[test]
 fn the_title_list_carries_ratings_and_folders() {
     let conn = library();
     conn.execute("UPDATE titles SET certifications = 'DK=11' WHERE id = 1", []).unwrap();

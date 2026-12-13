@@ -556,13 +556,16 @@ pub fn reset_matches(db: tauri::State<Db>) -> Result<usize, String> {
 /// `:art` is the absolute prefix for cached artwork. Prepending it here rather
 /// than storing absolute paths keeps the database portable — the cache lives
 /// beside it in app data, and both move together.
-pub(crate) const TITLE_SELECT: &str = "
+pub(crate) const TITLE_SELECT: &str = concat!(
+    "WITH visible_files AS NOT MATERIALIZED (
+       SELECT m.* FROM media_files m WHERE ", crate::profiles::folder_allowed!(":profile"), "
+     )
     SELECT t.id, t.kind, t.provider, t.title, t.year, t.overview, t.genres,
            t.runtime_mins, t.poster_url, t.backdrop_url, t.rating,
            -- Files that are there: a title whose files are all missing has
            -- nothing to play, and the shelves leave it out (GitHub #33).
-           (SELECT COUNT(*) FROM media_files m WHERE m.title_id = t.id AND m.missing = 0),
-           (SELECT MIN(m.first_seen_at) FROM media_files m WHERE m.title_id = t.id),
+           (SELECT COUNT(*) FROM visible_files m WHERE m.title_id = t.id AND m.missing = 0),
+           (SELECT MIN(m.first_seen_at) FROM visible_files m WHERE m.title_id = t.id),
            -- A picture beside the files wins over TMDB's (local_art.rs),
            -- unless one of TMDB's was chosen for the title (posters.rs).
            COALESCE((SELECT :art || l.local_path FROM local_art l
@@ -583,18 +586,18 @@ pub(crate) const TITLE_SELECT: &str = "
            -- What the posters show about watching. Episodes are counted by
            -- season and number, so a second copy of one does not count twice.
            (SELECT COUNT(DISTINCT m.parsed_season || 'x' || m.parsed_episode)
-              FROM media_files m
+              FROM visible_files m
              WHERE m.title_id = t.id AND m.missing = 0
                AND m.parsed_season IS NOT NULL AND m.parsed_episode IS NOT NULL),
            (SELECT COUNT(DISTINCT m.parsed_season || 'x' || m.parsed_episode)
-              FROM media_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
+              FROM visible_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
              WHERE m.title_id = t.id AND m.missing = 0 AND p.completed = 1
                AND m.parsed_season IS NOT NULL AND m.parsed_episode IS NOT NULL),
            (SELECT COALESCE(MAX(p.completed), 0)
-              FROM media_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
+              FROM visible_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
              WHERE m.title_id = t.id AND m.missing = 0),
            (SELECT p.position_secs / p.duration_secs
-              FROM media_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
+              FROM visible_files m JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
              WHERE m.title_id = t.id AND m.missing = 0 AND p.completed = 0
                AND p.duration_secs > 0
              ORDER BY p.updated_at DESC LIMIT 1),
@@ -610,9 +613,9 @@ pub(crate) const TITLE_SELECT: &str = "
            -- A child's profile (profiles/child.ts): every country's age
            -- rating, and the folders the title's files are in.
            t.certifications,
-           (SELECT GROUP_CONCAT(DISTINCT m.root_id) FROM media_files m
+           (SELECT GROUP_CONCAT(DISTINCT m.root_id) FROM visible_files m
              WHERE m.title_id = t.id AND m.missing = 0)
-      FROM titles t";
+      FROM titles t");
 
 pub(crate) fn map_title(r: &rusqlite::Row) -> rusqlite::Result<Title> {
     Ok(Title {
@@ -689,11 +692,12 @@ pub fn get_title_detail(
 
     let movie: Option<(String, i64, bool)> = conn
         .query_row(
-            "SELECT m.path, m.id, COALESCE(p.completed, 0)
+            concat!("SELECT m.path, m.id, COALESCE(p.completed, 0)
                FROM media_files m
                LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?2
               WHERE m.title_id = ?1 AND m.missing = 0
-              ORDER BY m.size_bytes DESC LIMIT 1",
+                AND ", crate::profiles::folder_allowed!("?2"), "
+              ORDER BY m.size_bytes DESC LIMIT 1"),
             params![title_id, crate::profiles::current()],
             |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)),
         )
@@ -796,7 +800,7 @@ pub(crate) fn episodes_for(
 ) -> Result<Vec<Episode>, String> {
     let mut stmt = conn
         .prepare(
-            "WITH owned AS (
+            concat!("WITH owned AS (
                  SELECT m.id, m.path, m.parsed_season AS season, m.parsed_episode AS episode,
                         COALESCE(m.parsed_episode_last, m.parsed_episode) AS last,
                         COALESCE(p.completed, 0) AS completed, p.position_secs, p.duration_secs,
@@ -807,6 +811,7 @@ pub(crate) fn episodes_for(
                    FROM media_files m
                    LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = :profile
                   WHERE m.title_id = :id AND m.missing = 0
+                AND ", crate::profiles::folder_allowed!(":profile"), "
                     AND m.parsed_season IS NOT NULL AND m.parsed_episode IS NOT NULL
              ),
              chosen AS (SELECT * FROM owned WHERE pick = 1)
@@ -836,7 +841,7 @@ pub(crate) fn episodes_for(
                                  WHERE e.title_id = :id
                                    AND e.season = c.season
                                    AND e.episode BETWEEN c.episode AND c.last)
-              ORDER BY 2, 3",
+              ORDER BY 2, 3"),
         )
         .map_err(to_string_err)?;
 

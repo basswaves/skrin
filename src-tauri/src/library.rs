@@ -272,6 +272,8 @@ fn merge_roots(conn: &mut rusqlite::Connection, path: &str, kind: &str, name: Op
     )
     .map_err(to_string_err)?;
     let new_id = tx.last_insert_rowid();
+    let sources: Vec<_> = inside.iter().map(|root| root.id).collect();
+    crate::profiles::merge_roots(&tx, &sources, new_id)?;
     for root in &inside {
         tx.execute(
             "UPDATE media_files SET root_id = ?1 WHERE root_id = ?2",
@@ -697,6 +699,28 @@ mod tests {
         let mut stmt = conn.prepare("SELECT id, root_id FROM media_files ORDER BY id").unwrap();
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         rows.map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn merging_preserves_unanimous_choices_and_refuses_mixed_permissions_atomically() {
+        use crate::profiles::{add, roots, set_roots};
+        let mut conn = library();
+        conn.execute("DELETE FROM library_roots WHERE id = 3", []).unwrap();
+        let all = add(&conn, "All", None, true).unwrap().id;
+        let none = add(&conn, "None", None, true).unwrap().id;
+        let mixed = add(&conn, "Mixed", None, true).unwrap().id;
+        set_roots(&conn, none, &[]).unwrap();
+        set_roots(&conn, mixed, &[1]).unwrap();
+        let err = merge_roots(&mut conn, "D:/Media", "tv", None).unwrap_err();
+        assert!(err.contains("Mixed"), "{err}");
+        assert_eq!(roots(&conn, all).unwrap(), [1, 2]);
+        assert_eq!(roots(&conn, mixed).unwrap(), [1]);
+        assert_eq!(root_ids_of_files(&conn), [(1, 1), (2, 2)]);
+        set_roots(&conn, mixed, &[1, 2]).unwrap();
+        let merged = merge_roots(&mut conn, "D:/Media", "tv", None).unwrap();
+        assert_eq!(roots(&conn, all).unwrap(), [merged]);
+        assert_eq!(roots(&conn, mixed).unwrap(), [merged]);
+        assert!(roots(&conn, none).unwrap().is_empty());
     }
 
     /// The point of merging rather than remove-and-add: the files keep their

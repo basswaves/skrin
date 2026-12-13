@@ -59,11 +59,12 @@ const SAME_TITLE: &str = "c.kind = t.kind
 
 fn files_of(conn: &Connection, title_id: i64) -> rusqlite::Result<Vec<VersionFile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, path, size_bytes, parsed_season, parsed_episode, parsed_episode_last
-           FROM media_files WHERE title_id = ?1 AND missing = 0
-          ORDER BY parsed_season, parsed_episode, size_bytes DESC, id",
+        concat!("SELECT id, path, size_bytes, parsed_season, parsed_episode, parsed_episode_last
+           FROM media_files m WHERE title_id = ?1 AND missing = 0
+            AND ", crate::profiles::folder_allowed!("?2"), "
+          ORDER BY parsed_season, parsed_episode, size_bytes DESC, id"),
     )?;
-    let rows = stmt.query_map([title_id], |r| {
+    let rows = stmt.query_map([title_id, crate::profiles::current()], |r| {
         Ok(VersionFile {
             file_id: r.get(0)?,
             path: r.get(1)?,
@@ -198,6 +199,21 @@ mod tests {
             .unwrap();
         }
         conn
+    }
+
+    #[test]
+    fn a_larger_excluded_version_is_never_a_candidate() {
+        let conn = library();
+        let kid = crate::profiles::add(&conn, "Kid", None, true).unwrap();
+        conn.execute_batch(
+            "INSERT INTO library_roots (id, path, kind, added_at) VALUES (2, 'other', 'movies', 0);
+             UPDATE media_files SET root_id = 2 WHERE id IN (1, 3);"
+        ).unwrap();
+        crate::profiles::with(kid.id, || {
+            let ids = |title| files_of(&conn, title).unwrap().iter().map(|f| f.file_id).collect::<Vec<_>>();
+            assert_eq!(ids(10), [2]);
+            assert_eq!(ids(20), [4, 5]);
+        });
     }
 
     #[test]

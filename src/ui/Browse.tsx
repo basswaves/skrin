@@ -99,13 +99,14 @@ import { ProfileLetter } from './ProfilePicker';
 import SettingsLock from './SettingsLock';
 import {
   currentProfile,
+  loadProfiles,
   nameOf,
   profilesNow,
   requestSwitch,
   settingsLocked,
   useProfiles,
 } from '../profiles/profiles';
-import { pathInRoots, rootAllowed, rulesOf, titleAllowed } from '../profiles/child';
+import { childCanPlay, pathInRoots, rootAllowed, rulesOf, titleAllowed } from '../profiles/child';
 import { leftText, timeIsUp, useWatchLeft } from '../profiles/watchTime';
 import { systemCountry } from './ageRating';
 import TimesUp from './TimesUp';
@@ -169,9 +170,12 @@ export default function Browse() {
   /** The library folders; the Library page's tiles are the Videos ones. */
   const [roots, setRoots] = useState<LibraryRoot[]>([]);
   // Started for a video (opened.ts): the player first, Home only beneath it.
+  // A child needs the allowed folders and titles before even a recovered file can play.
+  const childAtLaunch = currentProfile(profilesNow())?.is_child;
+  const pendingLaunch = useRef(childAtLaunch ? launchRequest() : null);
   const [stack, setStack] = useState<Entry<View>[]>(() => {
     const home: Entry<View> = { view: { name: 'home' }, returnFocus: null };
-    const opened = launchRequest();
+    const opened = childAtLaunch ? null : launchRequest();
     return opened ? [home, { view: { name: 'player', target: opened.target }, returnFocus: null }] : [home];
   });
   const view = current(stack);
@@ -180,7 +184,7 @@ export default function Browse() {
    * Skrin closes rather than showing Home (LOCAL-MEDIA.md, decision 2).
    * Already running when a file came, it goes back to where it was.
    */
-  const closeWhenDone = useRef(launchRequest()?.launched ?? false);
+  const closeWhenDone = useRef(!childAtLaunch && !!launchRequest()?.launched);
   const [closing, setClosing] = useState(false);
 
   /** Open a view on top of this one; Back returns here, to `from`. */
@@ -293,8 +297,20 @@ export default function Browse() {
   const missingFrom = useRef<string | null>(null);
   /** A child's watch time is used: "Time's up" instead, with what was asked for. */
   const [timesUp, setTimesUp] = useState<PlaybackTarget | null>(null);
+  // A stale card or playlist can still name a different copy of an allowed title.
+  const canPlay = useCallback(
+    (target: PlaybackTarget) => {
+      const now = profilesNow();
+      if (!currentProfile(now)?.is_child) return true;
+      if (childCanPlay(target, roots.filter((r) => now.roots.includes(r.id)), titles)) return true;
+      setError("This video isn't available on this profile.");
+      return false;
+    },
+    [roots, titles]
+  );
   const startNow = useCallback(
     (target: PlaybackTarget) => {
+      if (!canPlay(target)) return;
       const from = currentFocusKey();
       const fileId = target.fileId;
       if (fileId === null || target.resumeByPath) {
@@ -306,11 +322,15 @@ export default function Browse() {
           openView({ name: 'player', target }, from);
           return;
         }
+        if (currentProfile(profilesNow())?.is_child) {
+          setError("This video is missing. Ask a grown-up to find it in the library.");
+          return;
+        }
         missingFrom.current = from;
         setMissing({ ...target, fileId });
       });
     },
-    [openView]
+    [openView, canPlay]
   );
   const startPlayback = useCallback(
     (target: PlaybackTarget) => {
@@ -323,6 +343,14 @@ export default function Browse() {
     },
     [startNow]
   );
+  useEffect(() => {
+    const request = pendingLaunch.current;
+    if (!loaded || !request) return;
+    pendingLaunch.current = null;
+    if (!canPlay(request.target)) return;
+    closeWhenDone.current = request.launched;
+    startPlayback(request.target);
+  }, [loaded, canPlay, startPlayback]);
   /** Put into words when a missing file is taken out of the library. */
   const [removedNote, setRemovedNote] = useState<string | null>(null);
   // A line, not a notice to answer: it goes by itself (and on a click).
@@ -382,6 +410,7 @@ export default function Browse() {
   );
   const playOn = useCallback(
     (target: PlaybackTarget) => {
+      if (!canPlay(target)) return;
       // A child's time used: what plays finishes, and nothing new starts.
       if (currentProfile(profilesNow())?.is_child) {
         void timeIsUp().then((up) => {
@@ -393,7 +422,7 @@ export default function Browse() {
       }
       moveOn(target);
     },
-    [moveOn]
+    [moveOn, canPlay]
   );
 
   /** Leaving the player: Back, or Skrin closes if it was started for the file. */
@@ -428,11 +457,11 @@ export default function Browse() {
         listLibraryRoots(),
       ]);
       // A child's profile sees its own folders and titles only (child.ts).
-      const now = profilesNow();
+      // A merge replaces the selected folder IDs while Settings is open.
+      const now = currentProfile(profilesNow())?.is_child ? await loadProfiles() : profilesNow();
       const rules = rulesOf(currentProfile(now), now.roots);
       const country = rules ? await systemCountry() : null;
-      const videoRoots = new Set(folders.filter((r) => r.kind === 'videos').map((r) => r.id));
-      const ownFolders = rules ? folders.filter((r) => rootAllowed(r.id, rules, videoRoots)) : folders;
+      const ownFolders = rules ? folders.filter((r) => rootAllowed(r.id, rules)) : folders;
       setRoots((shown) => keepSame(shown, ownFolders, (r) => r.id));
       if (setupState === 'open') setSetupOpen(true);
       // A title with no files left is not watchable — unlinking a wrong match
@@ -442,13 +471,13 @@ export default function Browse() {
       // (keepSame.ts): Home is read every time it is shown, and drawing a
       // thousand identical cards again is the slowest thing a weak box does.
       const watchable = list.filter(
-        (t) => t.file_count > 0 && titleAllowed(t, rules, country, videoRoots)
+        (t) => t.file_count > 0 && titleAllowed(t, rules, country)
       );
       setTitles((shown) => keepSame(shown, watchable, (t) => t.id));
       const shownIds = new Set(watchable.map((t) => t.id));
       const inOwnFolder = (path: string) => pathInRoots(path, ownFolders);
       const ownResume = rules
-        ? resume.filter((item) => (item.kind === 'video' ? inOwnFolder(item.path) : shownIds.has(item.title_id)))
+        ? resume.filter((item) => inOwnFolder(item.path) && (item.kind === 'video' || shownIds.has(item.title_id)))
         : resume;
       // A video's card has no title (title_id 0): its file tells it apart.
       setResumable((shown) =>
@@ -1154,6 +1183,10 @@ export default function Browse() {
             onPlay={(path) => {
               const from = currentFocusKey();
               // Only if still on Folders when the library has answered.
+              if (child) {
+                void targetFor(path).then(startPlayback);
+                return;
+              }
               void targetFor(path).then((target) =>
                 setStack((s) =>
                   current(s).name === 'folders' ? open(s, { name: 'player', target }, from) : s

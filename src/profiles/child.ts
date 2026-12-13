@@ -80,21 +80,20 @@ interface Rated {
   root_ids?: number[];
 }
 
-/** Whether a folder is the child's. With no list, every film and show folder is. */
-export function rootAllowed(rootId: number, rules: ChildRules, videoRoots: ReadonlySet<number>): boolean {
-  return rules.roots.length ? rules.roots.includes(rootId) : !videoRoots.has(rootId);
+/** Defaults are written when the profile is created. No rows means no folders. */
+export function rootAllowed(rootId: number, rules: ChildRules): boolean {
+  return rules.roots.includes(rootId);
 }
 
 /** A title the child may see: in one of its folders, and not over its ceiling. */
 export function titleAllowed(
   t: Rated,
   rules: ChildRules | null,
-  country: string | null,
-  videoRoots: ReadonlySet<number> = new Set()
+  country: string | null
 ): boolean {
   if (!rules) return true;
   const roots = t.root_ids ?? [];
-  if (!roots.some((r) => rootAllowed(r, rules, videoRoots))) return false;
+  if (!roots.some((r) => rootAllowed(r, rules))) return false;
   const ceiling = ageOf(rules.ceiling, country);
   if (ceiling === null) return true;
   const age = ageOf(localRating(t.certifications, country), country);
@@ -120,7 +119,19 @@ export function useIsChild(): boolean {
 
 /** Whether a file's path is inside one of these folders (Videos, Continue). */
 export function pathInRoots(path: string, roots: readonly { path: string }[]): boolean {
-  const norm = (s: string) => s.replace(/\\/g, '/').toLowerCase();
+  // Only drive letters and UNC paths use Windows case and separator rules.
+  const norm = (s: string) => /^[a-z]:[\\/]|^\\\\/i.test(s) ? s.replace(/\\/g, '/').toLowerCase() : s;
   const p = norm(path);
+  if (p.split('/').includes('..')) return false;
   return roots.some((r) => p.startsWith(`${norm(r.path).replace(/\/+$/, '')}/`));
+}
+
+/** A title can span several folders. Check the actual file on every transition. */
+export function childCanPlay(
+  target: { path: string; titleId: number | null },
+  folders: readonly { path: string }[],
+  titles: readonly { id: number }[]
+): boolean {
+  return pathInRoots(target.path, folders) &&
+    (target.titleId === null || titles.some((t) => t.id === target.titleId));
 }

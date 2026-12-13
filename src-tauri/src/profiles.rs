@@ -300,12 +300,10 @@ pub fn update(conn: &Connection, id: i64, colour: Option<i64>, is_child: Option<
             .map_err(to_string_err)?;
     }
     if let Some(child) = is_child {
-        conn.execute("UPDATE profiles SET is_child = ?2 WHERE id = ?1", params![id, child as i64])
+        let changed = conn
+            .execute("UPDATE profiles SET is_child = ?2 WHERE id = ?1 AND is_child <> ?2", params![id, child as i64])
             .map_err(to_string_err)?;
-        let none: bool = conn
-            .query_row("SELECT NOT EXISTS (SELECT 1 FROM profile_roots WHERE profile_id = ?1)", [id], |r| r.get(0))
-            .map_err(to_string_err)?;
-        if child && none {
+        if child && changed > 0 && roots(conn, id).map_err(to_string_err)?.is_empty() {
             default_roots(conn, id).map_err(to_string_err)?;
         }
     }
@@ -313,6 +311,42 @@ pub fn update(conn: &Connection, id: i64, colour: Option<i64>, is_child: Option<
 }
 
 // ---- a child's rules (PROFILES.md §3) ------------------------------------------
+
+/// SQL for a media_files row aliased as m. Filter before choosing a copy,
+/// ranking episodes or limiting Continue Watching. An empty child list grants
+/// nothing. Adults need no rows in profile_roots.
+macro_rules! folder_allowed {
+    ($profile:literal) => {
+        concat!(
+            "((SELECT is_child FROM profiles WHERE id = ", $profile, ") = 0 OR
+              m.root_id IN (SELECT root_id FROM profile_roots WHERE profile_id = ", $profile, "))"
+        )
+    };
+}
+pub(crate) use folder_allowed;
+
+/// One folder can only have one setting per child. Never silently give a
+/// child a previously excluded folder when combining roots.
+pub(crate) fn merge_roots(conn: &Connection, sources: &[i64], target: i64) -> Result<(), String> {
+    for child in list(conn).map_err(to_string_err)?.into_iter().filter(|p| p.is_child) {
+        let allowed = roots(conn, child.id).map_err(to_string_err)?;
+        let count = sources.iter().filter(|id| allowed.contains(id)).count();
+        if count == 0 {
+            continue;
+        }
+        if count != sources.len() {
+            return Err(format!(
+                "{} can see only some of these folders. Keep them separate or give them the same setting in Profiles before merging.",
+                child.name
+            ));
+        }
+        conn.execute(
+            "INSERT OR IGNORE INTO profile_roots (profile_id, root_id) VALUES (?1, ?2)",
+            [child.id, target],
+        ).map_err(to_string_err)?;
+    }
+    Ok(())
+}
 
 /// A child's folders when the profile is made: every film and show folder,
 /// no Videos folder (home videos have no age rating).
@@ -373,8 +407,10 @@ pub fn profile_roots(db: tauri::State<Db>, id: i64) -> Result<Vec<i64>, String> 
 
 #[tauri::command]
 pub fn set_profile_roots(db: tauri::State<Db>, id: i64, roots: Vec<i64>) -> Result<(), String> {
-    let conn = db.0.lock().map_err(to_string_err)?;
-    set_roots(&conn, id, &roots)
+    let mut conn = db.0.lock().map_err(to_string_err)?;
+    let tx = conn.transaction().map_err(to_string_err)?;
+    set_roots(&tx, id, &roots)?;
+    tx.commit().map_err(to_string_err)
 }
 
 #[tauri::command]

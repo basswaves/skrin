@@ -614,7 +614,7 @@ fn make_profile(conn: &Connection, p: &MovedProfile, paths: Option<&PathMap>) ->
         params![made.id, uid, p.rating_ceiling, p.daily_minutes],
     )
     .map_err(to_string_err)?;
-    if p.is_child && !p.folders.is_empty() {
+    if p.is_child {
         let mut stmt = conn.prepare("SELECT id, path FROM library_roots").map_err(to_string_err)?;
         let here = stmt
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
@@ -637,9 +637,8 @@ fn make_profile(conn: &Connection, p: &MovedProfile, paths: Option<&PathMap>) ->
                     .map(|(id, _)| *id),
             })
             .collect();
-        if !found.is_empty() {
-            crate::profiles::set_roots(conn, made.id, &found)?;
-        }
+        // An empty or entirely unmapped selection must replace the defaults too.
+        crate::profiles::set_roots(conn, made.id, &found)?;
     }
     Ok(made.id)
 }
@@ -1088,6 +1087,21 @@ mod tests {
             )
             .unwrap();
         s.query_map([profile], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn importing_a_child_with_no_matching_folders_does_not_grant_the_defaults() {
+        let conn = library("child-empty");
+        for (name, folders) in [("Empty", vec![]), ("Away", vec!["Z:/elsewhere".to_string()])] {
+            let profile = MovedProfile {
+                name: name.into(),
+                is_child: true,
+                folders,
+                ..Default::default()
+            };
+            let id = make_profile(&conn, &profile, None).unwrap();
+            assert!(crate::profiles::roots(&conn, id).unwrap().is_empty());
+        }
     }
 
     #[test]

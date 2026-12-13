@@ -110,7 +110,7 @@ pub struct Imported {
 
 // ---- reading ----------------------------------------------------------------
 
-const ENTRY_SELECT: &str = "
+const ENTRY_SELECT: &str = concat!("
     SELECT i.id, i.path, m.id, r.kind, t.id, t.title, t.kind,
            m.parsed_season, m.parsed_episode, e.name,
            COALESCE(p.position_secs, 0), p.duration_secs, COALESCE(p.completed, 0),
@@ -140,7 +140,8 @@ const ENTRY_SELECT: &str = "
                           AND e.episode = m.parsed_episode
      WHERE i.playlist_id = ?1
        AND EXISTS (SELECT 1 FROM playlists pl WHERE pl.id = ?1 AND pl.profile_id = ?3)
-     ORDER BY i.position, i.id";
+       AND ", crate::profiles::folder_allowed!("?3"), "
+ ORDER BY i.position, i.id");
 
 pub(crate) fn entries(conn: &Connection, playlist_id: i64, art: &str, frames: &Path) -> Result<Vec<PlaylistEntry>, String> {
     // A path compared as the system compares names, as `library_file` does.
@@ -837,6 +838,29 @@ mod tests {
 
     fn listed(conn: &Connection, id: i64) -> Vec<PlaylistEntry> {
         entries(conn, id, "", Path::new("")).unwrap()
+    }
+
+    #[test]
+    fn child_playlist_steps_skip_excluded_and_loose_files_without_deleting_them() {
+        let conn = library();
+        let kid = crate::profiles::add(&conn, "Kid", None, true).unwrap();
+        crate::profiles::with(kid.id, || {
+            let id = create(&conn, "Evening").unwrap();
+            add(&conn, id, &[
+                item("C:/tv/s01e01.mkv", Some(2)),
+                item("C:/m/film.mkv", Some(1)),
+                item("D:/outside.mkv", None),
+                item("C:/tv/s01e02.mkv", Some(3)),
+            ]).unwrap();
+            crate::profiles::set_roots(&conn, kid.id, &[2]).unwrap();
+            let items = listed(&conn, id);
+            assert_eq!(items.len(), 2);
+            assert_eq!(step(&items, items[0].item_id, true, |_| true).unwrap().file_id, Some(3));
+            crate::profiles::set_roots(&conn, kid.id, &[]).unwrap();
+            assert!(listed(&conn, id).is_empty());
+            crate::profiles::set_roots(&conn, kid.id, &[1, 2]).unwrap();
+            assert_eq!(listed(&conn, id).len(), 3);
+        });
     }
 
     #[test]

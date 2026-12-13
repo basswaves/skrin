@@ -7,6 +7,7 @@
  * they are. Inline rather than a dialog, so the remote stays inside the page's
  * focus tree, and the focus starts on the button that does it.
  */
+import { useProfiles } from '../profiles/profiles';
 import { useLayoutEffect } from 'react';
 import { focusTo } from './focus';
 import FocusButton from './FocusButton';
@@ -29,6 +30,7 @@ interface Props {
 }
 
 export default function MergeOffer({ offer, onMerge, onCancel }: Props) {
+  const hasChildren = useProfiles().list.some((p) => p.is_child);
   // The ring is on the button that opened the folder browser when this appears,
   // so it is moved here, to the button that merges.
   useLayoutEffect(() => {
@@ -48,6 +50,12 @@ export default function MergeOffer({ offer, onMerge, onCancel }: Props) {
         ))}
       </ul>
       <p>Merge them into it? Their films and shows, matches and what you have watched are kept.</p>
+      {hasChildren && (
+        <p>
+          Children allowed every folder above will see the whole new folder, including anything
+          else in it. If their folder settings differ, the merge will stop.
+        </p>
+      )}
       <FocusGroup kind="row" className="settings-row">
         <FocusButton
           focusKey="merge-offer-yes"

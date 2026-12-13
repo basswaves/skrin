@@ -36,6 +36,7 @@ import { navFocus, useLanding } from './focusStore';
 import { useNavGroup } from './focusGroups';
 import { userError } from './errors';
 import { count } from './format';
+import { useIsChild } from '../profiles/child';
 import { useTvMode } from './tv';
 import { chooseFolder } from '../library/folders';
 import { framesOnScreen, onFrame, wantFrames } from '../library/frameQueue';
@@ -79,6 +80,7 @@ export function LibraryPage({
   const folders = videosRoots(roots).filter((root) => matches(root.name ?? root.path, filter.text));
   useLanding(folders[0] ? `library:${folders[0].id}` : 'library:folders');
 
+  const child = useIsChild();
   const tv = useTvMode();
   /** The folder the system's window gave, while its questions are asked. */
   const [picked, setPicked] = useState<string | null>(null);
@@ -191,11 +193,11 @@ export function LibraryPage({
           >
             Playlists
           </FocusButton>
-          {tv ? (
+          {tv || child ? (
             <FocusButton
               focusKey="library:folders"
               className="btn-secondary library-action"
-              title="Drives, network, anything to play"
+              title={child ? "Library folders" : "Drives, network, anything to play"}
               onSelect={onFolders}
             >
               Folders
@@ -247,17 +249,17 @@ export function LibraryPage({
         {note && <p className="settings-note">{note}</p>}
         {error && <p className="leave-error">{error}</p>}
         {folders.length === 0 && filter.text.trim() !== '' && <NothingMatches filter={filter} />}
-        {folders.length === 0 && filter.text.trim() === '' && (
+        {!child && folders.length === 0 && filter.text.trim() === '' && (
           <p className="muted library-empty">
             Home videos, concerts, anything that is not a film or a show: add a Videos folder in
             Settings → Library, and it appears here.
           </p>
         )}
-        <FocusGroup kind="row" className="settings-row">
+        {!child && <FocusGroup kind="row" className="settings-row">
           <FocusButton focusKey="library:settings" className="btn-secondary" onSelect={onSettings}>
             {folders.length === 0 ? 'Add a Videos folder' : 'Library folders'}
           </FocusButton>
-        </FocusGroup>
+        </FocusGroup>}
       </div>
     </FocusProvider>
   );

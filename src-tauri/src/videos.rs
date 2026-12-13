@@ -136,13 +136,14 @@ pub fn folder_pictures(app: tauri::AppHandle, db: tauri::State<Db>) -> Result<Ve
 fn videos_of(conn: &Connection, root_id: Option<i64>, frames: &Path) -> Result<Vec<VideoItem>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT m.id, m.path, m.parent_dir, m.file_name, m.modified_at,
+            concat!("SELECT m.id, m.path, m.parent_dir, m.file_name, m.modified_at,
                     COALESCE(p.position_secs, 0), p.duration_secs, COALESCE(p.completed, 0)
                FROM media_files m
                JOIN library_roots r ON r.id = m.root_id
                LEFT JOIN playback_state p ON p.file_id = m.id AND p.profile_id = ?2
               WHERE r.kind = 'videos' AND m.missing = 0
-                AND (?1 IS NULL OR m.root_id = ?1)",
+                AND ", crate::profiles::folder_allowed!("?2"), "
+                AND (?1 IS NULL OR m.root_id = ?1)"),
         )
         .map_err(to_string_err)?;
     let rows = stmt
@@ -181,8 +182,8 @@ pub fn is_video(conn: &Connection, file_id: i64) -> bool {
 pub fn adjacent(conn: &Connection, file_id: i64, forward: bool) -> Result<Option<EpisodeRef>, String> {
     let here: Option<(i64, String)> = conn
         .query_row(
-            "SELECT root_id, parent_dir FROM media_files WHERE id = ?1",
-            params![file_id],
+            concat!("SELECT root_id, parent_dir FROM media_files m WHERE id = ?1 AND ", crate::profiles::folder_allowed!("?2")),
+            params![file_id, crate::profiles::current()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
@@ -312,17 +313,18 @@ pub fn continue_items(
 ) -> Result<Vec<crate::playback::ContinueItem>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT m.id, m.path, m.parent_dir, m.file_name, p.position_secs, p.duration_secs,
+            concat!("SELECT m.id, m.path, m.parent_dir, m.file_name, p.position_secs, p.duration_secs,
                     p.updated_at
                FROM playback_state p
                JOIN media_files m ON m.id = p.file_id
                JOIN library_roots r ON r.id = m.root_id
               WHERE p.profile_id = ?2 AND r.kind = 'videos' AND m.missing = 0
+                AND ", crate::profiles::folder_allowed!("?2"), "
                 AND p.completed = 0 AND p.position_secs >= ?1
                 AND NOT EXISTS (SELECT 1 FROM video_dismissed d
                                  WHERE d.profile_id = ?2 AND d.dir = m.parent_dir
                                    AND d.dismissed_at >= p.updated_at)
-              ORDER BY p.updated_at DESC",
+              ORDER BY p.updated_at DESC"),
         )
         .map_err(to_string_err)?;
     let rows = stmt

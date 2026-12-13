@@ -22,6 +22,7 @@
  * comes back to its folder, with the ring on the film.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useIsChild } from '../profiles/child';
 import FocusButton from './FocusButton';
 import FocusInput from './FocusInput';
 import AddFolder from './AddFolder';
@@ -107,12 +108,13 @@ export default function FoldersPage({
   onLibraryChanged: () => void;
 }) {
   const { ref, focusKey } = useNavGroup({ kind: 'column', remember: true }, { focusKey: PAGE_KEY });
+  const child = useIsChild();
   const caps = useCapabilities();
   /** Android's way: its own drives and permission, and Skrin's network drives. */
   const android = caps?.folder_picker === false;
-  const networkShares = caps?.network_shares ?? false;
+  const networkShares = !child && caps?.network_shares;
 
-  const [starts, setStarts] = useState<Start[] | null>(null);
+  const [starts, setStarts] = useState<Start[] | null>(child ? [] : null);
   const [refused, setRefused] = useState(false);
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -163,17 +165,17 @@ export default function FoldersPage({
   }, [android]);
 
   useEffect(() => {
-    if (!caps) return;
+    if (!caps || child) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStarts();
-  }, [caps, loadStarts]);
+  }, [caps, child, loadStarts]);
 
   /** The kept addresses have been read, so writing them back loses none. */
   const addressesRead = useRef(false);
   /** What the setting holds, so it is written only when that changes. */
   const addressesStored = useRef('[]');
   useEffect(() => {
-    if (android) return;
+    if (android || child) return;
     void getSetting(ADDRESSES_SETTING)
       .then((raw) => {
         const list: unknown = raw ? JSON.parse(raw) : [];
@@ -186,7 +188,7 @@ export default function FoldersPage({
       .finally(() => {
         addressesRead.current = true;
       });
-  }, [android]);
+  }, [android, child]);
   const remember = useCallback((opened: string) => {
     if (!addressesRead.current) return;
     setAddresses((kept) => {
@@ -279,7 +281,7 @@ export default function FoldersPage({
     : cameFrom && levelKeys.includes(cameFrom)
       ? cameFrom
       : (levelKeys[0] ??
-        (inFolder ? UP_KEY : refused ? RETRY_KEY : android ? PAGE_KEY : ADDRESS_KEY));
+        (inFolder ? UP_KEY : refused ? RETRY_KEY : android || child ? PAGE_KEY : ADDRESS_KEY));
   const level = inFolder ? `folder:${path}` : net ? `net:${net.step}` : 'places';
 
   const up = useCallback(() => {
@@ -397,7 +399,7 @@ export default function FoldersPage({
         <Landing key={level} focusKey={landing} />
         <h2 className="grid-heading">Folders</h2>
         <p className="folder-where">
-          {where ?? 'Any folder Skrin can read: play a video from it, or add it to the library.'}
+          {where ?? (child ? 'Library folders for this profile' : 'Any folder Skrin can read: play a video from it, or add it to the library.')}
         </p>
 
         {spot && (
@@ -467,7 +469,7 @@ export default function FoldersPage({
             )}
             {starts && startList('Drives', 'drives', starts)}
             {startList('Library folders', 'library', libraryStarts)}
-            <section className="folders-section">
+            {!child && <section className="folders-section">
               <h3 className="folders-heading">Network</h3>
               {android ? (
                 networkShares && (
@@ -506,7 +508,7 @@ export default function FoldersPage({
                   {startList('Opened before', 'opened', addressStarts)}
                 </>
               )}
-            </section>
+            </section>}
           </>
         )}
 

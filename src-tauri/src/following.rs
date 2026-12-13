@@ -331,6 +331,9 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
     let target = absorb.as_ref().map_or(new_root.to_string(), |(_, p)| p.clone());
 
     let tx = conn.transaction().map_err(to_string_err)?;
+    if let Some((other, _)) = &absorb {
+        crate::profiles::merge_roots(&tx, &[root_id, *other], root_id)?;
+    }
     let mut moved = Moved { files: 0, replaced: 0 };
     {
         let rows: Vec<(i64, String, String)> = {

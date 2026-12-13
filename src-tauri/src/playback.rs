@@ -559,7 +559,7 @@ fn encode_episode_key(season: i64, episode: i64) -> i64 {
 pub(crate) fn last_watched_per_series(conn: &rusqlite::Connection) -> Result<Vec<(i64, i64, i64)>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT m.title_id,
+            concat!("SELECT m.title_id,
                     -- The last episode a file covers: after finishing S01E01E02,
                     -- the next episode is E03, not E02 again.
                     MAX(m.parsed_season * :base + COALESCE(m.parsed_episode_last, m.parsed_episode)),
@@ -567,12 +567,13 @@ pub(crate) fn last_watched_per_series(conn: &rusqlite::Connection) -> Result<Vec
                FROM playback_state p
                JOIN media_files m ON m.id = p.file_id
               WHERE p.profile_id = :profile
+                AND ", crate::profiles::folder_allowed!(":profile"), "
                 AND p.completed = 1
                 AND m.missing = 0
                 AND m.title_id IS NOT NULL
                 AND m.parsed_season  IS NOT NULL
                 AND m.parsed_episode IS NOT NULL
-              GROUP BY m.title_id",
+              GROUP BY m.title_id"),
         )
         .map_err(to_string_err)?;
 
@@ -618,11 +619,13 @@ pub(crate) fn continue_list(
 
     // ---- 1. part-watched files ------------------------------------------
     let mut items: Vec<ContinueItem> = {
+        let allowed = crate::profiles::folder_allowed!(":profile");
         let sql = format!(
             "{CONTINUE_SELECT}
               WHERE p.profile_id = :profile
                 AND p.completed = 0
                 AND (p.position_secs >= :min OR p.fraction IS NOT NULL)
+                AND {allowed}
                 AND m.missing = 0
               -- Copies of one episode share a timestamp (see `history`); the
               -- one that was actually played knows its length, so it wins.
@@ -767,6 +770,7 @@ fn adjacent_from(
     // Interpolated rather than bound because they are operators and sort
     // keywords, not values — all three come from the arguments, never from input.
     let (cmp, order) = if forward { (">", "ASC") } else { ("<", "DESC") };
+    let allowed = crate::profiles::folder_allowed!("?4");
     let unwatched = if unwatched_only {
         "AND NOT EXISTS (SELECT 1 FROM playback_state ps
                           WHERE ps.file_id = m.id AND ps.profile_id = ?4 AND ps.completed = 1)"
@@ -786,12 +790,12 @@ fn adjacent_from(
                 AND m.missing = 0
                 AND (m.parsed_season {cmp} ?2
                      OR (m.parsed_season = ?2 AND m.parsed_episode {cmp} ?3))
+                AND {allowed}
                 {unwatched}
               ORDER BY m.parsed_season {order}, m.parsed_episode {order}
               LIMIT 1"
         ),
-        // ?4, the profile, is in the SQL only when asking for unwatched ones.
-        &params![title_id, season, episode, crate::profiles::current()][..if unwatched_only { 4 } else { 3 }],
+        params![title_id, season, episode, crate::profiles::current()],
         |r| {
             Ok(EpisodeRef {
                 file_id: r.get(0)?,

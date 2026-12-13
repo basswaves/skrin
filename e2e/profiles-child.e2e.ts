@@ -61,6 +61,24 @@ async function pressPlay(page: Page, way: Way): Promise<void> {
   }
 }
 
+test('an explicitly empty selection grants no folders, including on the Library page', async ({ page }) => {
+  await prepare(page, 'mouse', house({ roots: [] }));
+  await page.goto('/');
+  await page.locator('.profile-pick', { hasText: 'Ben' }).click();
+  await expect(page.locator('.child-nothing')).toBeVisible();
+  await page.locator('.top-nav button', { hasText: /^Library/ }).first().click();
+  await page.locator('.library-actions button', { hasText: 'Folders' }).click();
+  await expect(page.locator('.folders-page')).toBeVisible();
+  await expect(page.locator('.folders-page .folder-item, .folders-page input')).toHaveCount(0);
+});
+
+test('a child can play a film from the sole allowed folder', async ({ page }) => {
+  await prepare(page, 'mouse', house({ roots: [7] }));
+  await startAsBen(page, 'mouse');
+  await pressPlay(page, 'mouse');
+  await expect(page.locator('.player')).toBeAttached();
+});
+
 for (const way of WAYS) {
   test(`${way}: over the ceiling is hidden, search finds only what the child may see`, async ({ page }) => {
     await prepare(page, way, house({ ceiling: '11', minutes: 40, roots: [1, 7] }));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageOf, pathInRoots, rootAllowed, stepsFor, titleAllowed, type ChildRules } from './child';
+import { ageOf, childCanPlay, pathInRoots, rootAllowed, stepsFor, titleAllowed, type ChildRules } from './child';
 
 describe('a child\u2019s rating ceiling', () => {
   it('uses the country\u2019s own steps', () => {
@@ -43,11 +43,24 @@ describe('a child\u2019s rating ceiling', () => {
     expect(titleAllowed(film('DK=15', [3]), null, 'DK')).toBe(true);
   });
 
-  it('with no folder list, every film and show folder and no Videos folder', () => {
+  it('allows nothing after the last folder is deselected', () => {
     const none: ChildRules = { ceiling: null, roots: [] };
-    const videos = new Set([2]);
-    expect(rootAllowed(1, none, videos)).toBe(true);
-    expect(rootAllowed(2, none, videos)).toBe(false);
+    expect(rootAllowed(1, none)).toBe(false);
+    expect(titleAllowed(film(null, [1, 2]), none, 'DK')).toBe(false);
+    expect(childCanPlay({ path: '/Shows/a.mkv', titleId: 7 }, [], [{ id: 7 }])).toBe(false);
+  });
+
+  it('checks the actual copy as well as the title on a resume or player transition', () => {
+    const folders = [{ path: '/Shows' }];
+    const play = (path: string, titleId: number | null) =>
+      childCanPlay({ path, titleId }, folders, [{ id: 7 }]);
+    expect(play('/Shows/one.mkv', 7)).toBe(true);
+    expect(play('/Other/two.mkv', 7)).toBe(false);
+    expect(play('/shows/two.mkv', 7)).toBe(false);
+    expect(play('/Shows/../Other/two.mkv', 7)).toBe(false);
+    expect(play('/Shows/one.mkv', 8)).toBe(false);
+    expect(play('/Other/clip.mkv', null)).toBe(false);
+    expect(play('/Shows/Extras/clip.mkv', null)).toBe(true);
   });
 
   it('knows a file in a folder, whatever the slashes', () => {

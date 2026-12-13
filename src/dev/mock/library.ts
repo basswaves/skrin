@@ -245,13 +245,20 @@ export const libraryHandlers: Record<string, Handler> = {
     const profile = mockProfiles.find((p) => p.id === num(a, 'id'));
     if (!profile) throw new Error(`No profile ${num(a, 'id')}`);
     if (a.colour != null) profile.colour = Number(a.colour);
+    const wasChild = profile.is_child;
     if (a.isChild != null) profile.is_child = a.isChild === true;
     // Made a child with no folders yet: the defaults, as when one is added.
-    if (profile.is_child && !mockRootsOf.get(profile.id)?.length)
+    if (!wasChild && profile.is_child && !mockRootsOf.get(profile.id)?.length)
       mockRootsOf.set(profile.id, childRoots());
     return null;
   },
-  profile_roots: (a) => mockRootsOf.get(num(a, 'id')) ?? [],
+  profile_roots: (a) => {
+    const id = num(a, 'id');
+    // A fixture without a selection starts with the creation defaults, once.
+    if (!mockRootsOf.has(id) && mockProfiles.some((p) => p.id === id && p.is_child))
+      mockRootsOf.set(id, childRoots());
+    return mockRootsOf.get(id) ?? [];
+  },
   set_profile_roots: (a) => {
     const id = num(a, 'id');
     if (!mockProfiles.some((p) => p.id === id)) throw new Error(`No profile ${id}`);
