@@ -97,21 +97,17 @@ pub struct LibraryStats {
     pub total_bytes: i64,
 }
 
-/// A path in the one form this app compares against, for overlap tests only.
+/// A comparison key only. Keep the user's spelling in the database.
 ///
-/// Lower-cased, backslashes normalised, trailing separator removed. Windows
-/// paths are case-insensitive and `library_roots.path` is a case-*sensitive*
-/// `UNIQUE` column, so `D:\Media` and `D:\media` were two different roots as
-/// far as SQLite was concerned and one library as far as the disk was: every
-/// file got scanned twice, under two ids, and appeared twice on every shelf.
-///
-/// Deliberately not what gets stored. The path the user picked is the path they
-/// see in Settings, and lower-casing a display string to win an argument with
-/// SQLite is the wrong trade.
+/// A single leading slash identifies a local POSIX path. Case and literal
+/// backslashes can distinguish files there. Keep the existing case and
+/// separator rules for Windows paths (including //server/share) and smb://.
+/// Otherwise a Windows folder can be scanned twice under two spellings.
 pub(crate) fn comparable(path: &str) -> String {
-    path.replace('\\', "/")
-        .trim_end_matches('/')
-        .to_lowercase()
+    if path.starts_with('/') && !path.starts_with("//") {
+        return path.trim_end_matches('/').to_string();
+    }
+    path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
 /// Whether `inner` is `outer` or sits beneath it.
@@ -783,6 +779,30 @@ mod tests {
         assert!(merge_roots(&mut conn, r"D:\Media2", "tv", None).is_err());
         assert!(roots_inside(&conn, r"D:\Media2").unwrap().is_empty());
         assert_eq!(root_ids_of_files(&conn), vec![(1, 1), (2, 2), (3, 3)]);
+    }
+
+    #[test]
+    fn a_posix_merge_keeps_case_and_literal_backslashes_distinct() {
+        let mut conn = library();
+        conn.execute_batch(
+            "UPDATE library_roots SET path = CASE id
+                WHEN 1 THEN '/Media/Shows'
+                WHEN 2 THEN '/media/Shows'
+                WHEN 3 THEN '/Media\\Films' END;
+             UPDATE media_files SET parent_dir = (SELECT path FROM library_roots WHERE id = root_id);
+             UPDATE media_files SET path = parent_dir || '/' || file_name;",
+        ).unwrap();
+        let id = merge_roots(&mut conn, "/Media/", "tv", None).unwrap();
+        assert_eq!(root_ids_of_files(&conn), vec![(1, id), (2, 2), (3, 3)]);
+        assert_ne!(comparable("/Media"), comparable("/media"));
+        assert_ne!(comparable("/Media"), comparable(r"/Media\"));
+        assert_eq!(comparable("/Media/"), comparable("/Media"));
+    }
+
+    #[test]
+    fn unc_and_direct_share_roots_keep_their_existing_comparison() {
+        assert_eq!(comparable(r"\\NAS\Films\"), comparable("//nas/films"));
+        assert_eq!(comparable(r"smb://NAS/Films\Series"), comparable("smb://nas/films/series/"));
     }
 
     #[test]

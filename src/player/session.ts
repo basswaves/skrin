@@ -182,13 +182,14 @@ export function discFailedMessage(failure: DiscFailure): string {
 }
 
 /**
- * Whether mpv's idea of the open file is this session's. Separators and case
- * are ignored — Windows paths compare that way — and an unknown path (the
- * read failed) is given the benefit of the doubt, because refusing it would
- * leave the file unable ever to count as open.
+ * An unknown path (the read failed) cannot rule out a session. For a local
+ * POSIX path both case and backslashes are significant. Keep Windows drive,
+ * UNC (including //server/share) and smb:// comparisons as before.
  */
 export function samePath(open: string | null, wanted: string): boolean {
-  if (open === null) return true;
+  if (open === null || open === wanted) return true;
+  const posix = (p: string) => p.startsWith('/') && !p.startsWith('//');
+  if (posix(open) || posix(wanted)) return false;
   const norm = (p: string) => p.replace(/\//g, '\\').toLowerCase();
   return norm(open) === norm(wanted);
 }

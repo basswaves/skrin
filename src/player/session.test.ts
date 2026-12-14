@@ -177,6 +177,22 @@ describe('the seek bar', () => {
 });
 
 describe('samePath', () => {
+  it.each(['/Films/A.mkv', '/films/a.mkv', '/Films\\a.mkv'])(
+    'ignores a late open for the distinct POSIX path %s',
+    (path) => {
+      const wanted = '/Films/a.mkv';
+      const pending = run(initialSession(wanted), { type: 'file-loaded' });
+      const late = { type: 'opened', path, timePos: 123, duration: 900, resumedFrom: null } as const;
+      expect(reduce(pending, late)).toBe(pending);
+      expect(reduce(pending, { ...late, path: wanted }).open).toBe(true);
+    }
+  );
+
+  it('keeps Windows UNC and direct share comparisons compatible', () => {
+    expect(samePath('\\\\NAS\\Films\\A.mkv', '//nas/films/a.mkv')).toBe(true);
+    expect(samePath('smb://NAS/Films\\A.mkv', 'smb://nas/films/a.mkv')).toBe(true);
+  });
+
   it('compares Windows paths the way Windows does', () => {
     expect(samePath('c:/TV/show.s01e01.mkv', A)).toBe(true);
     expect(samePath(B, A)).toBe(false);
