@@ -138,7 +138,7 @@ export async function resolveIds(
   // computer, and only for the same kind. Any other id falls through to the
   // name, matched on this computer too.
   if (keys.offline) {
-    const found = imdb ? await imdbGet(imdb).catch(() => null) : null;
+    const found = imdb ? await imdbGet(imdb) : null;
     return found && found.series === isSeries
       ? { provider: 'imdb', providerId: found.imdbId, via: `imdb:${imdb}` }
       : null;

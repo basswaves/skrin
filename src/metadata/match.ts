@@ -744,9 +744,9 @@ export async function resolveGroup(
    * provider, though the answer still has to clear the normal threshold.
    */
   const nfo = await nfoForGroup(group).catch(() => null);
-  const fromNfo = nfo
-    ? await resolveNfoIds(nfo, group.isSeries, keys).catch(() => null)
-    : null;
+  // An unknown ID permits fallback. A failed lookup could be hiding a
+  // conflict, so let matchFiles record the failure and retry next scan.
+  const fromNfo = nfo ? await resolveNfoIds(nfo, group.isSeries, keys) : null;
 
   // An id in the file or folder name: the same decision written into a name
   // instead of a file beside it.
