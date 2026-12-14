@@ -201,51 +201,98 @@ pub fn remove(conn: &Connection, file_id: i64) -> Result<(), String> {
     Ok(())
 }
 
-/// Take out of the library every file it holds under a folder the scan found
-/// empty where it held videos (GitHub #33, the line's "Remove these from the
-/// library"). Only while the folder is still empty, or gone: a disk mounted
-/// there again since has its files back, and nothing is taken. As [`remove`]:
-/// marked missing, history kept, back by themselves if the files come back.
-pub fn remove_emptied(conn: &Connection, folder: &str) -> Result<usize, String> {
-    let dir = Path::new(folder);
-    if dir.exists() {
-        match crate::files::read_dir(dir) {
-            Ok(entries) if entries.is_empty() => {}
-            Ok(_) => {
-                return Err("That folder has files in it again, so nothing was removed. They are                             back in your library at the next scan."
-                    .into())
-            }
-            Err(e) => return Err(format!("Skrin cannot read {folder} now ({e}). Nothing was removed.")),
+/// One complete directory listing also covers every descendant. Do not
+/// probe thousands of absent files over SMB, or mistake a failed listing
+/// for an empty one. Local read_dir must not skip inaccessible entries.
+fn still_empty(folder: &str) -> Result<(), String> {
+    let empty = if crate::netshare::is_share_path(folder) {
+        crate::netshare::list(folder).map(|entries| entries.is_empty())
+    } else {
+        match std::fs::read_dir(folder) {
+            Ok(mut entries) => entries.next().transpose().map(|entry| entry.is_none()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(e) => Err(e),
         }
-    }
-    let ids: Vec<i64> = {
-        let mut stmt =
-            conn.prepare("SELECT id, path FROM media_files WHERE missing = 0").map_err(to_string_err)?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
-            .map_err(to_string_err)?;
-        let mut ids = Vec::new();
-        for row in rows {
-            let (id, path) = row.map_err(to_string_err)?;
-            if Path::new(&path).starts_with(dir) && !Path::new(&path).is_file() {
-                ids.push(id);
-            }
-        }
-        ids
     };
-    let tx = conn.unchecked_transaction().map_err(to_string_err)?;
-    for id in &ids {
-        tx.execute("UPDATE media_files SET missing = 1 WHERE id = ?1", [id]).map_err(to_string_err)?;
+    match empty {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(
+            "That folder has files in it again, so nothing was removed. They are \
+                          back in your library at the next scan."
+                .into(),
+        ),
+        Err(e) => Err(format!(
+            "Skrin cannot read {folder} now ({e}). Nothing was removed."
+        )),
+    }
+}
+
+/// Take out only the rows that still belong to the emptied folder (#33).
+/// A scan or relink can change them while the share answers. Leave those
+/// alone, and keep the history of every file we do hide.
+fn remove_emptied(db: &Db, folder: &str) -> Result<usize, String> {
+    remove_after_check(db, folder, still_empty)
+}
+
+fn remove_after_check(
+    db: &Db,
+    folder: &str,
+    check: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<usize, String> {
+    if folder.is_empty() {
+        return Err("Choose a folder first.".into());
+    }
+    let dir = Path::new(folder);
+    let candidates = {
+        let conn = db.0.lock().map_err(to_string_err)?;
+        let mut stmt = conn
+            .prepare("SELECT id, path, last_seen_at FROM media_files WHERE missing = 0")
+            .map_err(to_string_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(to_string_err)?;
+        let mut candidates = Vec::new();
+        for row in rows {
+            let (id, path, seen) = row.map_err(to_string_err)?;
+            if Path::new(&path).starts_with(dir) {
+                candidates.push((id, path, seen));
+            }
+        }
+        candidates
+    };
+
+    check(folder)?;
+
+    let mut conn = db.0.lock().map_err(to_string_err)?;
+    let tx = conn.transaction().map_err(to_string_err)?;
+    let mut count = 0;
+    {
+        let mut mark = tx
+            .prepare(
+                "UPDATE media_files SET missing = 1
+             WHERE id = ?1 AND path = ?2 AND last_seen_at = ?3 AND missing = 0",
+            )
+            .map_err(to_string_err)?;
+        for (id, path, seen) in candidates {
+            count += mark
+                .execute(params![id, path, seen])
+                .map_err(to_string_err)?;
+        }
     }
     tx.commit().map_err(to_string_err)?;
-    crate::log!("missing file: {} rows under an emptied folder removed from the library", ids.len());
-    Ok(ids.len())
+    crate::log!("missing file: {count} rows under an emptied folder removed from the library");
+    Ok(count)
 }
 
 #[tauri::command]
-pub fn remove_emptied_folder(db: tauri::State<Db>, folder: String) -> Result<usize, String> {
-    let conn = db.0.lock().map_err(to_string_err)?;
-    remove_emptied(&conn, &folder)
+pub async fn remove_emptied_folder(app: tauri::AppHandle, folder: String) -> Result<usize, String> {
+    crate::jobs::off_main(move || remove_emptied(&app.state::<Db>(), &folder)).await
 }
 
 #[tauri::command]
@@ -448,6 +495,69 @@ mod tests {
         assert_eq!(path, lib.path("Films/A Film (2001).mkv"), "nothing changed");
     }
 
+    #[test]
+    fn an_unreadable_share_is_not_an_empty_folder() {
+        let lib = Lib::new("share-check", &[("Films/A.mkv", 3)]);
+        // Invalid port keeps this test offline. Local Path::exists would
+        // silently skip checking the share and hide this row.
+        let folder = "smb://nas:invalid/films";
+        let db = Db(std::sync::Mutex::new(
+            Connection::open(lib.dir.join("library.db")).unwrap(),
+        ));
+        lib.conn
+            .execute(
+                "UPDATE media_files SET path = ?1",
+                [format!("{folder}/A.mkv")],
+            )
+            .unwrap();
+        assert!(remove_emptied(&db, folder).is_err());
+        assert_eq!(
+            lib.conn
+                .query_row("SELECT missing FROM media_files", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_relink_during_the_share_check_is_left_alone() {
+        let lib = Lib::new("share-relink", &[("Films/A.mkv", 3), ("Films/B.mkv", 4)]);
+        let folder = "smb://nas/films";
+        let db = Db(std::sync::Mutex::new(
+            Connection::open(lib.dir.join("library.db")).unwrap(),
+        ));
+        let a = lib.id("Films/A.mkv");
+        let b = lib.id("Films/B.mkv");
+        for id in [a, b] {
+            lib.conn
+                .execute(
+                    "UPDATE media_files SET path = ?1 WHERE id = ?2",
+                    params![format!("{folder}/{id}.mkv"), id],
+                )
+                .unwrap();
+        }
+        let count = remove_after_check(&db, folder, |_| {
+            db.0.try_lock()
+                .unwrap()
+                .execute(
+                    "UPDATE media_files SET path = 'elsewhere' WHERE id = ?1",
+                    [a],
+                )
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            lib.conn
+                .query_row("SELECT id FROM media_files WHERE missing = 1", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            b
+        );
+    }
+
     /// GitHub #33: the folder the scan says is empty, taken out in one press,
     /// and only while it is empty; files elsewhere are not touched.
     #[test]
@@ -462,11 +572,12 @@ mod tests {
                 .unwrap()
         };
         let gone = lib.path("Films/Gone");
-        assert!(remove_emptied(&lib.conn, &gone).is_err(), "it still has files");
+        let db = Db(std::sync::Mutex::new(Connection::open(lib.dir.join("library.db")).unwrap()));
+        assert!(remove_emptied(&db, &gone).is_err(), "it still has files");
         assert_eq!(missing("Films/Gone/A (2001).mkv"), 0);
         std::fs::remove_dir_all(lib.dir.join("Films/Gone")).unwrap();
         std::fs::create_dir(lib.dir.join("Films/Gone")).unwrap();
-        assert_eq!(remove_emptied(&lib.conn, &gone).unwrap(), 2);
+        assert_eq!(remove_emptied(&db, &gone).unwrap(), 2);
         assert_eq!(missing("Films/Gone/A (2001).mkv"), 1);
         assert_eq!(missing("Films/Gone/Sub/B (2002).mkv"), 1);
         assert_eq!(missing("Films/Keep (2003).mkv"), 0);
