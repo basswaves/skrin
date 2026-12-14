@@ -46,11 +46,10 @@ import {
 import { parseInWorker } from './parseClient';
 import { onBackOnScreen, yieldToPlayback } from './playback';
 import { firstScanFinished, holdScreenIfFirstScan, letScreenGo, scanMovedOn } from './screenHold';
-import { cacheArtwork, findLocalPictures, listUnmatched } from '../metadata/api';
+import { cacheArtwork, findLocalPictures } from '../metadata/api';
+import { matchPending } from '../metadata/matchPending';
 import {
   backfillTitleDetails,
-  loadProviderKeys,
-  matchFiles,
   refreshStaleTitles,
   upgradeFallbackTitles,
 } from '../metadata/match';
@@ -63,8 +62,6 @@ import { runWorthALook } from './worthALook';
 
 /** Batched so a large library reports progress and never builds one huge IPC payload. */
 const PARSE_BATCH = 500;
-/** The same for matching, which reads whole rows to group them by title. */
-const MATCH_BATCH = 2000;
 
 export type ScanStage =
   | 'scanning'
@@ -351,9 +348,6 @@ export async function runScanPipeline(): Promise<ScanOutcome> {
 
   const errors: string[] = [];
   let filesParsed = 0;
-  // Only these two are conditional — nothing to match means they stay at zero.
-  let matched = 0;
-  let unmatched = 0;
 
   try {
     setStatus({ stage: 'scanning', detail: count(roots.length, 'folder') });
@@ -389,29 +383,14 @@ export async function runScanPipeline(): Promise<ScanOutcome> {
     } catch (e) {
       errors.push(String(e));
     }
-    // In batches, until none is left that this scan has not tried. It used to
-    // take the first 2,000 and stop: a bigger folder added at once had the
-    // rest wait for the next launch. A file whose provider did not answer is
-    // still listed after its try, so what was tried is remembered, not
-    // re-asked.
-    const tried = new Set<number>();
-    for (;;) {
-      const pending = (await listUnmatched(MATCH_BATCH)).filter((f) => !tried.has(f.id));
-      if (pending.length === 0) break;
-      for (const f of pending) tried.add(f.id);
-      setStatus({ stage: 'matching', detail: '' });
-      // Keys come from the database at the moment they are needed, never from
-      // component state — see loadProviderKeys.
-      const outcome = await matchFiles(pending, await loadProviderKeys(), (progress) =>
-        setStatus({
-          stage: 'matching',
-          detail: `${progress.groupsDone}/${progress.groupsTotal} · ${progress.currentTitle}`,
-        })
-      );
-      matched += outcome.matched;
-      unmatched += outcome.unmatched;
-      errors.push(...outcome.errors);
-    }
+    setStatus({ stage: 'matching', detail: '' });
+    const { matched, unmatched, errors: matchErrors } = await matchPending((progress) =>
+      setStatus({
+        stage: 'matching',
+        detail: `${progress.groupsDone}/${progress.groupsTotal} · ${progress.currentTitle}`,
+      })
+    );
+    for (const error of matchErrors) errors.push(error);
     // Once the titles are linked, so the database chooses its indexes by
     // them: statistics from before matching made Home take seconds on a big
     // library. Usually nothing to do; a failure is only logged.

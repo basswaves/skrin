@@ -33,7 +33,6 @@ import {
   cacheArtwork,
   getSetting,
   listTitles,
-  listUnmatched,
   resetMatches,
   unlinkFiles,
   type ArtworkStats,
@@ -42,10 +41,9 @@ import {
 import { refreshReviewCount } from '../metadata/reviewCount';
 import {
   backfillTitleDetails,
-  loadProviderKeys,
-  matchFiles,
   type MatchProgress,
 } from '../metadata/match';
+import { matchPending } from '../metadata/matchPending';
 import { BUILTIN_TMDB_KEY } from '../metadata/builtinKey';
 import Art from '../ui/Art';
 import './library.css';
@@ -118,14 +116,11 @@ export default function LibraryView() {
     setBusy('Matching…');
     setError(null);
     try {
-      const pending = await listUnmatched(2000);
-      if (pending.length === 0) {
+      const outcome = await matchPending(setProgress);
+      if (outcome.matched + outcome.unmatched === 0) {
         setDiagnosis('Nothing to match. Parse files first.');
         return;
       }
-      // Keys come from the database, never from component state: state can be
-      // stale in a closure and also reflects unsaved edits in the input boxes.
-      const outcome = await matchFiles(pending, await loadProviderKeys(), setProgress);
 
       // Pull the new artwork down straight away: matching is the moment the
       // URLs become known, and browsing should not need the network afterwards.

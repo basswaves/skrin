@@ -508,21 +508,20 @@ pub fn list_media_files(db: tauri::State<Db>, limit: i64) -> Result<Vec<MediaFil
     )
 }
 
-/// Same as `query_files`, exposed for the metadata module's own queries.
-pub fn query_files_public(
-    db: tauri::State<Db>,
-    where_clause: &str,
-    limit: i64,
-) -> Result<Vec<MediaFile>, String> {
-    query_files(db, where_clause, limit)
-}
-
 fn query_files(
     db: tauri::State<Db>,
     where_clause: &str,
     limit: i64,
 ) -> Result<Vec<MediaFile>, String> {
     let conn = db.0.lock().map_err(to_string_err)?;
+    query_files_on(&conn, where_clause, params![limit])
+}
+
+pub(crate) fn query_files_on(
+    conn: &Connection,
+    where_clause: &str,
+    bindings: impl rusqlite::Params,
+) -> Result<Vec<MediaFile>, String> {
     // Episodes join on the *parsed* season/episode, so a file shows the real
     // episode name only when its numbering actually exists in the fetched data
     // — a mismatch stays visible instead of being papered over.
@@ -541,7 +540,7 @@ fn query_files(
 
     let mut stmt = conn.prepare(&sql).map_err(to_string_err)?;
     let rows = stmt
-        .query_map(params![limit], |r| {
+        .query_map(bindings, |r| {
             Ok(MediaFile {
                 id: r.get(0)?,
                 path: r.get(1)?,

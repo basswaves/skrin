@@ -135,7 +135,13 @@ export const unlinkFiles = (fileIds: number[], reason: string) =>
 
 export const listTitles = () => invoke<StoredTitle[]>('list_titles');
 
-export const listUnmatched = (limit: number) => invoke<MediaFile[]>('list_unmatched', { limit });
+export const listUnmatched = (limit: number, after?: MediaFile) =>
+  invoke<MediaFile[]>('list_unmatched', {
+    limit,
+    after: after
+      ? { title: after.parsed_title, season: after.parsed_season, episode: after.parsed_episode, id: after.id }
+      : null,
+  });
 
 /** Everything the review queue works on — refused matches plus ignored files. */
 export const listNeedsReview = (limit: number) =>

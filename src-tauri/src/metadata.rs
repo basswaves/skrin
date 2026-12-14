@@ -1192,7 +1192,8 @@ pub fn list_needs_review(
           LIMIT ?1",
         crate::lifecycle::NEEDS_ATTENTION
     );
-    crate::library::query_files_public(db, &sql, limit)
+    let conn = db.0.lock().map_err(to_string_err)?;
+    crate::library::query_files_on(&conn, &sql, params![limit])
 }
 
 /// How many files are waiting, for the button that opens the queue.
@@ -1215,20 +1216,44 @@ pub fn count_needs_review(db: tauri::State<Db>) -> Result<i64, String> {
     .map_err(to_string_err)
 }
 
+#[derive(Deserialize)]
+pub struct MatchCursor {
+    title: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+    id: i64,
+}
+
 /// Files that have been parsed but not yet matched to a title.
 #[tauri::command]
 pub fn list_unmatched(
     db: tauri::State<Db>,
     limit: i64,
+    after: Option<MatchCursor>,
 ) -> Result<Vec<crate::library::MediaFile>, String> {
-    crate::library::query_files_public(
-        db,
-        &format!(
-            "{}
-              ORDER BY m.parsed_title, m.parsed_season, m.parsed_episode LIMIT ?1",
-            crate::lifecycle::MATCHABLE_WHERE
-        ),
-        limit,
+    let conn = db.0.lock().map_err(to_string_err)?;
+    unmatched_page(&conn, limit, after)
+}
+
+fn unmatched_page(
+    conn: &rusqlite::Connection,
+    limit: i64,
+    after: Option<MatchCursor>,
+) -> Result<Vec<crate::library::MediaFile>, String> {
+    // Successes leave the queue and failures stay. Seek past the last file
+    // using the same order as the listing, including copies of one episode.
+    // Missing numbers sort before season/episode zero and never compare NULL.
+    let order = "m.parsed_title, COALESCE(m.parsed_season, -1), COALESCE(m.parsed_episode, -1), m.id";
+    let eligible = crate::lifecycle::MATCHABLE_WHERE;
+    let Some(last) = after else {
+        let sql = format!("{eligible} ORDER BY {order} LIMIT ?1");
+        return crate::library::query_files_on(conn, &sql, params![limit]);
+    };
+    let sql = format!("{eligible} AND ({order}) > (?2, ?3, ?4, ?5) ORDER BY {order} LIMIT ?1");
+    crate::library::query_files_on(
+        conn,
+        &sql,
+        params![limit, last.title, last.season.unwrap_or(-1), last.episode.unwrap_or(-1), last.id],
     )
 }
 
@@ -1248,6 +1273,57 @@ mod tests {
             map_title,
         )
         .unwrap()
+    }
+
+    fn cursor(file: &crate::library::MediaFile) -> super::MatchCursor {
+        super::MatchCursor {
+            title: file.parsed_title.clone().unwrap(),
+            season: file.parsed_season,
+            episode: file.parsed_episode,
+            id: file.id,
+        }
+    }
+
+    #[test]
+    fn a_full_page_of_failed_files_cannot_hide_later_matches() {
+        let conn = library("failed-page");
+        conn.execute_batch(
+            "WITH RECURSIVE copies(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM copies WHERE n < 2001)
+             INSERT INTO media_files (root_id, path, parent_dir, file_name, extension,
+                 size_bytes, modified_at, first_seen_at, last_seen_at, match_status, parsed_title)
+             SELECT 1, 'C:/tv/' || n || '.mkv', 'C:/tv', n || '.mkv', 'mkv', 1, 0, 0, 0,
+                    CASE WHEN n <= 2000 THEN 'failed' ELSE 'parsed' END, 'Film' FROM copies;",
+        )
+        .unwrap();
+        let first = super::unmatched_page(&conn, 2000, None).unwrap();
+        assert_eq!(first.len(), 2000);
+        assert!(first.iter().all(|f| f.match_status == "failed"));
+        let next = super::unmatched_page(&conn, 2000, Some(cursor(&first[1999]))).unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].file_name, "2001.mkv");
+        assert_eq!(super::unmatched_page(&conn, 1, None).unwrap()[0].id, first[0].id);
+    }
+
+    #[test]
+    fn unmatched_pages_follow_title_order_even_when_matches_leave_the_queue() {
+        let conn = library("shrinking-page");
+        conn.execute_batch(
+            "UPDATE media_files SET title_id = NULL, match_status = 'parsed',
+                parsed_title = CASE WHEN id = 101 THEN 'Zoo' ELSE 'Show' END,
+                parsed_season = CASE WHEN id = 104 THEN NULL ELSE 0 END,
+                parsed_episode = 1;",
+        )
+        .unwrap();
+        let first = super::unmatched_page(&conn, 2, None).unwrap();
+        assert_eq!((first[0].id, first[1].id), (104, 102));
+        conn.execute_batch(
+            "UPDATE media_files SET match_status = 'failed' WHERE id = 104;
+             UPDATE media_files SET match_status = 'matched', title_id = 1 WHERE id = 102;",
+        )
+        .unwrap();
+        let next = super::unmatched_page(&conn, 2, Some(cursor(&first[1]))).unwrap();
+        assert_eq!((next[0].id, next[1].id), (103, 101));
+        assert!(super::unmatched_page(&conn, 2, Some(cursor(&next[1]))).unwrap().is_empty());
     }
 
     /// What a poster says: episodes counted once however many copies, and a

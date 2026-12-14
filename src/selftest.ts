@@ -82,7 +82,6 @@ import {
   getSetting,
   ignoreFileIds,
   listNeedsReview,
-  listUnmatched,
   recordMatch,
   recordProviderFailure,
   recordRefusal,
@@ -97,10 +96,10 @@ import { clickStatsTab, objectsLarger, panelAudit } from './player/panelAudit';
 import {
   backfillTitleDetails,
   loadProviderKeys,
-  matchFiles,
   refreshStaleTitles,
   upgradeFallbackTitles,
 } from './metadata/match';
+import { matchPending } from './metadata/matchPending';
 
 /**
  * The webview's own wrappers for the file lifecycle, callable from a plan —
@@ -303,8 +302,7 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
   refreshTomatometer: () => refreshTomatometer(),
   // A scan's matching step on its own: whatever is waiting to be matched,
   // with whichever keys the copied library has.
-  matchUnmatched: async () =>
-    matchFiles(await listUnmatched(2000), await loadProviderKeys(), () => {}),
+  matchUnmatched: () => matchPending(() => {}),
   // The engine's tracks, subtitles and volume in Skrin's terms (engine.ts),
   // whichever engine plays — so a plan can choose and read them back on a
   // device the way the track panel does.
