@@ -526,20 +526,41 @@ export default function Browse() {
       )
       .catch((e: unknown) => console.warn('emptied folders:', e));
   }, [scanErrors]);
+  const removingEmptied = useRef(false);
   const removeEmptied = useCallback(() => {
-    const lines = emptiedErrors(scanErrors);
-    void Promise.all(lines.map((line) => removeEmptiedFolder(emptiedFolder(line) ?? '')))
-      .then((counts) => {
-        const n = counts.reduce((a, b) => a + b, 0);
-        if (onScanNotice()) navFocus(HERO_PLAY_FOCUS_KEY);
-        setScanErrors((errors) => errors.filter((e) => !lines.includes(e)));
+    if (removingEmptied.current) return;
+    const lines = [...new Set(emptiedErrors(scanErrors))];
+    removingEmptied.current = true;
+    // Each folder commits independently. A share going away must not leave
+    // successfully removed videos on the shelves or hide the retry button.
+    void Promise.allSettled(lines.map((line) => removeEmptiedFolder(emptiedFolder(line) ?? '')))
+      .then((results) => {
+        const cleared = new Set<string>();
+        let n = 0;
+        let failure = '';
+        results.forEach((result, i) => {
+          if (result.status === 'fulfilled') {
+            cleared.add(lines[i]);
+            n += result.value;
+          } else {
+            failure ||= userError(result.reason);
+          }
+        });
+        if (cleared.size === 0) {
+          setRemovedNote(failure);
+          return;
+        }
+        if (!failure && onScanNotice()) navFocus(HERO_PLAY_FOCUS_KEY);
+        setScanErrors((errors) => errors.filter((e) => !cleared.has(e)));
         setFilesChanged((c) => c + 1);
         setRemovedNote(
-          `Removed ${n} ${n === 1 ? 'video' : 'videos'} from the library. If they come back, Skrin finds them again, with what you watched.`
+          `Removed ${n} ${n === 1 ? 'video' : 'videos'} from the library. ` +
+            (failure || 'If they come back, Skrin finds them again, with what you watched.')
         );
         void load();
       })
-      .catch((e: unknown) => setError(userError(e)));
+      .catch((e: unknown) => setError(userError(e)))
+      .finally(() => { removingEmptied.current = false; });
   }, [scanErrors, load]);
 
   const openSetup = useCallback(() => {
