@@ -39,6 +39,10 @@ describe('scanTrouble', () => {
     expect(JSON.stringify(gone)).not.toMatch(/delet/i);
   });
 
+  it('uses the singular for a mount that held just one video', () => {
+    expect(scanTrouble(['folder now empty: 1 :: /media/x'])?.text).toBe('/media/x is empty where it held 1 video');
+  });
+
   it('says a folder left empty keeps its videos, and how to end that', () => {
     expect(scanTrouble(['folder now empty: 12 :: /media/films/Disk2'])).toEqual({
       text: '/media/films/Disk2 is empty where it held 12 videos',

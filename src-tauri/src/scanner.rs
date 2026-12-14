@@ -726,8 +726,8 @@ fn write_batch(
     tx.commit()
 }
 
-/// From how many videos going at once a scan says so. One or two are someone
-/// tidying up, and not worth a line on Home.
+/// Threshold for reporting ordinary disappearances. An empty mount
+/// point is protected and reported even if it held just one video.
 const SAID_FROM: usize = 3;
 
 /// Whether `path` is `folder` or something under it.
@@ -820,7 +820,7 @@ fn mark_missing(
         let many = gone.ids.len() >= SAID_FROM;
         let empty = folder != root
             && crate::files::read_dir(&folder).is_ok_and(|entries| entries.is_empty());
-        if many && empty {
+        if empty {
             report.errors.push(format!(
                 "folder now empty: {} :: {}",
                 gone.ids.len(),
@@ -1156,6 +1156,37 @@ mod tests {
         let back = scan_all(&mut conn).unwrap();
         assert_eq!(back.errors, Vec::<String>::new());
         assert_eq!(hidden(&conn), 0);
+    }
+
+    #[test]
+    fn even_a_small_empty_mount_keeps_its_titles_until_it_returns() {
+        for count in 1..=SAID_FROM {
+            let (mut conn, root) = two_disks(&format!("small-{count}"));
+            let disk = root.join("Disk2");
+            let aside = root.with_file_name("away");
+            // Leave the other disk online throughout. Give this mount just
+            // one, two or three indexed videos before taking it offline.
+            for n in count..3 {
+                std::fs::remove_dir_all(disk.join(format!("Film {n}"))).unwrap();
+            }
+            scan_all(&mut conn).unwrap();
+            let before = hidden(&conn);
+            assert_eq!(before, 3 - count as i64);
+            std::fs::rename(&disk, &aside).unwrap();
+            std::fs::create_dir(&disk).unwrap();
+            for _ in 0..2 {
+                let report = scan_all(&mut conn).unwrap();
+                assert_eq!(report.errors, vec![format!("folder now empty: {count} :: {}", disk.display())]);
+                assert_eq!(report.files_missing, 0);
+                assert_eq!(hidden(&conn), before);
+            }
+            std::fs::remove_dir(&disk).unwrap();
+            std::fs::rename(aside, &disk).unwrap();
+            let back = scan_all(&mut conn).unwrap();
+            assert!(back.errors.is_empty());
+            assert_eq!(back.files_added, 0);
+            assert_eq!(hidden(&conn), before);
+        }
     }
 
     /// How a disk not mounted looks: its folder there, with nothing in it.

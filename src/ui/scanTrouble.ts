@@ -151,7 +151,7 @@ export function scanTrouble(errors: string[], waiting = true): ScanTrouble | nul
       return found ? [line(found[1], found[2])] : [];
     });
   const unread = lineFor(UNREAD, (path, why) => `Could not read ${path} (${why})`);
-  const emptied = lineFor(EMPTIED, (n, path) => `${path} is empty where it held ${n} videos`);
+  const emptied = lineFor(EMPTIED, (n, path) => `${path} is empty where it held ${n} ${n === '1' ? 'video' : 'videos'}`);
   const gone = lineFor(GONE, (n, path) => `${n} videos can no longer be found in ${path}`);
   const unreadablePaths = errors.flatMap((e) => {
     const found = UNREADABLE.exec(e);
