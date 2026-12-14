@@ -86,16 +86,20 @@ export function useScreen({
    * video — which is why every exit path goes through here, including the ones
    * nobody pressed a key for.
    */
-  const exit = useCallback(async () => {
+  // An automatic exit can itself outlive its file while the desktop
+  // responds. Manual exits belong to the viewer, regardless of the file.
+  const exit = useCallback(async (current: () => boolean = () => true) => {
     // TV mode keeps the whole app fullscreen; the library goes on filling the
     // screen after the film, as a TV app would. Where the picture is mpv's own
     // window it closes with the film, so it is left full screen: the screen
     // goes back under a window that simply follows it (leaveFullscreen).
     if (!isTvMode() && !pictureHasOwnWindow() && (await isPictureFullscreen())) {
+      if (!current()) return;
       await setPictureFullscreen(false);
     }
+    if (!current()) return;
     await restoreScreen();
-    onExit();
+    if (current()) onExit();
   }, [onExit]);
 
   const toggleFullscreen = useCallback(async () => {

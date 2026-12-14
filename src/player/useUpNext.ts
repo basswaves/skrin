@@ -3,7 +3,7 @@
  * as an offer with no countdown, or when the file ends, counting down to it —
  * and moving to an episode either side.
  */
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import {
   episodeRefLabel,
   nextEpisode,
@@ -83,7 +83,7 @@ export function useUpNext({
   target: PlaybackTarget;
   onPlayTarget: (target: PlaybackTarget) => void;
   /** Leave the player (Player.tsx). */
-  exit: () => Promise<void>;
+  exit: (current?: () => boolean) => Promise<void>;
   sessionRef: RefObject<Session>;
   /** The episodes either side: Up next offers the next one. */
   neighbours: { prev: EpisodeRef | null; next: EpisodeRef | null };
@@ -125,6 +125,13 @@ export function useUpNext({
     };
   }, []);
 
+  // Retire pending work as soon as a new target commits (before the
+  // engine's load effect advances the session), and also on unmount.
+  const generation = useRef(0);
+  useLayoutEffect(() => () => {
+    generation.current++;
+  }, [target.path, target.fileId, target.fromStart, target.resumeAt, target.resumeByPath, target.startPaused]);
+
   // A card offering the *previous* file's next episode has no business
   // surviving into this one. Nothing else clears these: the countdown path
   // clears them when it advances, and every other route out left them set.
@@ -144,37 +151,45 @@ export function useUpNext({
    * naturally, or because its credits were skipped.
    */
   const handlePlaybackEnded = useCallback(async () => {
+    const owner = generation.current;
+    const { seq, duration: total } = sessionRef.current;
+    const current = () =>
+      owner === generation.current && sessionRef.current.seq === seq && sessionRef.current.ended;
     const playlist = target.playlist;
     if (target.fileId === null && !playlist) {
-      await exit();
+      await exit(current);
       return;
     }
 
     // Mark it finished so it leaves Continue Watching rather than sitting
     // there at 99%.
-    const total = sessionRef.current.duration;
     if (total && target.fileId !== null) {
       await saveProgress(target.fileId, total, total).catch(() => undefined);
+      if (!current()) return;
     }
 
+    let next: EpisodeRef | null;
     try {
       // A playlist's next item, asked now: the list may have changed since
       // the file began.
-      const next = playlist
+      next = playlist
         ? await playlistStep(playlist.id, playlist.item, true).then((e) => e && entryRef(e, playlist.id))
         : await nextEpisode(target.fileId as number).then((e) => inChosenVersion(e, target.titleId));
-      if (next && shouldAsk(askOn)) {
-        // Three rolled on untouched: ask, and count nothing down.
-        setUpNext(next);
-        setAsking(true);
-      } else if (next) {
-        setUpNext(next);
-        setCountdown(NEXT_EPISODE_COUNTDOWN);
-      } else {
-        await exit();
-      }
     } catch {
-      await exit();
+      next = null;
+    }
+    // Only this session can act on the answer, including a failed lookup.
+    if (!current()) return;
+    if (!next) {
+      await exit(current);
+      return;
+    }
+    setUpNext(next);
+    if (shouldAsk(askOn)) {
+      // Three rolled on untouched: ask, and count nothing down.
+      setAsking(true);
+    } else {
+      setCountdown(NEXT_EPISODE_COUNTDOWN);
     }
   }, [target.fileId, target.titleId, target.playlist, exit, sessionRef, askOn]);
 

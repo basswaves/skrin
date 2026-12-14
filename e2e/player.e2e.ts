@@ -611,6 +611,55 @@ test('the credits: Up next is offered, Keep watching declines it, the end counts
     .toMatchObject({ completed: true });
 });
 
+// Hold the final save or the next-episode query until a different session
+// has begun. That can even be the same file playing again.
+for (const delay of ['save', 'next', 'error', 'none']) {
+  test(`Up next ignores a late ${delay} from the previous session`, async ({ page }) => {
+    await play(page, 'series');
+    await controlsHidden(page);
+    const gate = await page.evaluateHandle((delay) => {
+      type Args = { fileId?: number; positionSecs?: number; durationSecs?: number };
+      type Ipc = { invoke: (cmd: string, args?: Args) => Promise<unknown> };
+      const ipc = (window as unknown as { __TAURI_INTERNALS__: Ipc }).__TAURI_INTERNALS__;
+      const invoke = ipc.invoke.bind(ipc);
+      let release!: () => void;
+      const waiting = new Promise<void>((resolve) => { release = resolve; });
+      let blocked = false;
+      ipc.invoke = async (cmd, args) => {
+        const result = await invoke(cmd, args);
+        if (args?.fileId !== 101 || blocked) return result;
+        const finalSave = cmd === 'save_progress' && args.positionSecs === args.durationSecs;
+        if (delay === 'save' ? finalSave : cmd === 'next_episode') {
+          blocked = true;
+          await waiting;
+          if (delay === 'error') throw new Error('late lookup error');
+          if (delay === 'none') return null;
+        }
+        return result;
+      };
+      return { blocked: () => blocked, release };
+    }, delay);
+    await playheadTo(page, 1499.9);
+    await expect.poll(() => gate.evaluate((g) => g.blocked())).toBe(true);
+    await remoteKey(page, 'MediaTrackNext');
+    await expect.poll(async () => (await mpv(page)).path).toContain('S01E02');
+    if (delay === 'next') {
+      await expect(page.getByRole('button', { name: /^Previous episode/ })).toBeAttached();
+      await remoteKey(page, 'MediaTrackPrevious');
+      await expect.poll(async () => (await mpv(page)).path).toContain('S01E01');
+    }
+    await expect(page.locator('.skip-button')).toHaveText('Skip intro');
+    await gate.evaluate((g) => g.release());
+    await readIt(page);
+    await expect(page.locator('.player')).toBeAttached();
+    expect(await page.locator('.up-next').count()).toBe(0);
+    expect((await mpv(page)).path).toContain(delay === 'next' ? 'S01E01' : 'S01E02');
+    await expect
+      .poll(() => call<{ completed: boolean }>(page, '/src/player/api.ts', 'getProgress', 101))
+      .toMatchObject({ completed: true });
+  });
+}
+
 test('Up next counting down: a pause holds it, going back takes it down, Cancel by remote stays', async ({
   page,
 }) => {
