@@ -14,6 +14,7 @@ vi.stubEnv('VITE_TMDB_API_KEY', 'builtin-test-key');
 const titles: FallbackTitle[] = [];
 const adopted: Array<[number, string]> = [];
 const marked: number[] = [];
+const retried: number[] = [];
 const saved: string[] = [];
 const episodesSaved: number[] = [];
 const searched: string[] = [];
@@ -25,13 +26,14 @@ vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   getSetting: vi.fn(async (key: string) => settings[key] ?? null),
   setSetting: vi.fn(async () => undefined),
-  // As the Rust list does: a title moved or asked this month is not listed.
+  // Never-asked titles come before retries. Moved and deferred titles leave the queue.
   listFallbackTitles: vi.fn(async (limit: number) =>
     titles
       .filter((t) => !adopted.some(([id]) => id === t.id) && !marked.includes(t.id))
+      .sort((a, b) => Number(retried.includes(a.id)) - Number(retried.includes(b.id)))
       .slice(0, limit)
   ),
-  markUpgradeChecked: vi.fn(async (id: number) => void marked.push(id)),
+  markUpgradeChecked: vi.fn(async (id: number, retry = false) => void (retry ? retried : marked).push(id)),
   adoptProvider: vi.fn(async (id: number, _provider: string, providerId: string) => {
     if (refuse.has(id)) return false;
     adopted.push([id, providerId]);
@@ -68,6 +70,8 @@ vi.mock('./providers', async (original) => ({
 vi.mock('../library/playback', () => ({ yieldToPlayback: vi.fn(async () => undefined) }));
 
 const { upgradeFallbackTitles } = await import('./match');
+const { markUpgradeChecked } = await import('./api');
+const { tmdbFindByImdb, TmdbKeyRejected, Unreachable } = await import('./providers');
 
 function title(over: Partial<FallbackTitle> & { id: number }): FallbackTitle {
   return {
@@ -96,7 +100,8 @@ function candidate(providerId: string, name: string, year: number | null): Candi
 }
 
 beforeEach(() => {
-  for (const list of [titles, adopted, marked, saved, episodesSaved, searched]) list.length = 0;
+  for (const list of [titles, adopted, marked, retried, saved, episodesSaved, searched]) list.length = 0;
+  vi.mocked(tmdbFindByImdb).mockReset();
   refuse = new Set();
   results = {};
   settings = {};
@@ -175,6 +180,47 @@ describe('upgradeFallbackTitles', () => {
     for (let id = 1; id <= 45; id++) titles.push(offline(id));
     await upgradeFallbackTitles();
     expect(adopted).toHaveLength(40);
+  });
+
+  it.each([true, false])('gets past forty individual failures (all = %s)', async (all) => {
+    for (let id = 1; id <= 45; id++) titles.push(offline(id));
+    for (let i = 0; i < 40; i++) {
+      vi.mocked(tmdbFindByImdb).mockRejectedValueOnce(new Error('invalid response'));
+    }
+    const first = await upgradeFallbackTitles({ all });
+    expect(first.errors).toHaveLength(40);
+    expect(first.films).toBe(all ? 5 : 0);
+    expect(retried).toEqual(titles.slice(0, 40).map((t) => t.id));
+    expect(marked).toEqual([]);
+
+    // Recovery on the next scan still respects the ordinary 40-title limit.
+    const later = await upgradeFallbackTitles();
+    expect(later.films).toBe(40);
+    expect(adopted.slice(0, 5).map(([id]) => id)).toEqual([41, 42, 43, 44, 45]);
+    expect(adopted[5][0]).toBe(1);
+  });
+
+  it.each([new TmdbKeyRejected(), new Unreachable('TMDB', ['example.org'])])(
+    'stops immediately on a service failure (%s)',
+    async (error) => {
+      titles.push(offline(1), offline(2));
+      vi.mocked(tmdbFindByImdb).mockRejectedValueOnce(error);
+      const result = await upgradeFallbackTitles({ all: true });
+      expect(result.errors).toHaveLength(1);
+      expect(tmdbFindByImdb).toHaveBeenCalledTimes(1);
+      expect(retried).toEqual([]);
+      expect(marked).toEqual([]);
+    }
+  );
+
+  it('reports a failed retry write and stops without looping over the same page', async () => {
+    titles.push(offline(1), offline(2));
+    vi.mocked(tmdbFindByImdb).mockRejectedValueOnce(new Error('invalid response'));
+    vi.mocked(markUpgradeChecked).mockRejectedValueOnce(new Error('database busy'));
+    const result = await upgradeFallbackTitles({ all: true });
+    expect(result.errors).toEqual(['Title 1: invalid response', 'Title 1: database busy']);
+    expect(tmdbFindByImdb).toHaveBeenCalledTimes(1);
+    expect(adopted).toEqual([]);
   });
 
   it('a title TMDB cannot place is asked once a run and stays matched', async () => {

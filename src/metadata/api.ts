@@ -194,9 +194,9 @@ export interface FallbackTitle {
 export const listFallbackTitles = (limit: number) =>
   invoke<FallbackTitle[]>('list_fallback_titles', { limit });
 
-/** TMDB had no confident answer: the title waits a month before it is asked about again. */
-export const markUpgradeChecked = (titleId: number) =>
-  invoke<void>('mark_upgrade_checked', { titleId });
+/** No confident answer waits a month. A failed lookup rejoins the back of the queue. */
+export const markUpgradeChecked = (titleId: number, retry = false) =>
+  invoke<void>('mark_upgrade_checked', { titleId, retry });
 
 /** Re-key a title to another provider's entry, in place, with its history and My list; false if that entry's row has files. */
 export const adoptProvider = (titleId: number, provider: string, providerId: string) =>

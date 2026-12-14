@@ -1027,16 +1027,25 @@ pub fn list_fallback_titles(db: tauri::State<Db>, limit: i64) -> Result<Vec<Fall
     fallback_titles(&conn, now_secs(), limit).map_err(to_string_err)
 }
 
-/// TMDB had no confident answer for this title: ask about it again in a month.
-#[tauri::command]
-pub fn mark_upgrade_checked(db: tauri::State<Db>, title_id: i64) -> Result<(), String> {
-    let conn = db.0.lock().map_err(to_string_err)?;
+/// A completed check waits a month. On an individual error, put the title just
+/// beyond the current cutoff: due again next second, behind every title due
+/// now. Don't shorten a concurrent check's wait or change an adopted title.
+fn schedule_upgrade(conn: &rusqlite::Connection, title_id: i64, now: i64, retry: bool) -> rusqlite::Result<()> {
+    let cutoff = now - UPGRADE_RECHECK_SECS;
+    let checked_at = if retry { cutoff + 1 } else { now };
     conn.execute(
-        "UPDATE titles SET upgrade_checked_at = ?2 WHERE id = ?1",
-        params![title_id, now_secs()],
-    )
-    .map_err(to_string_err)?;
+        "UPDATE titles SET upgrade_checked_at = ?2 WHERE id = ?1
+            AND provider IN ('wikidata', 'omdb', 'tvmaze', 'imdb')
+            AND (upgrade_checked_at IS NULL OR upgrade_checked_at <= ?3)",
+        params![title_id, checked_at, cutoff],
+    )?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn mark_upgrade_checked(db: tauri::State<Db>, title_id: i64, retry: bool) -> Result<(), String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    schedule_upgrade(&conn, title_id, now_secs(), retry).map_err(to_string_err)
 }
 
 /// Re-key a title to another provider's entry for the same title, in place.
@@ -1670,6 +1679,22 @@ mod tests {
         assert!(listed.iter().find(|t| t.id == 24).unwrap().by_hand);
         assert!(!listed.iter().find(|t| t.id == 21).unwrap().by_hand);
         assert_eq!(listed.iter().find(|t| t.id == 20).unwrap().year, Some(2001));
+
+        // Two individual failures at the front must let both the unseen
+        // title and the old recheck through. Even the same-second tie is stable.
+        let now = 100_000_000;
+        let queue = |at| {
+            fallback_titles(&conn, at, 10).unwrap().into_iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        for id in [21, 24] {
+            super::schedule_upgrade(&conn, id, now, true).unwrap();
+        }
+        assert_eq!(queue(now), vec![25, 20]);
+        assert_eq!(queue(now + 1), vec![25, 20, 21, 24]);
+        super::schedule_upgrade(&conn, 25, now, false).unwrap();
+        super::schedule_upgrade(&conn, 25, now + 1, true).unwrap();
+        assert_eq!(queue(now + 2), vec![20, 21, 24]);
+        assert_eq!(queue(now + super::UPGRADE_RECHECK_SECS), vec![20, 21, 24, 22, 25]);
     }
 
     #[test]

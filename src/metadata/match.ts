@@ -627,6 +627,14 @@ async function upgradeOne(
     // A refused key will be refused for every other title too, and with no
     // answer from TMDB the rest waits for a scan that has one.
     if (e instanceof TmdbKeyRejected || e instanceof Unreachable) return false;
+    // An entire page of individual failures would otherwise keep coming
+    // back ahead of the titles we haven't tried, even across ordinary scans.
+    try {
+      await markUpgradeChecked(target.id, true);
+    } catch (err) {
+      result.errors.push(`${target.title}: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
   }
   return true;
 }
