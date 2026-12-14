@@ -28,6 +28,7 @@ import {
   type ResolutionMode,
   type Screen,
   type SwitchSettings,
+  type Target,
 } from './displayMode';
 import { formatRate, getEquipment, type Equipment } from './equipment';
 import { covers, readPolicy, type DevicePolicy } from './devicePolicy';
@@ -257,6 +258,27 @@ export interface SwitchOutcome {
 let outcome: SwitchOutcome | null = null;
 export const switchOutcome = (): SwitchOutcome | null => outcome;
 
+// A read can outlive its film. Invalidate it immediately, without making
+// exit wait for slow frame detection, settings, or a monitor query.
+let generation = 0;
+export function cancelDisplayMatch(): void {
+  generation++;
+}
+export function beginDisplayMatch(): () => boolean {
+  const mine = ++generation;
+  return () => mine === generation;
+}
+
+// Native writes cannot be cancelled. Order them, including the matching
+// mpv override, so restore always runs after an already-issued switch (and
+// a subsequent match reads the restored screen). A failure frees the turn.
+let writes = Promise.resolve();
+function writeDisplay<T>(run: () => Promise<T>): Promise<T> {
+  const done = writes.then(run);
+  writes = done.then(() => undefined, () => undefined);
+  return done;
+}
+
 /**
  * Switch the screen for this film if the settings and the screen call for it.
  * Returns whether anything changed; the caller re-applies the colour-space
@@ -264,22 +286,43 @@ export const switchOutcome = (): SwitchOutcome | null => outcome;
  */
 export async function switchForFilm(
   film: Film,
-  onSwitching?: () => void | Promise<void>
+  onSwitching?: () => void | Promise<void>,
+  current = beginDisplayMatch()
 ): Promise<boolean> {
+  await writes;
+  if (!current()) return false;
   outcome = null;
-  if (bySystem()) return switchBySystem(film, onSwitching);
-  if (!(await isPictureFullscreen().catch(() => false))) return false;
+  if (bySystem()) return switchBySystem(film, current, onSwitching);
+  if (!(await isPictureFullscreen().catch(() => false)) || !current()) return false;
   const name = await pictureScreen();
   const screen = await invoke<Screen>('screen_now', { screen: name });
+  if (!current()) return false;
   const settings = await switchSettingsHere(screen);
   const target = chooseTarget(screen, film, settings);
-  if (!target) return false;
+  if (!target || !current()) return false;
   await onSwitching?.();
+  if (!current()) return false;
   console.log(
     `display: ${film.width}×${film.height} @ ${film.fps ? formatRate(film.fps) : '?'} fps${
       film.hdr ? ' HDR' : ''
     } → ${target.width}×${target.height}@${formatRate(target.rate)}${target.hdr ? ' + HDR on' : ''}`
   );
+  // The desktop can have left fullscreen on its own since our first read.
+  if (!(await isPictureFullscreen().catch(() => false))) return false;
+  const changed = await writeDisplay(async () =>
+    current() && applyMode(name, screen, target, current)
+  );
+  if (!changed || !current()) return false;
+  await sleep(SETTLE_MS);
+  return current();
+}
+
+async function applyMode(
+  name: string | null,
+  screen: Screen,
+  target: Target,
+  current: () => boolean
+): Promise<boolean> {
   const asked = { width: target.width, height: target.height, rate: target.rate };
   const linkBefore = linkName(screen as Screen & LinkOf);
   let after: Screen & LinkOf & { exact_rate: number };
@@ -292,9 +335,11 @@ export async function switchForFilm(
       screen: name,
     });
   } catch (e) {
+    if (!current()) return false;
     outcome = { asked, got: null, error: String(e), linkBefore, linkAfter: null };
     throw e;
   }
+  if (!current()) return false;
   outcome = {
     asked,
     got: { width: after.width, height: after.height, rate: after.rate },
@@ -310,34 +355,43 @@ export async function switchForFilm(
   await mpvSet('display-fps-override', after.exact_rate).catch((e) =>
     console.warn('display: could not tell mpv the new refresh rate', e)
   );
-  await sleep(SETTLE_MS);
   return true;
 }
 
 /** The same, on a system whose app is the whole screen (Android). */
 async function switchBySystem(
   film: Film,
+  current: () => boolean,
   onSwitching?: () => void | Promise<void>
 ): Promise<boolean> {
   if (!matchOn(await getSetting(DISPLAY_MATCH_KEY))) return false;
   const screen = await systemScreen();
   const target = chooseTarget(screen, film, switchSettings(true));
-  if (!target) return false;
+  if (!target || !current()) return false;
   await onSwitching?.();
+  if (!current()) return false;
   console.log(
     `display: ${film.width}×${film.height} @ ${film.fps ? formatRate(film.fps) : '?'} fps → ${
       target.width
     }×${target.height}@${formatRate(target.rate)}`
   );
-  const after = await askScreenMode(target.width, target.height, target.rate);
+  const after = await writeDisplay(async () =>
+    current() ? askScreenMode(target.width, target.height, target.rate) : null
+  );
+  if (!after || !current()) return false;
   console.log(`display: now ${after.width}×${after.height}@${formatRate(after.rate)}`);
   await sleep(SETTLE_MS);
-  return true;
+  return current();
 }
 
 /** Put the screen back as it was before the first switch. */
-export async function restoreScreen(): Promise<void> {
+export function restoreScreen(): Promise<void> {
+  cancelDisplayMatch();
   outcome = null;
+  return writeDisplay(restoreMode);
+}
+
+async function restoreMode(): Promise<void> {
   if (bySystem()) {
     await restoreScreenMode().catch((e) => console.warn('display: restore failed', e));
     return;

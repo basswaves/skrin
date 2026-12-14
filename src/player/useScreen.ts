@@ -6,7 +6,7 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import { capabilitiesNow } from '../capabilities';
 import { isTvMode } from '../ui/tv';
 import { matchHdrToDisplay } from './displayHdr';
-import { filmNow, mayswitch, restoreScreen, switchForFilm } from './displaySwitch';
+import { beginDisplayMatch, filmNow, mayswitch, restoreScreen, switchForFilm } from './displaySwitch';
 import { isPictureFullscreen, setPaused, setPictureFullscreen } from './engine';
 import type { Session } from './session';
 import { refreshStereo, stereoWantsPacking } from './stereoView';
@@ -41,7 +41,9 @@ export function useScreen({
    * film whose screen already fits is not paused at all).
    */
   const matchScreen = useCallback(async (beforeSwitch?: () => Promise<void>) => {
+    const current = beginDisplayMatch();
     const film = await filmNow(sessionRef.current.path).catch(() => 'timeout' as const);
+    if (!current()) return;
     /** The word the matching one stood in front of, put back after. */
     let covered: string | null = null;
     if (film === 'no-picture') {
@@ -67,14 +69,15 @@ export function useScreen({
           return MATCHING;
         });
         await beforeSwitch?.();
-      });
-      if (switched) await matchHdrToDisplay();
+      }, current);
+      if (switched && current()) await matchHdrToDisplay(current);
     } catch (e) {
       console.warn('display: switch failed', e);
     }
     // Only its own word goes, and what it covered comes back: the film's
     // sound cannot play, say, known from the same tracks just before.
     setNotice((n) => (n === MATCHING ? covered : n));
+    if (!current()) return;
     // The screen may now be in a frame-packing mode (stereoView.ts).
     await refreshStereo();
   }, [setNotice, sessionRef]);
@@ -113,7 +116,10 @@ export function useScreen({
       setNotice((n) => n ?? TV_FULLSCREEN_NOTICE);
       return;
     }
+    const current = beginDisplayMatch();
+    const { seq } = sessionRef.current;
     const entering = !(await isPictureFullscreen());
+    if (!current()) return;
     if (!entering) {
       await leaveFullscreen();
       // 3D is full screen only (stereoOutput.ts).
@@ -127,6 +133,7 @@ export function useScreen({
     // look at a screen that already fits (it was, ~40 ms, with the default
     // settings: resolution "auto" makes mayswitch true on every screen).
     if (!(await mayswitch().catch(() => false))) return;
+    if (!current() || sessionRef.current.seq !== seq) return;
     const wasPaused = sessionRef.current.paused;
     let pausedByUs = false;
     try {
@@ -136,7 +143,7 @@ export function useScreen({
         pausedByUs = true;
       });
     } finally {
-      if (pausedByUs) await setPaused(false);
+      if (pausedByUs && sessionRef.current.seq === seq) await setPaused(false);
     }
   }, [matchScreen, sessionRef, setNotice]);
 

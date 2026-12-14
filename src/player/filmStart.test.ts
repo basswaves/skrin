@@ -208,6 +208,14 @@ describe('starting a film on a PC with mpv', () => {
     expect(s.calls.some((c) => c.startsWith('openFile'))).toBe(false);
   });
 
+  it.each(['mayswitch', 'setPaused', 'openFile'])('cancelling during %s cannot start a late switch', async (step) => {
+    let wanted = true;
+    const s = standIn({ mayswitch: true, during: { [step]: () => (wanted = false) } });
+    await startFilm(film(), s.player, noPendingResume(), () => wanted);
+    expect(s.calls).not.toContain('matchScreen');
+    expect(s.calls).not.toContain('setPaused false');
+  });
+
   it('another film chosen during the screen switch: this one is not unpaused', async () => {
     let wanted = true;
     const s = standIn({ mayswitch: true, during: { matchScreen: () => (wanted = false) } });

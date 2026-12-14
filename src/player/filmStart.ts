@@ -179,8 +179,11 @@ export async function startFilm(
   // With display switching on and the picture full screen, the film opens
   // paused and waits for the screen — see displaySwitch.ts.
   const hold = await player.mayswitch().catch(() => false);
+  if (!stillWanted()) return;
   if (hold) await player.setPaused(true);
+  if (!stillWanted()) return;
   await player.openFile(target.path, pending.seek, pending.share);
+  if (!stillWanted()) return;
   if (hold) {
     await player.matchScreen();
     if (!stillWanted()) return;

@@ -30,7 +30,7 @@ export function hintFor(hdr: HdrState): 'yes' | 'no' {
 
 let lastLogged = '';
 
-export async function matchHdrToDisplay(): Promise<void> {
+export async function matchHdrToDisplay(current: () => boolean = () => true): Promise<void> {
   // mpv's hint; where the system shows HDR by itself there is no hint to give.
   if (capabilitiesNow()?.system_output) return;
   let display: WindowDisplay;
@@ -40,6 +40,7 @@ export async function matchHdrToDisplay(): Promise<void> {
     console.warn('display: could not ask which screen the window is on', e);
     return;
   }
+  if (!current()) return;
   const hint = hintFor(display.hdr);
   await mpvSet('target-colorspace-hint', hint);
   // Once per change, not per file: an evening of episodes would otherwise

@@ -36,7 +36,7 @@ import {
   type Gap,
 } from './decodeCheck';
 import { matchHdrToDisplay } from './displayHdr';
-import { mayswitch, restoreScreen } from './displaySwitch';
+import { beginDisplayMatch, cancelDisplayMatch, mayswitch, restoreScreen } from './displaySwitch';
 import {
   addSubtitlesBeside,
   chooseTrack,
@@ -235,7 +235,7 @@ export function usePlaybackEngine({
    * changes — so neither effect that uses it is run again for it.
    */
   const steps = useCallback(
-    (): FilmStartPlayer => ({
+    (canMatch: () => boolean = () => true): FilmStartPlayer => ({
       startEngine,
       storedProgress: getProgress,
       storedLooseProgress: getLooseProgress,
@@ -254,7 +254,7 @@ export function usePlaybackEngine({
       mayswitch,
       setPaused,
       openFile,
-      matchScreen: () => matchScreen(),
+      matchScreen: () => canMatch() ? matchScreen() : Promise.resolve(),
       nowPlaying,
       opened: (info) => dispatch({ type: 'opened', ...info }),
       addSubtitlesBeside,
@@ -296,12 +296,16 @@ export function usePlaybackEngine({
       resumeAt: target.resumeAt,
       startPaused: target.startPaused,
     };
-    startFilm(film, steps(), pending.current, () => !cancelled).catch((e) => {
+    // A restore during the open already retired this file's switch, even
+    // if the player is still mounted as the desktop comes back.
+    const player = steps(beginDisplayMatch());
+    startFilm(film, player, pending.current, () => !cancelled).catch((e) => {
       if (!cancelled) fail(e);
     });
 
     return () => {
       cancelled = true;
+      cancelDisplayMatch();
     };
   }, [
     target.path,

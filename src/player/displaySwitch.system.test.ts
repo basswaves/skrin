@@ -21,7 +21,7 @@ vi.mock('./engine', () => ({
   videoFacts: async () => null,
 }));
 
-import { switchForFilm } from './displaySwitch';
+import { restoreScreen, switchForFilm } from './displaySwitch';
 
 const mode = (width: number, height: number, rate: number) => ({
   width,
@@ -63,6 +63,17 @@ describe('matching the screen through the system', () => {
     await expect(done).resolves.toBe(true);
     expect(said).toHaveBeenCalledTimes(1);
     expect(asked).toEqual([23.976]);
+  });
+
+  it('a restore during preparation prevents a late Android mode request', async () => {
+    const now = mode(3840, 2160, 50);
+    screen.now = { ...now, gdi_name: 'display 0', hdr: 'unknown', modes: [now, mode(3840, 2160, 24)] };
+    const before = vi.fn(restoreScreen);
+    const done = switchForFilm(film, before);
+    await vi.runAllTimersAsync();
+    expect(await done).toBe(false);
+    expect(before).toHaveBeenCalledOnce();
+    expect(asked).toEqual([]);
   });
 
   it('waits for what runs before a switch (F pauses the film there) and not at all when nothing switches', async () => {
