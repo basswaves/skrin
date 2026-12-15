@@ -230,6 +230,56 @@ fn carry_dir(conn: &Connection, old_dir: &str, new_dir: &str) -> rusqlite::Resul
     Ok(())
 }
 
+/// For a whole root, checking every old directory against every live file
+/// and every profile's settings is quadratic. Read the live parents once,
+/// then use the (profile_id, dir) keys for only the rows that need moving.
+fn carry_dirs(conn: &Connection, mut dirs: HashMap<String, String>) -> rusqlite::Result<()> {
+    if dirs.len() <= 1 {
+        if let Some((old, new)) = dirs.into_iter().next() {
+            carry_dir(conn, &old, &new)?;
+        }
+        return Ok(());
+    }
+    // A library without per-folder choices needs no pass over unrelated roots.
+    let any_choices: bool = conn.query_row(
+        "SELECT EXISTS (SELECT profile_id FROM video_prefs)
+             OR EXISTS (SELECT profile_id FROM video_dismissed)",
+        [],
+        |row| row.get(0),
+    )?;
+    if !any_choices {
+        return Ok(());
+    }
+    {
+        let mut stmt = conn.prepare("SELECT parent_dir FROM media_files WHERE missing = 0")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            dirs.remove(&row.get::<_, String>(0)?);
+        }
+    }
+    for table in ["video_prefs", "video_dismissed"] {
+        let mut stmt = conn.prepare(&format!("SELECT profile_id, dir FROM {table}"))?;
+        // Finish reading before changing any keys in this table.
+        let mut moves = Vec::new();
+        {
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let dir: String = row.get(1)?;
+                if let Some((old, new)) = dirs.get_key_value(&dir) {
+                    moves.push((row.get::<_, i64>(0)?, old, new));
+                }
+            }
+        }
+        let mut update = conn.prepare(&format!(
+            "UPDATE OR IGNORE {table} SET dir = ?3 WHERE profile_id = ?1 AND dir = ?2"
+        ))?;
+        for (profile, old, new) in moves {
+            update.execute(params![profile, old, new])?;
+        }
+    }
+    Ok(())
+}
+
 // ---- "It moved": a library folder under another letter or mount (finding 5) ----
 //
 // A drive that comes back under another letter, or a disk mounted under a new
@@ -340,7 +390,7 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
             let rows = stmt.query_map([root_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(to_string_err)?;
             rows.collect::<rusqlite::Result<_>>().map_err(to_string_err)?
         };
-        let mut dirs: Vec<(String, String)> = Vec::new();
+        let mut dirs = HashMap::new();
         for (id, path, dir) in rows {
             let Some(new_path) = relocated(&old_root, &target, &path) else { continue };
             let new_dir = relocated(&old_root, &target, &dir).unwrap_or_else(|| target.clone());
@@ -353,14 +403,12 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
             )
             .map_err(to_string_err)?;
             carry_file(&tx, id, &path, &new_path).map_err(to_string_err)?;
-            if !dirs.iter().any(|(d, _)| *d == dir) {
-                dirs.push((dir, new_dir));
+            if dir != new_dir {
+                dirs.entry(dir).or_insert(new_dir);
             }
             moved.files += 1;
         }
-        for (old_dir, new_dir) in dirs {
-            carry_dir(&tx, &old_dir, &new_dir).map_err(to_string_err)?;
-        }
+        carry_dirs(&tx, dirs).map_err(to_string_err)?;
         if let Some((other, _)) = &absorb {
             tx.execute("UPDATE media_files SET root_id = ?1 WHERE root_id = ?2", params![root_id, other])
                 .map_err(to_string_err)?;
@@ -377,6 +425,88 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "manual relocation benchmark"]
+    fn bench_bulk_move() {
+        for n in [1000, 2000, 4000, 8000] {
+            for prefs in [false, true] {
+                let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+                crate::db::migrate(&conn).unwrap();
+                conn.execute_batch("PRAGMA foreign_keys=ON;
+                    INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, '/old', 'videos', 0);").unwrap();
+                conn.execute("WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i < ?1)
+                    INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
+                        size_bytes, modified_at, first_seen_at, last_seen_at)
+                    SELECT i, 1, '/old/'||i||'/film.mkv', '/old/'||i, 'film.mkv', 'mkv', 1,1,1,1 FROM seq", [n]).unwrap();
+                if prefs {
+                    conn.execute("INSERT INTO video_prefs(dir, updated_at) SELECT parent_dir, 1 FROM media_files", []).unwrap();
+                }
+                let start = std::time::Instant::now();
+                let moved = move_root(&mut conn, 1, "/new").unwrap();
+                println!("bulk: {n} prefs={prefs} {}ms", start.elapsed().as_millis());
+                assert_eq!(moved.files, n as usize);
+                if prefs {
+                    let linked: i64 = conn.query_row("SELECT COUNT(*) FROM media_files f JOIN video_prefs p ON f.parent_dir=p.dir", [], |r| r.get(0)).unwrap();
+                    assert_eq!(linked, n);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bulk_moves_keep_each_profiles_choices_and_roll_back_together() {
+        let mut lib = Lib::new(
+            "bulk-prefs",
+            &[("Shows/A/one.mkv", 1), ("Shows/A/two.mkv", 2), ("Shows/B/three.mkv", 3)],
+        );
+        let a = lib.path("Shows/A");
+        let b = lib.path("Shows/B");
+        let dest = lib.path("Moved");
+        let new_a = lib.path("Moved/A");
+        let new_b = lib.path("Moved/B");
+        lib.conn.execute("INSERT INTO profiles (id, name) VALUES (2, 'Other')", []).unwrap();
+        lib.conn.execute(
+            "INSERT INTO video_prefs (profile_id, dir, audio_lang, updated_at)
+             VALUES (1, ?1, 'eng', 0), (2, ?1, 'fra', 0), (2, ?2, 'dan', 0)",
+            params![a, new_a],
+        ).unwrap();
+        lib.conn.execute(
+            "INSERT INTO video_dismissed (profile_id, dir, dismissed_at) VALUES (2, ?1, 42)", [&b],
+        ).unwrap();
+        let choices = |conn: &Connection| {
+            let mut stmt = conn.prepare(
+                "SELECT profile_id, dir, audio_lang FROM video_prefs ORDER BY profile_id, audio_lang"
+            ).unwrap();
+            stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+                .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
+        };
+        let before = choices(&lib.conn);
+        // Still in use. Even a bulk map must leave these folders alone.
+        carry_dirs(&lib.conn, HashMap::from([
+            (a.clone(), new_a.clone()), (b.clone(), new_b.clone()),
+        ])).unwrap();
+        assert_eq!(choices(&lib.conn), before);
+        lib.conn.execute_batch(
+            "CREATE TEMP TRIGGER stop_move BEFORE UPDATE ON video_dismissed
+             BEGIN SELECT RAISE(ABORT, 'test rollback'); END;"
+        ).unwrap();
+        assert!(move_root(&mut lib.conn, 1, &dest).is_err());
+        assert_eq!(choices(&lib.conn), before);
+        lib.conn.execute_batch("DROP TRIGGER stop_move").unwrap();
+
+        assert_eq!(move_root(&mut lib.conn, 1, &dest).unwrap().files, 3);
+        // Existing destination choices win, as in the single-folder move.
+        assert_eq!(choices(&lib.conn), vec![
+            (1, new_a.clone(), "eng".into()),
+            (2, new_a, "dan".into()),
+            (2, a, "fra".into()),
+        ]);
+        let dismissed: String = lib.conn.query_row(
+            "SELECT dir FROM video_dismissed WHERE profile_id = 2 AND dismissed_at = 42", [], |r| r.get(0)
+        ).unwrap();
+        assert_eq!(dismissed, new_b);
+    }
 
     fn r(id: i64, name: &str, size: i64, modified: i64) -> Row {
         Row {
