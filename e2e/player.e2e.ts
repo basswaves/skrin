@@ -611,22 +611,6 @@ test('the credits: Up next is offered, Keep watching declines it, the end counts
     .toMatchObject({ completed: true });
 });
 
-test('OK plays the next episode directly when the countdown is held at the end', async ({ page }) => {
-  await play(page, 'series');
-  await controlsHidden(page);
-  await playheadTo(page, 1499.9);
-  const card = page.locator('.up-next');
-  await expect(card).toContainText('Play now');
-  await expect.poll(async () => (await mpv(page)).paused).toBe(true);
-  await press(page, ' ');
-  await expect(card).toContainText('Back to library');
-  await expect(card).toContainText('Play next');
-  await expect(osdFocused(page)).not.toBeAttached();
-  await press(page, 'Enter');
-  await expect.poll(async () => (await mpv(page)).path).toContain('S01E02');
-  await expect(card).toHaveCount(0);
-});
-
 test('Up next counting down: a pause holds it, going back takes it down, Cancel by remote stays', async ({
   page,
 }) => {
@@ -681,6 +665,22 @@ test('Up next counting down: a pause holds it, going back takes it down, Cancel 
   await pause(page, 2500, 'time on purpose: a cancelled count must not come back');
   await expect(card).toHaveCount(0);
   await onFirst();
+});
+
+test('OK plays the next episode directly when the countdown is held at the end', async ({ page }) => {
+  await play(page, 'series');
+  await controlsHidden(page);
+  await playheadTo(page, 1499.9);
+  const card = page.locator('.up-next');
+  await expect(card).toContainText('Play now');
+  await expect.poll(async () => (await mpv(page)).paused).toBe(true);
+  await press(page, ' ');
+  await expect(card).toContainText('Back to library');
+  await expect(card).toContainText('Play next');
+  await expect(osdFocused(page)).not.toBeAttached();
+  await press(page, 'Enter');
+  await expect.poll(async () => (await mpv(page)).path).toContain('S01E02');
+  await expect(card).toHaveCount(0);
 });
 
 test('the film: the scene after the credits is offered, and the end goes back to the library', async ({
