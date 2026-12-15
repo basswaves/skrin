@@ -319,6 +319,7 @@ pub async fn check_library_root_move(
 #[tauri::command]
 pub async fn move_library_root(
     db: tauri::State<'_, Db>,
+    jobs: tauri::State<'_, crate::jobs::Jobs>,
     id: i64,
     path: String,
 ) -> Result<crate::following::Moved, String> {
@@ -326,8 +327,22 @@ pub async fn move_library_root(
     if !crate::jobs::off_main(move || Ok(crate::files::is_dir(std::path::Path::new(&probe)))).await? {
         return Err(format!("not a directory: {path}"));
     }
+    move_when_idle(&db, &jobs, id, &path)
+}
+
+fn move_when_idle(
+    db: &Db,
+    jobs: &crate::jobs::Jobs,
+    id: i64,
+    path: &str,
+) -> Result<crate::following::Moved, String> {
+    // scan_all snapshots each root before walking it on a separate
+    // connection. A move between batches would put the same ID under
+    // a new path while the scanner still writes from the old one.
+    let _running = jobs.try_start(crate::jobs::Job::Scan)
+        .ok_or("A library scan or folder move is in progress. Try moving this folder again when it finishes.")?;
     let mut conn = db.0.lock().map_err(to_string_err)?;
-    crate::following::move_root(&mut conn, id, &path)
+    crate::following::move_root(&mut conn, id, path)
 }
 
 /// A Movies folder becomes a TV folder or the other way round (GitHub #26).
@@ -697,6 +712,52 @@ mod tests {
         let mut stmt = conn.prepare("SELECT id, root_id FROM media_files ORDER BY id").unwrap();
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         rows.map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn a_move_waits_for_the_scanners_root_snapshot_to_retire() {
+        use crate::jobs::{Job, Jobs};
+        use super::{Db, move_when_idle};
+
+        let folder = std::env::temp_dir().join(format!("skrin-move-scan-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let old = folder.join("Old");
+        let new = folder.join("New");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        for root in [&old, &new] {
+            std::fs::write(root.join("Film.mkv"), b"film").unwrap();
+        }
+        let path = folder.join("library.db");
+        let conn = crate::db::open(&path).unwrap();
+        conn.execute(
+            "INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, ?1, 'movies', 0)",
+            [old.to_string_lossy().as_ref()],
+        ).unwrap();
+        let db = Db(std::sync::Mutex::new(conn));
+        let mut scan = crate::db::open_secondary(&path).unwrap();
+        crate::scanner::scan_all(&mut scan).unwrap();
+        let snapshot = |conn: &rusqlite::Connection| {
+            conn.query_row("SELECT path FROM library_roots WHERE id = 1", [], |r| r.get::<_, String>(0)).unwrap()
+        };
+        let jobs = Jobs::default();
+        let running = jobs.try_start(Job::Scan).unwrap();
+        let before = snapshot(&scan);
+        let ids = root_ids_of_files(&scan);
+        assert_eq!(ids.len(), 1);
+        assert!(move_when_idle(&db, &jobs, 1, &new.to_string_lossy()).is_err());
+        assert_eq!(snapshot(&scan), before);
+        drop(running);
+
+        move_when_idle(&db, &jobs, 1, &new.to_string_lossy()).unwrap();
+        let _next = jobs.try_start(Job::Scan).unwrap();
+        let report = crate::scanner::scan_all(&mut scan).unwrap();
+        assert_eq!((report.files_added, report.files_missing), (0, 0));
+        assert_eq!(root_ids_of_files(&scan), ids);
+        assert_eq!(snapshot(&scan), new.to_string_lossy());
+        drop(scan);
+        drop(db);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     /// The point of merging rather than remove-and-add: the files keep their
