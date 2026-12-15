@@ -714,6 +714,35 @@ mod tests {
         rows.map(|r| r.unwrap()).collect()
     }
 
+    /// The point of merging rather than remove-and-add: the files keep their
+    /// ids, so what is recorded about them (a resume point here) survives.
+    #[test]
+    fn merging_keeps_the_files_and_their_history() {
+        let mut conn = library();
+        let inside = roots_inside(&conn, r"D:\Media").unwrap();
+        assert_eq!(inside.len(), 3);
+
+        // The film folder is a different kind, so the whole merge is refused
+        // and nothing changes.
+        let refused = merge_roots(&mut conn, r"D:\Media", "tv", None).unwrap_err();
+        assert!(refused.contains("movies library folder"), "got {refused}");
+        assert_eq!(root_ids_of_files(&conn), vec![(1, 1), (2, 2), (3, 3)]);
+
+        conn.execute("DELETE FROM library_roots WHERE id = 3", []).unwrap();
+        // A typed name is kept through the merge (S5: it was lost).
+        let id = merge_roots(&mut conn, r"D:\Media", "tv", Some(" Home videos ")).unwrap();
+        assert_eq!(root_ids_of_files(&conn), vec![(1, id), (2, id)]);
+        let name: Option<String> =
+            conn.query_row("SELECT name FROM library_roots WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!(name.as_deref(), Some("Home videos"));
+        let roots: i64 = conn.query_row("SELECT COUNT(*) FROM library_roots", [], |r| r.get(0)).unwrap();
+        assert_eq!(roots, 1);
+        let position: f64 = conn
+            .query_row("SELECT position_secs FROM playback_state WHERE file_id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(position, 812.5);
+    }
+
     #[test]
     fn a_move_waits_for_the_scanners_root_snapshot_to_retire() {
         use crate::jobs::{Job, Jobs};
@@ -758,35 +787,6 @@ mod tests {
         drop(scan);
         drop(db);
         std::fs::remove_dir_all(folder).unwrap();
-    }
-
-    /// The point of merging rather than remove-and-add: the files keep their
-    /// ids, so what is recorded about them (a resume point here) survives.
-    #[test]
-    fn merging_keeps_the_files_and_their_history() {
-        let mut conn = library();
-        let inside = roots_inside(&conn, r"D:\Media").unwrap();
-        assert_eq!(inside.len(), 3);
-
-        // The film folder is a different kind, so the whole merge is refused
-        // and nothing changes.
-        let refused = merge_roots(&mut conn, r"D:\Media", "tv", None).unwrap_err();
-        assert!(refused.contains("movies library folder"), "got {refused}");
-        assert_eq!(root_ids_of_files(&conn), vec![(1, 1), (2, 2), (3, 3)]);
-
-        conn.execute("DELETE FROM library_roots WHERE id = 3", []).unwrap();
-        // A typed name is kept through the merge (S5: it was lost).
-        let id = merge_roots(&mut conn, r"D:\Media", "tv", Some(" Home videos ")).unwrap();
-        assert_eq!(root_ids_of_files(&conn), vec![(1, id), (2, id)]);
-        let name: Option<String> =
-            conn.query_row("SELECT name FROM library_roots WHERE id = ?1", [id], |r| r.get(0)).unwrap();
-        assert_eq!(name.as_deref(), Some("Home videos"));
-        let roots: i64 = conn.query_row("SELECT COUNT(*) FROM library_roots", [], |r| r.get(0)).unwrap();
-        assert_eq!(roots, 1);
-        let position: f64 = conn
-            .query_row("SELECT position_secs FROM playback_state WHERE file_id = 1", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(position, 812.5);
     }
 
     /// GitHub #26: a folder added as TV by mistake becomes Movies. What the
