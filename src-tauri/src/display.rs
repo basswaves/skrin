@@ -103,6 +103,27 @@ pub struct Original {
     pub link: Option<String>,
 }
 
+/// Only one original is persisted. Before touching a second output, put
+/// the first back. If that fails, keep its recovery record and leave the
+/// second output alone. The caller holds TURN throughout the handoff.
+#[cfg(any(windows, target_os = "linux", test))]
+fn original_for_target(
+    saved: Option<Original>,
+    target: &str,
+    restore_previous: impl FnOnce(Original) -> Result<(), String>,
+) -> Result<Option<Original>, String> {
+    if target.is_empty() {
+        return Err("Could not identify the display to switch.".into());
+    }
+    match saved {
+        Some(original) if original.gdi_name != target => {
+            restore_previous(original)?;
+            Ok(None)
+        }
+        same => Ok(same),
+    }
+}
+
 fn load_original(app: &tauri::AppHandle) -> Option<Original> {
     use tauri::Manager;
     let db = app.state::<crate::library::Db>();
@@ -207,6 +228,13 @@ pub async fn switch_screen(
         {
             let hwnd = window.hwnd().map_err(|e| e.to_string())?;
             let gdi = crate::equipment::win::monitor_of(hwnd);
+            let saved = original_for_target(load_original(&app), &gdi, |old| {
+                restore_locked(&app, old)?;
+                if crate::equipment::win::monitor_of(hwnd) != gdi {
+                    return Err("The player moved to another display during restoration.".into());
+                }
+                Ok(())
+            })?;
             let before = win::screen_now(&gdi)?;
             let hdr_change = hdr.filter(|&on| match before.hdr {
                 HdrState::On => !on,
@@ -217,7 +245,7 @@ pub async fn switch_screen(
             // Saved first, and only the first time: a second switch within
             // the same film must not overwrite the desktop's own mode with
             // the one the first switch made.
-            let mut original = load_original(&app).unwrap_or(Original {
+            let mut original = saved.unwrap_or(Original {
                 gdi_name: gdi.clone(),
                 width: before.width,
                 height: before.height,
@@ -275,15 +303,25 @@ pub async fn switch_screen(
         #[cfg(target_os = "linux")]
         {
             let _ = window;
-            let (before, colour) = linux::screen_now(screen.as_deref())?;
-            let gdi = before.gdi_name.clone();
+            let mut current = linux::screen_now(screen.as_deref())?;
+            let gdi = current.0.gdi_name.clone();
+            let saved = original_for_target(load_original(&app), &gdi, |old| {
+                restore_locked(&app, old)?;
+                // A layout change can affect the other outputs too.
+                current = linux::screen_now(Some(&gdi))?;
+                if current.0.gdi_name != gdi {
+                    return Err(format!("Display {gdi} is no longer available."));
+                }
+                Ok(())
+            })?;
+            let (before, colour) = current;
             let hdr_change = hdr.filter(|&on| match before.hdr {
                 HdrState::On => !on,
                 HdrState::Off => on,
                 _ => false,
             });
             // Saved first, and only the first time, as on Windows.
-            let mut original = load_original(&app).unwrap_or(Original {
+            let mut original = saved.unwrap_or(Original {
                 gdi_name: gdi.clone(),
                 width: before.width,
                 height: before.height,
@@ -335,6 +373,12 @@ pub async fn switch_screen(
 pub fn restore(app: &tauri::AppHandle) -> Result<bool, String> {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let Some(original) = load_original(app) else { return Ok(false) };
+    restore_locked(app, original)?;
+    Ok(true)
+}
+
+// Called by both restore and switch_screen, with TURN already held.
+fn restore_locked(app: &tauri::AppHandle, original: Original) -> Result<(), String> {
     #[cfg(windows)]
     {
         let gdi = &original.gdi_name;
@@ -401,8 +445,7 @@ pub fn restore(app: &tauri::AppHandle) -> Result<bool, String> {
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     let _ = original;
-    save_original(app, None)?;
-    Ok(true)
+    save_original(app, None)
 }
 
 #[tauri::command]
@@ -517,7 +560,36 @@ pub(crate) mod linux;
 
 #[cfg(test)]
 mod signal_tests {
-    use super::same_signal;
+    use super::{original_for_target, same_signal, Original};
+
+    #[test]
+    fn switching_monitors_restores_the_previous_original_first() {
+        let first = Original {
+            gdi_name: "A".into(),
+            width: 3840,
+            height: 2160,
+            hz: 60,
+            hdr_on: Some(true),
+            signal: Some((3840, 2160, 59.94)),
+            color_mode: Some(1),
+            link: None,
+        };
+        assert!(original_for_target(Some(first.clone()), "", |_| panic!("unknown output")).is_err());
+        let same = original_for_target(Some(first.clone()), "A", |_| panic!("same output")).unwrap();
+        assert_eq!(same.as_ref(), Some(&first));
+
+        let mut restored = Vec::new();
+        let saved = original_for_target(same, "B", |old| {
+            restored.push(old);
+            Ok(())
+        }).unwrap();
+        assert_eq!(restored.as_slice(), std::slice::from_ref(&first));
+        assert_eq!(saved, None, "B must save its own desktop and HDR");
+
+        let failed = original_for_target(Some(first), "B", |_| Err("A is offline".into()));
+        assert_eq!(failed.unwrap_err(), "A is offline");
+        assert_eq!(original_for_target(None, "B", |_| panic!("nothing saved")).unwrap(), None);
+    }
 
     #[test]
     fn a_full_screen_window_takes_the_screens_new_bounds() {
