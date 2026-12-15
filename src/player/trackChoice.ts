@@ -253,6 +253,29 @@ export function chooseTracks(
   );
 }
 
+/**
+ * The first choice for a title or Videos folder stores both tracks. For the
+ * side the viewer did not change, keep what is playing, as on the title page
+ * (trackPick.ts). A forced line alone is still full subtitles off.
+ */
+export function currentTrackPrefs(
+  prefs: TitlePrefs,
+  tracks: Track[],
+  aid: number | null,
+  sid: number | null,
+  subVisible: boolean
+): TitlePrefs {
+  if (prefs.chosen) return prefs;
+  const audio = tracks.find((t) => t.type === 'audio' && t.id === aid);
+  const sub = tracks.find((t) => t.type === 'sub' && t.id === sid);
+  const enabled = subVisible && !sub?.forced;
+  return {
+    audio_lang: audio?.lang ?? null,
+    sub_lang: enabled ? sub?.lang ?? null : null,
+    sub_enabled: enabled,
+  };
+}
+
 // ---- said in the stats panel ---------------------------------------------------
 
 /** One track as playing now, and why it is the one. */

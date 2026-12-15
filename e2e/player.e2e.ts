@@ -958,6 +958,27 @@ test('subtitle size and a dark box, by remote, kept for this screen', async ({ p
     .toContain('"size":"large","box":true');
 });
 
+test('changing only audio keeps subtitles off on the next episode', async ({ page }) => {
+  await play(page, 'series', async (p) => {
+    await call(p, '/src/metadata/api.ts', 'setSetting', 'lang_subs', 'off');
+    await call(p, '/src/metadata/api.ts', 'setSetting', 'forced_subs', 'off');
+  });
+  const visibility = async () => (await sets(page)).filter((s) => s.startsWith('sub-visibility='));
+  await expect.poll(visibility).toContain('sub-visibility=no');
+  const panel = await openTrackPanel(page);
+  await pressInPanel(page, panel.locator('.track-option', { hasText: 'Commentary with the director' }));
+  await expect.poll(() => sets(page)).toContain('aid=2');
+  const prefs = () => call<{ audio_lang: string }>(page, '/src/player/api.ts', 'getTitlePrefs', 1);
+  await expect.poll(prefs).toMatchObject({ audio_lang: 'eng' });
+  await press(page, 'Escape');
+  const before = (await visibility()).length;
+  await remoteKey(page, 'MediaTrackNext');
+  await expect.poll(async () => (await mpv(page)).path).toContain('S01E02');
+  await expect.poll(async () => (await visibility()).length).toBeGreaterThan(before);
+  expect((await visibility()).at(-1)).toBe('sub-visibility=no');
+  expect(await prefs()).toMatchObject({ sub_enabled: false });
+});
+
 test('second subtitles at the top, by remote, remembered for the show and cleared', async ({ page }) => {
   await play(page, 'series');
   // None remembered: mpv is told so, or it would keep the last file's number.

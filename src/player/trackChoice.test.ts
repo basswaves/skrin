@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseTracks as choose } from './trackChoice';
+import { chooseTracks as choose, currentTrackPrefs } from './trackChoice';
 import type { Track } from './engine';
 
 const t = (id: number, type: string, lang: string | undefined, extra: Partial<Track> = {}): Track => ({
@@ -29,6 +29,32 @@ function chooseTracks(...args: Parameters<typeof choose>) {
   const { why: _why, ...rest } = choose(...args);
   return rest;
 }
+
+describe('currentTrackPrefs', () => {
+  const none = { audio_lang: null, sub_lang: null, sub_enabled: true, chosen: false };
+
+  it('keeps the playing languages when first choosing the other track', () => {
+    expect(currentTrackPrefs(none, film, 2, 3, true)).toEqual({
+      audio_lang: 'nor', sub_lang: 'eng', sub_enabled: true,
+    });
+  });
+
+  it('does not turn a hidden or forced track into a full subtitle preference', () => {
+    for (const prefs of [
+      currentTrackPrefs(none, film, 1, 4, false),
+      currentTrackPrefs(none, film, 2, 5, true),
+    ]) {
+      expect(prefs).toMatchObject({ sub_enabled: false, sub_lang: null });
+      const saved = { ...prefs, chosen: true };
+      expect(chooseTracks(film, saved, { ...norwegian, forced: false }).subVisible).toBe(false);
+    }
+  });
+
+  it('retains an explicit choice even when this episode lacks those tracks', () => {
+    const saved = { chosen: true, audio_lang: 'dan', sub_lang: 'fra', sub_enabled: true, sub2_lang: 'nor' };
+    expect(currentTrackPrefs(saved, film, 1, null, false)).toEqual(saved);
+  });
+});
 
 describe('chooseTracks', () => {
   it('shows Norwegian subtitles under English audio by default', () => {

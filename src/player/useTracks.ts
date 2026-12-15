@@ -28,6 +28,7 @@ import { describeTrack, secondTrackFor } from './tracks';
 import {
   chooseTracks,
   clearTrackReasons,
+  currentTrackPrefs,
   forcedTrack,
   readLanguageDefaults,
   setTrackReason,
@@ -239,10 +240,11 @@ export function useTracks({
 
         const current = await prefsOf(target.titleId, videoFile);
         if (current) {
+          const first = currentTrackPrefs(current, tracks, aid, sid, subVisible);
           await storePrefs(target.titleId, videoFile, {
-            audio_lang: kind === 'audio' ? (track?.lang ?? null) : current.audio_lang,
-            sub_lang: kind === 'sub' ? (track?.lang ?? null) : current.sub_lang,
-            sub_enabled: kind === 'sub' ? track !== null : current.sub_enabled,
+            audio_lang: kind === 'audio' ? (track?.lang ?? null) : first.audio_lang,
+            sub_lang: kind === 'sub' ? (track?.lang ?? null) : first.sub_lang,
+            sub_enabled: kind === 'sub' ? track !== null : first.sub_enabled,
             sub2_lang: clearsSecond ? null : (current.sub2_lang ?? null),
           });
         }
@@ -250,7 +252,7 @@ export function useTracks({
         fail(e);
       }
     },
-    [target.titleId, videoFile, fail, sid2]
+    [target.titleId, videoFile, fail, sid2, tracks, aid, sid, subVisible]
   );
 
   /** The second subtitles, or none; remembered for the whole title. */
@@ -261,17 +263,7 @@ export function useTracks({
         setSid2(track?.id ?? null);
         const current = await prefsOf(target.titleId, videoFile);
         if (current) {
-          // Nothing chosen here yet: keep what is playing now as the choice,
-          // or saving the second would replace the defaults with nothing.
-          const langOf = (type: string, id: number | null) =>
-            tracks.find((t) => t.type === type && t.id === id)?.lang ?? null;
-          const first = current.chosen
-            ? current
-            : {
-                audio_lang: langOf('audio', aid),
-                sub_lang: langOf('sub', sid),
-                sub_enabled: subVisible,
-              };
+          const first = currentTrackPrefs(current, tracks, aid, sid, subVisible);
           await storePrefs(target.titleId, videoFile, {
             audio_lang: first.audio_lang,
             sub_lang: first.sub_lang,
