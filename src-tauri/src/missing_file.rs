@@ -204,13 +204,25 @@ pub fn remove(conn: &Connection, file_id: i64) -> Result<(), String> {
 /// One complete directory listing also covers every descendant. Do not
 /// probe thousands of absent files over SMB, or mistake a failed listing
 /// for an empty one. Local read_dir must not skip inaccessible entries.
-fn still_empty(folder: &str) -> Result<(), String> {
+fn still_empty(folder: &str, roots: &std::collections::HashMap<i64, String>) -> Result<(), String> {
     let empty = if crate::netshare::is_share_path(folder) {
         crate::netshare::list(folder).map(|entries| entries.is_empty())
     } else {
         match std::fs::read_dir(folder) {
             Ok(mut entries) => entries.next().transpose().map(|entry| entry.is_none()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            // A pending notice can outlive its drive. Only accept a deleted
+            // subfolder if each owning root still yields a readable entry.
+            // An explicitly listed empty folder needs no such inference.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                for root in roots.values() {
+                    if crate::netshare::is_share_path(root)
+                        || !std::fs::read_dir(root).is_ok_and(|mut entries| matches!(entries.next(), Some(Ok(_))))
+                    {
+                        return Err(format!("Skrin cannot reach {root} now. Nothing was removed."));
+                    }
+                }
+                Ok(true)
+            }
             Err(e) => Err(e),
         }
     };
@@ -237,37 +249,40 @@ fn remove_emptied(db: &Db, folder: &str) -> Result<usize, String> {
 fn remove_after_check(
     db: &Db,
     folder: &str,
-    check: impl FnOnce(&str) -> Result<(), String>,
+    check: impl FnOnce(&str, &std::collections::HashMap<i64, String>) -> Result<(), String>,
 ) -> Result<usize, String> {
     if folder.is_empty() {
         return Err("Choose a folder first.".into());
     }
     let dir = Path::new(folder);
-    let candidates = {
+    let (candidates, roots) = {
         let conn = db.0.lock().map_err(to_string_err)?;
         let mut stmt = conn
-            .prepare("SELECT id, path, last_seen_at FROM media_files WHERE missing = 0")
+            .prepare(
+                "SELECT m.id, m.path, m.last_seen_at, m.root_id, r.path
+                   FROM media_files m JOIN library_roots r ON r.id = m.root_id
+                  WHERE m.missing = 0",
+            )
             .map_err(to_string_err)?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, i64>(2)?,
-                ))
-            })
-            .map_err(to_string_err)?;
+        let mut rows = stmt.query([]).map_err(to_string_err)?;
         let mut candidates = Vec::new();
-        for row in rows {
-            let (id, path, seen) = row.map_err(to_string_err)?;
+        let mut roots = std::collections::HashMap::new();
+        while let Some(row) = rows.next().map_err(to_string_err)? {
+            let path: String = row.get(1).map_err(to_string_err)?;
             if Path::new(&path).starts_with(dir) {
-                candidates.push((id, path, seen));
+                let id: i64 = row.get(0).map_err(to_string_err)?;
+                let seen: i64 = row.get(2).map_err(to_string_err)?;
+                let root_id: i64 = row.get(3).map_err(to_string_err)?;
+                if let std::collections::hash_map::Entry::Vacant(entry) = roots.entry(root_id) {
+                    entry.insert(row.get::<_, String>(4).map_err(to_string_err)?);
+                }
+                candidates.push((id, path, seen, root_id));
             }
         }
-        candidates
+        (candidates, roots)
     };
 
-    check(folder)?;
+    check(folder, &roots)?;
 
     let mut conn = db.0.lock().map_err(to_string_err)?;
     let tx = conn.transaction().map_err(to_string_err)?;
@@ -276,12 +291,13 @@ fn remove_after_check(
         let mut mark = tx
             .prepare(
                 "UPDATE media_files SET missing = 1
-             WHERE id = ?1 AND path = ?2 AND last_seen_at = ?3 AND missing = 0",
+             WHERE id = ?1 AND path = ?2 AND last_seen_at = ?3 AND missing = 0
+               AND root_id = ?4 AND EXISTS (SELECT 1 FROM library_roots WHERE id = ?4 AND path = ?5)",
             )
             .map_err(to_string_err)?;
-        for (id, path, seen) in candidates {
+        for (id, path, seen, root_id) in candidates {
             count += mark
-                .execute(params![id, path, seen])
+                .execute(params![id, path, seen, root_id, roots[&root_id]])
                 .map_err(to_string_err)?;
         }
     }
@@ -537,7 +553,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        let count = remove_after_check(&db, folder, |_| {
+        let count = remove_after_check(&db, folder, |_, _| {
             db.0.try_lock()
                 .unwrap()
                 .execute(
@@ -556,6 +572,49 @@ mod tests {
                 .unwrap(),
             b
         );
+    }
+
+    #[test]
+    fn a_pending_empty_folder_notice_cannot_hide_files_on_an_offline_root() {
+        let mut lib = Lib::new(
+            "pending-empty",
+            &[
+                ("Films/Gone/A.mkv", 3),
+                ("Films/Gone/B.mkv", 4),
+                ("Films/Gone/C.mkv", 5),
+                ("Films/Keep.mkv", 6),
+            ],
+        );
+        let folder = lib.path("Films/Gone");
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        let report = crate::scanner::scan_all(&mut lib.conn).unwrap();
+        assert_eq!(report.errors, vec![format!("folder now empty: 3 :: {folder}")]);
+
+        let db = Db(std::sync::Mutex::new(Connection::open(lib.dir.join("library.db")).unwrap()));
+        let root = lib.path("Films");
+        let offline = lib.path("Disconnected");
+        std::fs::rename(&root, &offline).unwrap();
+        let result = remove_emptied(&db, &folder);
+        let hidden = || {
+            lib.conn
+                .query_row("SELECT COUNT(*) FROM media_files WHERE missing = 1", [], |r| r.get::<_, i64>(0))
+                .unwrap()
+        };
+        assert_eq!(hidden(), 0);
+        assert!(result.is_err());
+
+        // A disconnected mount can also leave an empty directory behind.
+        std::fs::create_dir(&root).unwrap();
+        assert!(remove_emptied(&db, &folder).is_err());
+        assert_eq!(hidden(), 0);
+        std::fs::remove_dir(&root).unwrap();
+
+        // Once the root is back, deleting the empty folder is intentional.
+        std::fs::rename(&offline, &root).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(remove_emptied(&db, &folder).unwrap(), 3);
+        assert_eq!(hidden(), 3);
     }
 
     /// GitHub #33: the folder the scan says is empty, taken out in one press,
