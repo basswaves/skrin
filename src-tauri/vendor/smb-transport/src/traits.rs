@@ -148,6 +148,12 @@ pub trait SmbTransportRead: Send {
         Ok(data)
     }
 
+    /// A duplicate socket for interrupting blocking TCP I/O before joining workers.
+    #[cfg(not(feature = "async"))]
+    fn shutdown_socket(&self) -> Result<Option<std::net::TcpStream>> {
+        Ok(None)
+    }
+
     /// For synchronous implementations, sets the read timeout for the connection.
     /// This is useful when polling for messages.
     #[cfg(not(feature = "async"))]

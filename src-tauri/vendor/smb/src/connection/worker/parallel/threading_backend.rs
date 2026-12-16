@@ -15,6 +15,7 @@ pub struct ThreadingBackend {
     /// The loops' handles for the worker.
     loop_handles: Mutex<Option<(JoinHandle<()>, JoinHandle<()>)>>,
     stopped: AtomicBool,
+    shutdown_socket: Option<std::net::TcpStream>,
 }
 
 impl ThreadingBackend {
@@ -52,7 +53,12 @@ impl ThreadingBackend {
             }
         }
         log::debug!("Receive loop finished. Cleaning up.");
+        // receive_next checks this flag under the same lock. No waiter may
+        // register after the receiver has drained the pending requests.
         if let Ok(mut state) = self.worker.state.lock() {
+            self.worker
+                .stopped
+                .store(true, std::sync::atomic::Ordering::SeqCst);
             for (_, tx) in state.awaiting.drain() {
                 let _notify_result = tx.send(Err(Error::ConnectionStopped));
             }
@@ -109,7 +115,9 @@ impl MultiWorkerBackend for ThreadingBackend {
         Self: std::fmt::Debug,
         Self::AwaitingNotifier: std::fmt::Debug,
     {
+        let (rtransport, wtransport) = transport.split()?;
         let backend = Arc::new(Self {
+            shutdown_socket: rtransport.shutdown_socket()?,
             worker,
             loop_handles: Mutex::new(None),
             stopped: AtomicBool::new(false),
@@ -117,7 +125,6 @@ impl MultiWorkerBackend for ThreadingBackend {
 
         // Start the worker loops - send and receive.
         let backend_receive = backend.clone();
-        let (rtransport, wtransport) = transport.split()?;
         let backend_send = backend.clone();
 
         rtransport.set_read_timeout(Self::READ_POLL_TIMEOUT)?;
@@ -148,8 +155,14 @@ impl MultiWorkerBackend for ThreadingBackend {
             .take()
             .ok_or(Error::ConnectionStopped)?;
 
+        // The poll timeout deliberately preserves partial frames. Interrupt
+        // both halves so a silent peer cannot hold the joins below.
+        if let Some(socket) = &self.shutdown_socket {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+
         // wake up the sender to stop the loop.
-        self.worker.sender.send(None).unwrap();
+        let _ = self.worker.sender.send(None);
 
         // Join the threads.
         handles

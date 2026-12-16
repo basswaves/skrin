@@ -1,3 +1,4 @@
+#[cfg(feature = "async")]
 use crate::sync_helpers::*;
 use maybe_async::*;
 

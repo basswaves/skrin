@@ -75,8 +75,10 @@ impl<T> Mutex<T> {
 
 #[cfg(not(feature = "async"))]
 pub struct Semaphore {
-    inner: std::sync::Mutex<u32>,
+    // None permanently retires the connection. Late replies cannot reopen it.
+    inner: std::sync::Mutex<Option<u32>>,
     condvar: std::sync::Condvar,
+    timeout: std::time::Duration,
 }
 
 #[cfg(not(feature = "async"))]
@@ -96,38 +98,54 @@ impl std::fmt::Display for AcquireError {
 impl Semaphore {
     pub fn new(value: u32) -> Self {
         Self {
-            inner: std::sync::Mutex::new(value),
+            inner: std::sync::Mutex::new(Some(value)),
             condvar: std::sync::Condvar::new(),
+            timeout: std::time::Duration::ZERO,
         }
     }
 
     pub fn acquire(&self) -> Result<SemaphorePermit<'_>, AcquireError> {
-        let mut guard = self.inner.lock().unwrap();
-        while *guard == 0 {
-            guard = self.condvar.wait(guard).unwrap();
-        }
-        *guard -= 1;
-        Ok(SemaphorePermit {
-            sem: self,
-            count: 1,
-        })
+        self.acquire_many(1)
+    }
+
+    pub fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    pub fn close(&self) {
+        *self.inner.lock().unwrap() = None;
+        self.condvar.notify_all();
     }
 
     pub fn acquire_many(&self, count: u32) -> Result<SemaphorePermit<'_>, AcquireError> {
         let guard = self.inner.lock().unwrap();
-        let mut guard = self.condvar.wait_while(guard, |c| *c < count).unwrap();
-        *guard -= count;
+        let short = |c: &mut Option<u32>| c.is_some_and(|n| n < count);
+        // A request can exceed the available credits even with no response
+        // in flight. Use the configured bound (zero means wait indefinitely).
+        let mut guard = if self.timeout.is_zero() {
+            self.condvar.wait_while(guard, short).unwrap()
+        } else {
+            self.condvar
+                .wait_timeout_while(guard, self.timeout, short)
+                .unwrap()
+                .0
+        };
+        let available = guard.as_mut().ok_or(AcquireError)?;
+        *available = available.checked_sub(count).ok_or(AcquireError)?;
         Ok(SemaphorePermit { sem: self, count })
     }
 
     pub fn add_permits(&self, count: usize) {
         let mut guard = self.inner.lock().unwrap();
-        *guard += count as u32;
+        if let Some(available) = guard.as_mut() {
+            *available += count as u32;
+        }
         self.condvar.notify_all();
     }
 
     pub fn available_permits(&self) -> usize {
-        *self.inner.lock().unwrap() as usize
+        self.inner.lock().unwrap().unwrap_or(0) as usize
     }
 }
 

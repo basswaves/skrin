@@ -166,6 +166,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # A crates.io dependency replaced by a patched copy; vendor/README.md says
 # what changed and when it can go.
 [patch.crates-io]
+smb = { path = "vendor/smb" }
 smb-transport = { path = "vendor/smb-transport" }
 
 # Every crate Kinema uses is built as a release build is, even in a debug

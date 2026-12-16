@@ -52,10 +52,7 @@ impl Connection {
     ) -> crate::Result<Self> {
         config.validate()?;
         Ok(Connection {
-            handler: HandlerReference::new(ConnectionMessageHandler::new(
-                client_guid,
-                config.credits_backlog,
-            )),
+            handler: HandlerReference::new(ConnectionMessageHandler::new(client_guid, &config)),
             config,
             server_name: server_name.to_string(),
             server_address,
@@ -176,6 +173,11 @@ impl Connection {
     ///
     /// See also [`Client::close`][`crate::Client::close`].
     pub async fn close(&self) -> crate::Result<()> {
+        #[cfg(feature = "multi_threaded")]
+        {
+            self.handler.curr_credits.close();
+            self.handler.stop_notify();
+        }
         match self.handler.worker() {
             Some(c) => c.stop().await,
             None => Ok(()),
@@ -568,13 +570,16 @@ pub(crate) struct ConnectionMessageHandler {
 }
 
 impl ConnectionMessageHandler {
-    fn new(client_guid: Guid, credits_backlog: Option<u16>) -> ConnectionMessageHandler {
+    fn new(client_guid: Guid, config: &ConnectionConfig) -> ConnectionMessageHandler {
         ConnectionMessageHandler {
             client_guid,
             worker: OnceCell::new(),
             conn_info: OnceCell::new(),
-            credits_backlog: credits_backlog.unwrap_or(128),
+            credits_backlog: config.credits_backlog.unwrap_or(128),
+            #[cfg(not(feature = "multi_threaded"))]
             curr_credits: Semaphore::new(1),
+            #[cfg(feature = "multi_threaded")]
+            curr_credits: Semaphore::new(1).with_timeout(config.timeout()),
             curr_msg_id: AtomicU64::new(0),
             credit_pool: AtomicU16::new(1),
             #[cfg(not(feature = "single_threaded"))]
@@ -776,31 +781,48 @@ impl MessageHandler for ConnectionMessageHandler {
             ));
         }
 
-        self.worker
+        let sent = self
+            .worker
             .get()
             .ok_or(Error::InvalidState("Worker is uninitialized".into()))?
             .send(msg)
-            .await
+            .await;
+        #[cfg(feature = "multi_threaded")]
+        if sent.is_err() && !is_cancel {
+            self.curr_credits.close();
+        }
+        sent
     }
 
     #[maybe_async]
     async fn recvo(&self, options: ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
-        let msg = self.worker.get().unwrap().receive(&options).await?;
-
-        // Command matching (if needed).
-        if let Some(cmd) = options.cmd
-            && msg.message.header.command != cmd
-        {
-            return Err(Error::UnexpectedMessageCommand(msg.message.header.command));
+        // Without a verified response the spent credit cannot be returned.
+        // Wake blocked callers, including CLOSE on the last file. Normal SMB
+        // status errors below carry valid credits and keep the connection.
+        let response = self
+            .worker
+            .get()
+            .unwrap()
+            .receive(&options)
+            .await
+            .and_then(|msg| {
+                if let Some(cmd) = options.cmd
+                    && msg.message.header.command != cmd
+                {
+                    return Err(Error::UnexpectedMessageCommand(msg.message.header.command));
+                }
+                if !msg.message.header.flags.server_to_redir() {
+                    return Err(Error::InvalidMessage(
+                        "Expected server-to-redir message".into(),
+                    ));
+                }
+                Ok(msg)
+            });
+        #[cfg(feature = "multi_threaded")]
+        if response.is_err() {
+            self.curr_credits.close();
         }
-
-        // Direction matching.
-        if !msg.message.header.flags.server_to_redir() {
-            return Err(Error::InvalidMessage(
-                "Expected server-to-redir message".into(),
-            ));
-        }
-
+        let msg = response?;
         self.process_sequence_incoming(&msg).await?;
 
         // Expected status matching. Error if no match.
@@ -880,5 +902,129 @@ impl Drop for ConnectionMessageHandler {
         tokio::task::spawn(async move {
             worker.stop().await.ok();
         });
+    }
+}
+
+#[cfg(all(test, feature = "multi_threaded"))]
+mod credit_tests {
+    use super::{Connection, ConnectionConfig, Error, Guid, Semaphore};
+    use super::{ReceiveOptions, worker::Worker};
+    use smb_transport::{SmbTransport, TcpTransport};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, mpsc};
+    use std::thread;
+    use std::time::Duration;
+
+    fn pending_request() -> (
+        Arc<Connection>,
+        thread::JoinHandle<crate::Result<()>>,
+        std::net::TcpStream,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let config = ConnectionConfig {
+            smb2_only_negotiate: true,
+            timeout: Some(Duration::from_secs(10)),
+            ..Default::default()
+        };
+        let conn =
+            Arc::new(Connection::build("localhost", addr, Guid::generate(), config).unwrap());
+        // Establish the local socket before starting negotiation. A failed
+        // connect must fail the fixture instead of stranding accept().
+        let mut transport = Box::new(TcpTransport::new(Duration::ZERO));
+        transport.connect("localhost", addr).unwrap();
+        let (mut socket, _) = listener.accept().unwrap();
+        let first = conn.clone();
+        let request = thread::spawn(move || first._negotiate(transport, true));
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut head = [0; 4];
+        if let Err(e) = socket.read_exact(&mut head) {
+            panic!("{e}: {:?}", request.join());
+        }
+        let size = u32::from_be_bytes(head) as usize;
+        assert!((100..=65536).contains(&size));
+        let mut body = vec![0; size];
+        socket.read_exact(&mut body).unwrap();
+        (conn, request, socket)
+    }
+
+    #[test]
+    fn close_interrupts_a_partial_reply() {
+        let (conn, request, mut socket) = pending_request();
+        socket.write_all(&[0, 0, 0, 64, 0xfe]).unwrap();
+        thread::sleep(Duration::from_millis(150));
+        let (done, result) = mpsc::channel();
+        thread::spawn(move || done.send(conn.close()).unwrap());
+        result
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
+        assert!(request.join().unwrap().is_err());
+    }
+
+    #[test]
+    fn disconnect_wakes_waiters_and_prevents_reuse() {
+        // Negotiation, like SMB 2.0.2, has exactly one credit.
+        let (conn, request, socket) = pending_request();
+
+        let (done, results) = mpsc::channel();
+        for _ in 0..3 {
+            let conn = conn.clone();
+            let done = done.clone();
+            thread::spawn(move || {
+                let failed = conn.handler.curr_credits.acquire_many(1).is_err();
+                done.send(failed).unwrap();
+            });
+        }
+        assert!(matches!(
+            results.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        // A parsed result for another caller was queued before EOF.
+        let worker = conn.handler.worker().unwrap();
+        worker
+            .state
+            .lock()
+            .unwrap()
+            .pending
+            .insert(42, Err(Error::InvalidMessage("queued".into())));
+        drop(socket);
+        for _ in 0..3 {
+            assert!(results.recv_timeout(Duration::from_secs(2)).unwrap());
+        }
+        assert!(matches!(
+            request.join().unwrap(),
+            Err(Error::ConnectionStopped)
+        ));
+        let options = ReceiveOptions::new().with_msg_id_filter(42);
+        assert!(matches!(
+            worker.receive_next(&options),
+            Err(Error::InvalidMessage(_))
+        ));
+        assert!(matches!(
+            worker.receive_next(&options),
+            Err(Error::ConnectionStopped)
+        ));
+        // An outstanding response cannot make this connection usable again.
+        conn.handler.curr_credits.add_permits(1);
+        assert!(conn.handler.curr_credits.acquire_many(1).is_err());
+        conn.close().unwrap();
+    }
+
+    #[test]
+    fn insufficient_credits_time_out_without_spending_the_balance() {
+        let credits = Semaphore::new(1).with_timeout(Duration::from_millis(25));
+        let (done, result) = mpsc::channel();
+        thread::spawn(move || {
+            let failed = credits.acquire_many(2).is_err();
+            done.send((failed, credits.available_permits())).unwrap();
+        });
+        assert_eq!(
+            result.recv_timeout(Duration::from_secs(2)).unwrap(),
+            (true, 1)
+        );
     }
 }

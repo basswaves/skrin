@@ -120,8 +120,13 @@ impl TcpTransport {
     /// Connection aborts and unexpected EOFs are mapped to [Error::NotConnected].
     #[inline]
     fn map_tcp_error(e: io::Error) -> TransportError {
-        if e.kind() == io::ErrorKind::ConnectionAborted || e.kind() == io::ErrorKind::UnexpectedEof
-        {
+        if matches!(
+            e.kind(),
+            io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::BrokenPipe
+                | io::ErrorKind::UnexpectedEof
+        ) {
             log::error!("Got IO error: {e} -- Connection Error, notify NotConnected!");
             return TransportError::NotConnected;
         }
@@ -157,7 +162,8 @@ impl TcpTransport {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
                     if filled == 0 {
-                        return Err(Self::map_tcp_error(e));
+                        // Windows reports TimedOut for the same idle poll.
+                        return Err(Self::map_tcp_error(io::ErrorKind::WouldBlock.into()));
                     }
                     let started = *since.get_or_insert_with(std::time::Instant::now);
                     if started.elapsed() > MID_MESSAGE_WAIT {
@@ -273,6 +279,15 @@ impl SmbTransportRead for TcpTransport {
     #[cfg(not(feature = "async"))]
     fn receive_exact(&mut self, out_buf: &mut [u8]) -> Result<()> {
         self.receive_exact(out_buf)
+    }
+
+    #[cfg(not(feature = "async"))]
+    fn shutdown_socket(&self) -> Result<Option<TcpStream>> {
+        self.reader
+            .as_ref()
+            .map(TcpStream::try_clone)
+            .transpose()
+            .map_err(Into::into)
     }
 
     #[cfg(not(feature = "async"))]

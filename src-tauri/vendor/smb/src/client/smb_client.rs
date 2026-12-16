@@ -120,8 +120,10 @@ impl Client {
     pub async fn close(&self) -> crate::Result<()> {
         // Close all opened shares
         let mut trees = self.share_connects.lock().await?;
+        let mut result = Ok(());
         for connected_tree in trees.values() {
-            connected_tree.tree.disconnect().await?;
+            // A failed tree disconnect must not skip worker shutdown.
+            result = result.and(connected_tree.tree.disconnect().await);
         }
         trees.clear();
 
@@ -146,7 +148,7 @@ impl Client {
         }
         connections.clear();
 
-        Ok(())
+        result
     }
 
     /// Lists all shares on the specified server.

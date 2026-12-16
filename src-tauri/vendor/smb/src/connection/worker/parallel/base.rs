@@ -46,7 +46,7 @@ where
     pub(crate) sender: mpsc::Sender<BackendImplT::SendMessage>,
 
     /// A flag that indicates whether the worker is stopped.
-    stopped: AtomicBool,
+    pub(super) stopped: AtomicBool,
     /// The current timeout configured for the worker.
     timeout: AtomicU64,
 }
@@ -277,10 +277,6 @@ where
     async fn receive_next(&self, options: &ReceiveOptions<'_>) -> crate::Result<IncomingMessage> {
         let wait_for_receive = {
             let mut state = self.state.lock().await?;
-            if self.stopped() {
-                log::trace!("Connection is closed, avoid receiving.");
-                return Err(Error::ConnectionStopped);
-            }
             if state.pending.contains_key(&options.msg_id) {
                 log::trace!(
                     "Message with ID {} is already received, remove from pending.",
@@ -290,6 +286,11 @@ where
                     Error::InvalidState("Message ID not found in pending messages.".to_string())
                 })?;
                 return data;
+            }
+            // A complete reply may already be queued when the peer closes.
+            if self.stopped() {
+                log::trace!("Connection is closed, avoid receiving.");
+                return Err(Error::ConnectionStopped);
             }
 
             log::trace!(
