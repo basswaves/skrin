@@ -2,8 +2,11 @@ package com.kinema.app
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ProcessLifecycleOwner
 
 class MainActivity : TauriActivity() {
@@ -40,6 +43,20 @@ class MainActivity : TauriActivity() {
   // WebView focus only once an arrow key has gone looking for something to
   // focus, so until then OK did nothing at all.
   override fun onWebViewCreate(webView: WebView) {
+    // Android takes touches inside a system bar before the page sees them.
+    // Follow the visible bars as the phone turns or unfolds. Only the page
+    // moves: the film's surface and subtitle layer still fill the window.
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+      val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      val lp = view.layoutParams as ViewGroup.MarginLayoutParams
+      if (lp.leftMargin != safe.left || lp.topMargin != safe.top ||
+          lp.rightMargin != safe.right || lp.bottomMargin != safe.bottom) {
+        lp.setMargins(safe.left, safe.top, safe.right, safe.bottom)
+        view.layoutParams = lp
+      }
+      // Leave the WebView the remaining insets, including the keyboard.
+      ViewCompat.onApplyWindowInsets(view, insets.inset(safe.left, safe.top, safe.right, safe.bottom))
+    }
     webView.isFocusable = true
     webView.isFocusableInTouchMode = true
     webView.post { webView.requestFocus() }
