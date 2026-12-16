@@ -109,7 +109,7 @@ export default function MissingFile({ target, onPlay, onRemoved, onClose }: Prop
   const remove = () => {
     setBusy(true);
     setError(null);
-    removeMissingFile(target.fileId)
+    removeMissingFile(target.fileId, target.path)
       .then(() =>
         onRemoved(
           `Removed “${name}” from the library. If the file comes back, Skrin finds it again, with what you watched.`

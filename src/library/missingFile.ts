@@ -21,7 +21,8 @@ export const locateFile = (fileId: number) => invoke<Whereabouts>('locate_file',
 export const relinkFile = (fileId: number, path: string) =>
   invoke<void>('relink_file', { fileId, path });
 /** Out of the library, as the next scan would take it; back if the file comes back. */
-export const removeMissingFile = (fileId: number) => invoke<void>('remove_missing_file', { fileId });
+export const removeMissingFile = (fileId: number, path: string) =>
+  invoke<void>('remove_missing_file', { fileId, path });
 /**
  * Every file under a folder the scan found empty where it held videos, out of
  * the library while it stays empty (GitHub #33); how many were taken out.

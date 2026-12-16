@@ -187,16 +187,57 @@ pub fn relink(conn: &mut Connection, file_id: i64, new_path: &str) -> Result<(),
     Ok(())
 }
 
-/// Take a file that is not there out of the library, as the next scan would:
-/// marked missing, its history kept in case it comes back.
-pub fn remove(conn: &Connection, file_id: i64) -> Result<(), String> {
-    let path: String = conn
-        .query_row("SELECT path FROM media_files WHERE id = ?1", [file_id], |r| r.get(0))
-        .map_err(|_| "That file is no longer in the library.".to_string())?;
-    if Path::new(&path).is_file() {
-        return Err("The file is there after all. Play it again.".into());
+/// Check the same file the dialog named. A disconnected disk, a failed
+/// lookup or a dangling link is not enough evidence to hide it. Direct SMB
+/// paths bypass the missing-file dialog in locate() and cannot be statted
+/// with the system's filesystem API.
+fn still_missing(root: &str, path: &str) -> Result<(), String> {
+    if crate::netshare::is_share_path(path)
+        || crate::netshare::is_share_path(root)
+        || !std::fs::read_dir(root).is_ok_and(|mut entries| matches!(entries.next(), Some(Ok(_))))
+    {
+        return Err("Skrin cannot reach the library folder now. Nothing was removed.".into());
     }
-    conn.execute("UPDATE media_files SET missing = 1 WHERE id = ?1", [file_id]).map_err(to_string_err)?;
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Skrin cannot check the file now ({e}). Nothing was removed.")),
+        Ok(_) => Err("The file is there after all. Play it again.".into()),
+    }
+}
+
+/// Take a missing file out of the library, keeping its history. A scan or
+/// relink can change the row before the click or during the disk check.
+fn remove(
+    db: &Db,
+    file_id: i64,
+    path: &str,
+    check: impl FnOnce(&str, &str) -> Result<(), String>,
+) -> Result<(), String> {
+    const CHANGED: &str = "The library changed. Play the title again.";
+    let (root, seen): (String, i64) = {
+        let conn = db.0.lock().map_err(to_string_err)?;
+        conn.query_row(
+            "SELECT r.path, m.last_seen_at FROM media_files m
+               JOIN library_roots r ON r.id = m.root_id
+              WHERE m.id = ?1 AND m.path = ?2",
+            params![file_id, path],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| CHANGED.to_string())?
+    };
+    check(&root, path)?;
+    let conn = db.0.lock().map_err(to_string_err)?;
+    let changed = conn
+        .execute(
+            "UPDATE media_files SET missing = 1
+              WHERE id = ?1 AND path = ?2 AND last_seen_at = ?3
+                AND root_id IN (SELECT id FROM library_roots WHERE path = ?4)",
+            params![file_id, path, seen, root],
+        )
+        .map_err(to_string_err)?;
+    if changed == 0 {
+        return Err(CHANGED.into());
+    }
     crate::log!("missing file: row {file_id} removed from the library");
     Ok(())
 }
@@ -265,9 +306,8 @@ pub fn relink_file(db: tauri::State<Db>, file_id: i64, path: String) -> Result<(
 }
 
 #[tauri::command]
-pub fn remove_missing_file(db: tauri::State<Db>, file_id: i64) -> Result<(), String> {
-    let conn = db.0.lock().map_err(to_string_err)?;
-    remove(&conn, file_id)
+pub async fn remove_missing_file(app: tauri::AppHandle, file_id: i64, path: String) -> Result<(), String> {
+    crate::jobs::off_main(move || remove(&app.state::<Db>(), file_id, &path, still_missing)).await
 }
 
 #[cfg(test)]
@@ -472,13 +512,62 @@ mod tests {
         assert_eq!(missing("Films/Keep (2003).mkv"), 0);
     }
 
+    fn removal_db(lib: &Lib) -> Db {
+        Db(std::sync::Mutex::new(Connection::open(lib.dir.join("library.db")).unwrap()))
+    }
+
+    #[test]
+    fn removal_rechecks_the_drive_when_the_dialog_is_still_open() {
+        let lib = Lib::new("disconnect", &[("Films/Gone.mkv", 11), ("Films/Keep.mkv", 3)]);
+        let id = lib.id("Films/Gone.mkv");
+        let path = lib.path("Films/Gone.mkv");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(lib.locate(id), Whereabouts::NotFound);
+        let db = removal_db(&lib);
+        lib.mv("Films", "Disconnected");
+        assert!(remove(&db, id, &path, still_missing).is_err());
+        std::fs::create_dir(lib.dir.join("Films")).unwrap();
+        assert!(remove(&db, id, &path, still_missing).is_err(), "empty mount point");
+        assert_eq!(
+            lib.conn.query_row("SELECT missing FROM media_files WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_stale_dialog_cannot_remove_a_relinked_row_or_a_fresh_scan() {
+        let lib = Lib::new("stale-remove", &[("Films/Gone.mkv", 11), ("Films/Keep.mkv", 3)]);
+        let db = removal_db(&lib);
+        let id = lib.id("Films/Gone.mkv");
+        let path = lib.path("Films/Gone.mkv");
+        std::fs::remove_file(&path).unwrap();
+        let new = lib.path("More/New.mkv");
+        assert!(remove(&db, id, &path, |root, file| {
+            still_missing(root, file)?;
+            let conn = db.0.try_lock().unwrap();
+            conn.execute("UPDATE media_files SET last_seen_at = last_seen_at + 1 WHERE id = ?1", [id]).unwrap();
+            Ok(())
+        }).is_err());
+        lib.write("More/New.mkv", 11);
+        relink(&mut db.0.lock().unwrap(), id, &new).unwrap();
+        std::fs::remove_file(&new).unwrap();
+        lib.write("More/Sibling.mkv", 3);
+        assert!(remove(&db, id, &path, still_missing).is_err());
+        assert_eq!(
+            lib.conn.query_row("SELECT missing FROM media_files WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap(),
+            0
+        );
+    }
+
     #[test]
     fn remove_takes_out_only_a_file_that_is_not_there() {
         let lib = Lib::new("remove", &[("Films/A Film (2001).mkv", 11), ("Films/Keep.mkv", 3)]);
         let id = lib.id("Films/A Film (2001).mkv");
-        assert!(remove(&lib.conn, id).is_err(), "the file is there");
+        let db = removal_db(&lib);
+        let path = lib.path("Films/A Film (2001).mkv");
+        assert!(remove(&db, id, &path, still_missing).is_err(), "the file is there");
         std::fs::remove_file(lib.dir.join("Films/A Film (2001).mkv")).unwrap();
-        remove(&lib.conn, id).unwrap();
+        remove(&db, id, &path, still_missing).unwrap();
         let missing: i64 =
             lib.conn.query_row("SELECT missing FROM media_files WHERE id = ?1", [id], |r| r.get(0)).unwrap();
         assert_eq!(missing, 1);
