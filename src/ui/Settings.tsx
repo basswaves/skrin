@@ -475,6 +475,8 @@ export default function Settings({
   // An unreadable sealed key looks empty. Only a user's edit can replace it.
   const editedKeys = useRef(new Set<string>());
   const keyEdits = useRef(new Map<string, string>());
+  const savingKeys = useRef<Promise<void>>(Promise.resolve());
+  const [keyError, setKeyError] = useState<string | null>(null);
   const [keysSaved, setKeysSaved] = useState(false);
   // Unset means on. Only an explicit 'off' stops the lookups.
   const [introDb, setIntroDb] = useState(true);
@@ -640,8 +642,7 @@ export default function Settings({
     // An install that ended is a reason to ask again: ffmpeg may be there now.
   }, [skiptroLoaded, ffmpegPath, ffmpegInstallReport]);
 
-  // Keep the debounce and the flush on Back, but never save a sibling field
-  // or a value that came from loading Settings.
+  // Keep the debounce and flush on Back. Only user edits enter this queue.
   const keyTimer = useRef<number | undefined>(undefined);
   function editKey(key: 'tmdb_api_key' | 'omdb_api_key', value: string) {
     editedKeys.current.add(key);
@@ -655,18 +656,31 @@ export default function Settings({
     const save = async () => {
       window.clearTimeout(keyTimer.current);
       pending.delete('keys');
-      const writes = Array.from(edits, ([name, text]) => setSetting(name, text));
-      edits.clear();
-      await Promise.all(writes);
+      // Finish earlier writes first. Keep failed or superseded edits for
+      // the next save so a sibling edit cannot falsely report success.
+      const batch = savingKeys.current.then(async () => {
+        const results = await Promise.allSettled(Array.from(edits, async ([name, text]) => {
+          await setSetting(name, text);
+          if (edits.get(name) === text) edits.delete(name);
+        }));
+        for (const result of results) {
+          if (result.status === 'rejected') throw result.reason;
+        }
+      });
+      savingKeys.current = batch.catch(() => undefined);
+      await batch;
     };
     pending.set('keys', save);
     window.clearTimeout(keyTimer.current);
     const id = window.setTimeout(() => {
       void save()
         .then(() => {
-          if (keyTimer.current === id) setKeysSaved(true);
+          if (keyTimer.current === id) {
+            setKeyError(null);
+            setKeysSaved(true);
+          }
         })
-        .catch((e) => setError(userError(e)));
+        .catch((e) => setKeyError(userError(e)));
     }, SKIPTRO_SAVE_DEBOUNCE_MS);
     keyTimer.current = id;
   }
@@ -1804,6 +1818,7 @@ export default function Settings({
                     </FocusButton>
                     {keysSaved && <span className="muted">Saved.</span>}
                   </FocusGroup>
+                  {keyError && <div className="settings-error" role="alert">{keyError}</div>}
                   <label className="settings-field">
                     <span>
                       {BUILTIN_TMDB_KEY ? 'Your own TMDB key ' : 'TMDB key '}
