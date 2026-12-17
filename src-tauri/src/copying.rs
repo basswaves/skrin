@@ -678,6 +678,9 @@ fn one_sender(stream: TcpStream, shared: &Mutex<Shared>, stop: &AtomicBool) -> s
     say(&mut w, serde_json::json!({ "ok": true }))?;
     let mut body = Vec::with_capacity(size as usize);
     r.take(size).read_to_end(&mut body)?;
+    if body.len() as u64 != size {
+        return say(&mut w, serde_json::json!({ "received": false }));
+    }
     let copy: CopyFile = match serde_json::from_slice(&body) {
         Ok(c) => c,
         Err(e) => {
@@ -685,11 +688,18 @@ fn one_sender(stream: TcpStream, shared: &Mutex<Shared>, stop: &AtomicBool) -> s
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, e));
         }
     };
-    crate::log!("copy: received a library from {from} ({} bytes)", body.len());
-    if let Ok(mut s) = shared.lock() {
+    // Closing the receive screen while the body was in flight wins
+    // unless the complete copy was already handed to the screen.
+    {
+        let mut s = shared.lock().map_err(|_| std::io::Error::other("poisoned"))?;
+        if s.phase != Phase::Listening || stop.load(Ordering::SeqCst) {
+            drop(s);
+            return say(&mut w, serde_json::json!({ "received": false }));
+        }
         s.copy = Some(copy);
         s.phase = Phase::Received;
     }
+    crate::log!("copy: received a library from {from} ({} bytes)", body.len());
     // One copy per screen: it listens no more.
     stop.store(true, Ordering::SeqCst);
     say(&mut w, serde_json::json!({ "received": true }))
@@ -928,6 +938,40 @@ mod tests {
 
     fn sent(root: usize, path: &str, rel: &str, size: i64, sample: bool) -> SentFile {
         SentFile { root: Some(root), path: path.into(), rel: rel.into(), size: Some(size), sample }
+    }
+
+    #[test]
+    fn interrupted_copy_never_acknowledges_a_closed_screen_or_short_frame() {
+        let copy = build(&sender(), "Sender").unwrap();
+        let body = serde_json::to_vec(&copy).unwrap();
+        for cancelled in [true, false] {
+            let receiver = Receiver::start_with("Here", "123456", 0).unwrap();
+            let address = format!("127.0.0.1:{}", receiver.port);
+            let mut w = TcpStream::connect(&address).unwrap();
+            w.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut r = BufReader::new(w.try_clone().unwrap());
+            say(&mut w, serde_json::json!({"skrin_copy": PROTOCOL})).unwrap();
+            let challenge = line(&mut r).unwrap();
+            let proof = proof(challenge["nonce"].as_str().unwrap(), "123456");
+            let size = body.len() + usize::from(!cancelled);
+            say(&mut w, serde_json::json!({"proof": proof, "size": size})).unwrap();
+            assert_eq!(line(&mut r).unwrap()["ok"], true);
+            w.write_all(&body[..1]).unwrap();
+            if cancelled {
+                receiver.stop();
+            }
+            w.write_all(&body[1..]).unwrap();
+            w.shutdown(std::net::Shutdown::Write).unwrap();
+            assert_eq!(line(&mut r).unwrap()["received"], false);
+            assert!(receiver.shared.lock().unwrap().copy.is_none());
+            if cancelled {
+                assert_eq!(receiver.phase(), Phase::Stopped);
+            } else {
+                assert_eq!(receiver.phase(), Phase::Listening);
+                assert!(matches!(send(&address, "123456", &copy), Ok(Outcome::Sent { .. })));
+                assert_eq!(receiver.phase(), Phase::Received);
+            }
+        }
     }
 
     #[test]
