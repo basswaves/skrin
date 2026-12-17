@@ -366,19 +366,78 @@ fn loose_facts(path: &str, finishing: bool) -> Option<(i64, bool)> {
     .flatten()
 }
 
+/// A lookup can outlast the player that started it. Keep the owner
+/// across the wait, without holding the database lock while the drive wakes.
+struct LooseRequest {
+    path: String,
+    profile: i64,
+    uid: String,
+}
+
+impl LooseRequest {
+    fn start(db: &Db, path: String) -> Result<Self, String> {
+        let profile = crate::profiles::current();
+        let conn = db.0.lock().map_err(to_string_err)?;
+        if crate::profiles::current() != profile {
+            return Err("The profile changed before playback progress could be accessed.".into());
+        }
+        let uid = conn
+            .query_row("SELECT uid FROM profiles WHERE id = ?1", [profile], |r| r.get(0))
+            .map_err(to_string_err)?;
+        Ok(Self { path, profile, uid })
+    }
+
+    fn finish<T: Default>(
+        &self,
+        db: &Db,
+        action: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, String> {
+        let conn = db.0.lock().map_err(to_string_err)?;
+        // SQLite may reuse a deleted profile's id. Ignore the late read
+        // or save if the original person no longer owns that id.
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM profiles WHERE id = ?1 AND uid = ?2)",
+                params![self.profile, self.uid],
+                |r| r.get(0),
+            )
+            .map_err(to_string_err)?;
+        if !exists {
+            return Ok(T::default());
+        }
+        crate::profiles::with(self.profile, || action(&conn)).map_err(to_string_err)
+    }
+
+    fn read(self, db: &Db, size: i64) -> Result<Option<Progress>, String> {
+        self.finish(db, |conn| loose_progress(conn, &self.path, size))
+    }
+
+    fn save(
+        self,
+        db: &Db,
+        size: i64,
+        position: f64,
+        duration: Option<f64>,
+        completed: bool,
+    ) -> Result<(), String> {
+        self.finish(db, |conn| {
+            store_loose(conn, &self.path, size, position, duration, completed, now_secs())
+        })
+    }
+}
+
 /// The resume point of a video that is not in the library (schema 23).
 #[tauri::command]
 pub async fn get_loose_progress(
     app: tauri::AppHandle,
     path: String,
 ) -> Result<Option<Progress>, String> {
+    let request = LooseRequest::start(&app.state::<Db>(), path)?;
     crate::jobs::off_main(move || {
-        let Some((size, _)) = loose_facts(&path, false) else {
+        let Some((size, _)) = loose_facts(&request.path, false) else {
             return Ok(None);
         };
-        let db = app.state::<Db>();
-        let conn = db.0.lock().map_err(to_string_err)?;
-        loose_progress(&conn, &path, size).map_err(to_string_err)
+        request.read(&app.state::<Db>(), size)
     })
     .await
 }
@@ -421,16 +480,13 @@ pub async fn save_loose_progress(
     position_secs: f64,
     duration_secs: Option<f64>,
 ) -> Result<(), String> {
+    let request = LooseRequest::start(&app.state::<Db>(), path)?;
     crate::jobs::off_main(move || {
         let finishing = is_complete(position_secs, duration_secs, None);
-        let Some((size, arriving)) = loose_facts(&path, finishing) else {
+        let Some((size, arriving)) = loose_facts(&request.path, finishing) else {
             return Ok(());
         };
-        let completed = finishing && !arriving;
-        let db = app.state::<Db>();
-        let conn = db.0.lock().map_err(to_string_err)?;
-        store_loose(&conn, &path, size, position_secs, duration_secs, completed, now_secs())
-            .map_err(to_string_err)
+        request.save(&app.state::<Db>(), size, position_secs, duration_secs, finishing && !arriving)
     })
     .await
 }
@@ -1023,6 +1079,70 @@ mod tests {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         crate::db::migrate(&conn).unwrap();
         conn
+    }
+
+    // Pause at the same boundary as a slow filesystem lookup: start the
+    // request in one profile and finish it in another, without changing
+    // the process-wide profile used by other tests.
+    #[test]
+    fn delayed_loose_read_and_save_belong_to_the_original_profile() {
+        use crate::profiles::{add, with};
+        let db = super::Db(std::sync::Mutex::new(loose_library()));
+        let path = "Holiday.mkv";
+        let a = {
+            let conn = db.0.lock().unwrap();
+            let a = add(&conn, "A", None, false).unwrap().id;
+            with(a, || store_loose(&conn, path, 1000, 120.0, None, false, 1)).unwrap();
+            with(1, || store_loose(&conn, path, 1000, 450.0, None, false, 1)).unwrap();
+            a
+        };
+        let read = with(a, || super::LooseRequest::start(&db, path.into())).unwrap();
+        let save = with(a, || super::LooseRequest::start(&db, path.into())).unwrap();
+        let got = with(1, || read.read(&db, 1000)).unwrap().unwrap();
+        with(1, || save.save(&db, 1000, 180.0, Some(900.0), false)).unwrap();
+        let conn = db.0.lock().unwrap();
+        let position = |id| with(id, || loose_progress(&conn, path, 1000).unwrap().unwrap().position_secs);
+        assert_eq!((got.position_secs, position(a), position(1)), (120.0, 180.0, 450.0));
+    }
+
+    #[test]
+    fn delayed_loose_saves_can_finish_in_reverse_order_across_profiles() {
+        use crate::profiles::{add, with};
+        let db = super::Db(std::sync::Mutex::new(loose_library()));
+        let path = "Holiday.mkv";
+        let a = add(&db.0.lock().unwrap(), "A", None, false).unwrap().id;
+        let first = with(a, || super::LooseRequest::start(&db, path.into())).unwrap();
+        let second = with(1, || super::LooseRequest::start(&db, path.into())).unwrap();
+        with(1, || second.save(&db, 1000, 900.0, Some(900.0), true)).unwrap();
+        with(1, || first.save(&db, 1000, 180.0, Some(900.0), false)).unwrap();
+        let conn = db.0.lock().unwrap();
+        let progress = |id| with(id, || loose_progress(&conn, path, 1000).unwrap().unwrap());
+        assert_eq!(progress(a).position_secs, 180.0);
+        assert!(progress(1).completed);
+    }
+
+    #[test]
+    fn delayed_loose_requests_cannot_follow_a_reused_profile_id() {
+        use crate::profiles::{add, delete_rows, with};
+        let db = super::Db(std::sync::Mutex::new(loose_library()));
+        let path = "Holiday.mkv";
+        let a = add(&db.0.lock().unwrap(), "A", None, false).unwrap().id;
+        let read = with(a, || super::LooseRequest::start(&db, path.into())).unwrap();
+        let save = with(a, || super::LooseRequest::start(&db, path.into())).unwrap();
+        {
+            let conn = db.0.lock().unwrap();
+            delete_rows(&conn, a).unwrap();
+            let replacement = add(&conn, "B", None, false).unwrap().id;
+            assert_eq!(a, replacement);
+            with(replacement, || store_loose(&conn, path, 1000, 450.0, None, false, 1)).unwrap();
+        }
+        with(a, || {
+            let got = read.read(&db, 1000).unwrap();
+            save.save(&db, 1000, 180.0, None, false).unwrap();
+            let conn = db.0.lock().unwrap();
+            let kept = loose_progress(&conn, path, 1000).unwrap().unwrap();
+            assert_eq!((got.map(|p| p.position_secs), kept.position_secs), (None, 450.0));
+        });
     }
 
     /// A video outside the library resumes by path and size: the same name
