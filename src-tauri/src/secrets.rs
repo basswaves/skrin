@@ -171,7 +171,6 @@ mod tests {
         conn
     }
 
-    #[cfg(windows)]
     fn raw(conn: &Connection, key: &str) -> String {
         conn.query_row(
             "SELECT value FROM profile_settings WHERE key = ?1 UNION ALL SELECT value FROM settings WHERE key = ?1",
@@ -210,6 +209,15 @@ mod tests {
         assert_eq!(setting(&conn, "lang_audio").as_deref(), Some("nor"));
         assert_eq!(for_storage("lang_audio", "nor"), "nor");
         assert!(is_secret("trakt_client_secret") && !is_secret("trakt_user"));
+    }
+
+    #[test]
+    fn settings_reads_an_unavailable_provider_key_as_none_and_preserves_the_sealed_value() {
+        let conn = conn();
+        let key = "tmdb_api_key";
+        crate::settings::write_stored(&conn, key, "dpapi:zz").unwrap();
+        assert_eq!(crate::settings::read(&conn, key).unwrap(), None);
+        assert_eq!(raw(&conn, key), "dpapi:zz");
     }
 
     #[test]

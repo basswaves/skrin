@@ -472,8 +472,9 @@ export default function Settings({
   /** The one-press install's last result, asked about again when it changes. */
   const ffmpegInstall = useFfmpegInstall();
   const ffmpegInstallReport = ffmpegInstall.report;
-  /** The same guard for the provider keys, which now save themselves too. */
-  const [keysLoaded, setKeysLoaded] = useState(false);
+  // An unreadable sealed key looks empty. Only a user's edit can replace it.
+  const editedKeys = useRef(new Set<string>());
+  const keyEdits = useRef(new Map<string, string>());
   const [keysSaved, setKeysSaved] = useState(false);
   // Unset means on. Only an explicit 'off' stops the lookups.
   const [introDb, setIntroDb] = useState(true);
@@ -545,9 +546,10 @@ export default function Settings({
   // Keys live in the database in app data, never in the repo.
   useEffect(() => {
     void (async () => {
-      setTmdbKey((await getSetting('tmdb_api_key')) ?? '');
-      setOmdbKey((await getSetting('omdb_api_key')) ?? '');
-      setKeysLoaded(true);
+      const tmdb = await getSetting('tmdb_api_key');
+      if (!editedKeys.current.has('tmdb_api_key')) setTmdbKey(tmdb ?? '');
+      const omdb = await getSetting('omdb_api_key');
+      if (!editedKeys.current.has('omdb_api_key')) setOmdbKey(omdb ?? '');
       setBuiltinRejected(await builtinKeyRejected());
       setAutoSkip((await getSetting('skip_mode')) === 'auto');
 
@@ -638,30 +640,36 @@ export default function Settings({
     // An install that ended is a reason to ask again: ffmpeg may be there now.
   }, [skiptroLoaded, ffmpegPath, ffmpegInstallReport]);
 
-  /**
-   * The provider keys, on the same terms as the fields above.
-   *
-   * These used to be the one place on this page with a **Save keys** button,
-   * which meant typing a key and walking away lost it — and losing an API key
-   * silently looks exactly like the key being wrong. Now they behave like every
-   * other control here: change it and it is stored.
-   */
-  useEffect(() => {
-    if (!keysLoaded) return;
-    const save = async () => {
-      await setSetting('tmdb_api_key', tmdbKey.trim());
-      await setSetting('omdb_api_key', omdbKey.trim());
-    };
+  // Keep the debounce and the flush on Back, but never save a sibling field
+  // or a value that came from loading Settings.
+  const keyTimer = useRef<number | undefined>(undefined);
+  function editKey(key: 'tmdb_api_key' | 'omdb_api_key', value: string) {
+    editedKeys.current.add(key);
+    if (key === 'tmdb_api_key') setTmdbKey(value);
+    else setOmdbKey(value);
+    setKeysSaved(false);
+
+    const edits = keyEdits.current;
+    edits.set(key, value.trim());
     const pending = pendingSaves.current;
-    pending.set('keys', save);
-    const id = window.setTimeout(() => {
+    const save = async () => {
+      window.clearTimeout(keyTimer.current);
       pending.delete('keys');
+      const writes = Array.from(edits, ([name, text]) => setSetting(name, text));
+      edits.clear();
+      await Promise.all(writes);
+    };
+    pending.set('keys', save);
+    window.clearTimeout(keyTimer.current);
+    const id = window.setTimeout(() => {
       void save()
-        .then(() => setKeysSaved(true))
+        .then(() => {
+          if (keyTimer.current === id) setKeysSaved(true);
+        })
         .catch((e) => setError(userError(e)));
     }, SKIPTRO_SAVE_DEBOUNCE_MS);
-    return () => window.clearTimeout(id);
-  }, [keysLoaded, tmdbKey, omdbKey]);
+    keyTimer.current = id;
+  }
 
   /**
    * Skiptro's output, streamed a line at a time.
@@ -1811,10 +1819,7 @@ export default function Settings({
                       focusKey={TMDB_KEY_INPUT_KEY}
                       className="settings-input"
                       value={tmdbKey}
-                      onChange={(v) => {
-                        setTmdbKey(v);
-                        setKeysSaved(false);
-                      }}
+                      onChange={(v) => editKey('tmdb_api_key', v)}
                       type="password"
                       placeholder={
                         BUILTIN_TMDB_KEY && !builtinRejected ? 'Not needed' : 'Paste your TMDB key'
@@ -1828,10 +1833,7 @@ export default function Settings({
                     <FocusInput
                       className="settings-input"
                       value={omdbKey}
-                      onChange={(v) => {
-                        setOmdbKey(v);
-                        setKeysSaved(false);
-                      }}
+                      onChange={(v) => editKey('omdb_api_key', v)}
                       type="password"
                       placeholder="Paste your OMDb key"
                     />
