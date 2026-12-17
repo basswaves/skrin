@@ -20,6 +20,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+tempfile = "3"
 # `protocol-asset` compiles in the asset:// handler that serves cached artwork
 # out of app data. Without it, `assetProtocol.enable` in tauri.conf.json is
 # silently ignored and every cached image fails to load.

@@ -828,7 +828,7 @@ pub fn export_move(db: tauri::State<Db>, path: String) -> Result<usize, String> 
         export(&conn).map_err(to_string_err)?
     };
     let json = serde_json::to_vec_pretty(&file).map_err(to_string_err)?;
-    std::fs::write(&path, json).map_err(|e| format!("The file could not be written: {e}"))?;
+    crate::util::write_export(&path, &json).map_err(|e| format!("The file could not be written: {e}"))?;
     let history = watched_rows(&file);
     crate::log!(
         "move: wrote {} history rows, {} profiles, {} hand-made decisions, {} playlists, {} settings",

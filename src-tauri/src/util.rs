@@ -7,6 +7,44 @@
 
 use std::path::{Path, PathBuf};
 
+pub fn write_export(path: &str, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    write_export_with(Path::new(path), |file| file.write_all(data))
+}
+
+fn write_export_with(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    // Keep the original until a complete replacement is ready. Never
+    // delete it as a fallback when the filesystem refuses replacement.
+    let existing = match path.symlink_metadata() {
+        Ok(meta) if !meta.is_file() => {
+            return Err(Error::new(ErrorKind::InvalidInput, "Choose a regular file for the export"));
+        }
+        Ok(_) => {
+            // A writable directory alone should not grant overwrite access.
+            std::fs::OpenOptions::new().write(true).open(path)?;
+            true
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => false,
+        Err(e) => return Err(e),
+    };
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    write(staged.as_file_mut())?;
+    staged.as_file().sync_all()?;
+    // Keep the temporary file's private Unix mode. A newly chosen name
+    // may have been taken while the export was being written.
+    if existing {
+        staged.persist(path).map_err(|e| e.error)?;
+    } else {
+        staged.persist_noclobber(path).map_err(|e| e.error)?;
+    }
+    Ok(())
+}
+
 /// For `.map_err(to_string_err)`: Tauri commands report errors as strings.
 pub fn to_string_err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
@@ -157,6 +195,48 @@ pub fn keep_private(dir: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{count, existing_file, is_season_folder, keep_private};
+
+    #[test]
+    fn failed_export_preserves_previous_bytes_and_can_retry() {
+        use super::{write_export, write_export_with};
+        use std::io::{ErrorKind, Write};
+        let dir = std::env::temp_dir().join(format!("skrin-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("library.json");
+        let partial = |file: &mut std::fs::File| {
+            file.write_all(b"partial")?;
+            Err(std::io::Error::from(ErrorKind::StorageFull))
+        };
+        std::fs::write(&path, b"original").unwrap();
+        assert_eq!(write_export_with(&path, partial).unwrap_err().kind(), ErrorKind::StorageFull);
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        write_export(path.to_str().unwrap(), b"complete").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"complete");
+        let failure = write_export_with(&path, |file| {
+            file.write_all(b"replacement")?;
+            std::fs::remove_file(&path)?;
+            std::fs::create_dir(&path)
+        });
+        assert!(failure.is_err());
+        assert!(path.is_dir());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir(&path).unwrap();
+        assert!(write_export_with(&path, partial).is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        assert!(write_export(dir.to_str().unwrap(), b"wrong destination").is_err());
+        assert!(write_export(path.join("missing").to_str().unwrap(), b"missing parent").is_err());
+        let collision = write_export_with(&path, |file| {
+            file.write_all(b"mine")?;
+            std::fs::write(&path, b"other")
+        });
+        assert!(collision.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"other");
+        std::fs::remove_file(&path).unwrap();
+        write_export(path.to_str().unwrap(), b"first").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn keep_private_leaves_the_folder_usable() {

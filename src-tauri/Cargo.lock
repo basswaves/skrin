@@ -4840,6 +4840,7 @@ dependencies = [
  "tauri-plugin-libmpv",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
  "truehd",
  "walkdir",

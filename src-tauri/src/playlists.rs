@@ -782,7 +782,7 @@ pub fn export_playlist(db: tauri::State<Db>, playlist_id: i64, path: String) -> 
         let conn = db.0.lock().map_err(to_string_err)?;
         entries(&conn, playlist_id, "", Path::new(""))?
     };
-    std::fs::write(&path, write_m3u(&items)).map_err(|e| format!("{path}: {e}"))?;
+    crate::util::write_export(&path, write_m3u(&items).as_bytes()).map_err(|e| format!("{path}: {e}"))?;
     Ok(items.len())
 }
 
