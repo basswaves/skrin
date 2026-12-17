@@ -34,17 +34,25 @@ export class KeptOnDevice extends Error {
   }
 }
 
-const ONLINE: OfflineState = { offline: false, imdbRatings: true, imdbTitles: false };
+const UNKNOWN: OfflineState = { offline: true, imdbRatings: false, imdbTitles: false };
 let current: Promise<OfflineState> | null = null;
 const listeners = new Set<() => void>();
 
 /** The mode now; asked of Rust once, again after a change. */
 export function offlineState(): Promise<OfflineState> {
-  current ??= Promise.resolve()
+  if (current) return current;
+  const pending: Promise<OfflineState> = Promise.resolve()
     .then(() => invoke<OfflineState>('offline_current'))
-    .then((s) => (s && typeof s.offline === 'boolean' ? s : ONLINE))
-    .catch(() => ONLINE);
-  return current;
+    .catch(() => null)
+    .then((s) => {
+      // A switch while IPC was pending supersedes even a successful read.
+      if (current !== pending) return offlineState();
+      if (s && typeof s.offline === 'boolean' && typeof s.imdbRatings === 'boolean' && typeof s.imdbTitles === 'boolean') return s;
+      current = null; // Retry on the next lookup without granting network access.
+      return UNKNOWN;
+    });
+  current = pending;
+  return pending;
 }
 
 export const offlineNow = () => offlineState().then((s) => s.offline);
@@ -65,11 +73,20 @@ export function useOfflineState(): OfflineState | null {
   const [state, setState] = useState<OfflineState | null>(null);
   useEffect(() => {
     let live = true;
-    const read = () => void offlineState().then((s) => live && setState(s));
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      clearTimeout(retry);
+      void offlineState().then((s) => {
+        if (!live) return;
+        setState(s === UNKNOWN ? null : s);
+        if (s === UNKNOWN) retry = setTimeout(read, 2000);
+      });
+    };
     read();
     listeners.add(read);
     return () => {
       live = false;
+      clearTimeout(retry);
       listeners.delete(read);
     };
   }, []);

@@ -11,6 +11,7 @@ let responses: Array<{ status: number; body: unknown; retryAfter?: string }> = [
 /** Hosts that give no answer at all, as a network that blocks them would. */
 const deadHosts = new Set<string>();
 
+vi.mock('../net/offline', () => ({ refuseOffline: async () => undefined }));
 vi.mock('@tauri-apps/plugin-http', () => ({
   fetch: vi.fn(async (url: string) => {
     calls.push({ url, at: Date.now() });

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const requests: Array<{ url: URL; headers: Record<string, string> | undefined }> = [];
 let replies: Array<(url: URL) => unknown> = [];
 
+vi.mock('../net/offline', () => ({ refuseOffline: async () => undefined }));
 vi.mock('@tauri-apps/plugin-http', () => ({
   fetch: vi.fn(async (raw: string, init?: { headers?: Record<string, string> }) => {
     const url = new URL(raw);

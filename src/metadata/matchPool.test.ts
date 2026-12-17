@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaFile } from '../library/api';
 
+vi.mock('../net/offline', () => ({ refuseOffline: async () => undefined }));
 vi.mock('@tauri-apps/plugin-http', () => ({
   fetch: vi.fn(async () => ({
     ok: true,

@@ -509,8 +509,8 @@ export async function fetchPolitely(
   headers?: Record<string, string>,
   connectTimeout?: number
 ): Promise<Response> {
-  await refuseOffline();
   for (let attempt = 0; ; attempt++) {
+    await refuseOffline();
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_, reject) => {
@@ -522,9 +522,11 @@ export async function fetchPolitely(
     let response: Response;
     const startedAt = Date.now();
     try {
-      const request = proxyFetchOptions().then((proxy) =>
-        fetch(url, { method: 'GET', headers, connectTimeout, signal: controller.signal, ...proxy })
-      );
+      const request = proxyFetchOptions().then(async (proxy) => {
+        // The mode may have changed during Retry-After or proxy lookup.
+        await refuseOffline();
+        return fetch(url, { method: 'GET', headers, connectTimeout, signal: controller.signal, ...proxy });
+      });
       request.catch(() => undefined); // a request lost to the limit must not end unhandled
       response = await Promise.race([request, limit]);
     } finally {

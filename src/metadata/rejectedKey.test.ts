@@ -11,6 +11,7 @@ const BUILTIN = 'builtin-test-key';
 vi.stubEnv('VITE_TMDB_API_KEY', BUILTIN);
 
 const requests: string[] = [];
+vi.mock('../net/offline', () => ({ refuseOffline: async () => undefined }));
 vi.mock('@tauri-apps/plugin-http', () => ({
   fetch: vi.fn(async (url: string) => {
     requests.push(url);
