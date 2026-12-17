@@ -438,17 +438,16 @@ fn subtitles_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// A subtitle already fetched for this file, still on disk: where it is, and
 /// which of OpenSubtitles' files it was.
 fn fetched_row(conn: &Connection, media_file_id: i64, language: &str, forced: bool) -> Option<(String, i64)> {
-    conn.query_row(
+    let mut stmt = conn.prepare(
         "SELECT path, os_file_id FROM subtitle_files
           WHERE media_file_id = ?1 AND language = ?2 AND forced = ?3 AND path IS NOT NULL
-          ORDER BY fetched_at DESC LIMIT 1",
-        params![media_file_id, language, forced as i64],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0))),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .filter(|(p, _)| Path::new(p).is_file())
+          ORDER BY fetched_at DESC, id DESC",
+    ).ok()?;
+    let rows = stmt.query_map(params![media_file_id, language, forced as i64], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0)))
+    }).ok()?;
+    let found = rows.flatten().find(|(path, _)| usable_cache(path));
+    found
 }
 
 fn fetched(conn: &Connection, media_file_id: i64, language: &str, forced: bool) -> Option<String> {
@@ -601,6 +600,83 @@ async fn search(
     }
 }
 
+const MAX_SRT: u64 = 8 * 1024 * 1024;
+const PREFIX: u64 = 64 * 1024;
+
+// Check for a timed cue with dialogue. Inspect just the start during
+// playback lookup, and tolerate legacy single-byte text encodings.
+fn has_cue(bytes: &[u8]) -> bool {
+    let prefix = &bytes[..bytes.len().min(PREFIX as usize)];
+    let text = match prefix {
+        [0xff, 0xfe, rest @ ..] | [0xfe, 0xff, rest @ ..] => {
+            let decode = if prefix[0] == 0xff { u16::from_le_bytes } else { u16::from_be_bytes };
+            let units: Vec<_> = rest.chunks_exact(2).map(|pair| decode([pair[0], pair[1]])).collect();
+            std::borrow::Cow::Owned(String::from_utf16_lossy(&units))
+        }
+        _ => String::from_utf8_lossy(prefix),
+    };
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        if !line.contains("-->") {
+            continue;
+        }
+        if let Some(span) = crate::subtitle_files::span_of(line) {
+            if span.first_secs >= 0.0 && span.last_secs.is_finite() && span.last_secs > span.first_secs
+                && lines.peek().is_some_and(|next| !next.trim().is_empty() && !next.contains("-->"))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn usable_cache(path: &str) -> bool {
+    use std::io::Read;
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_SRT) {
+        return false;
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(PREFIX).read_to_end(&mut bytes)).is_ok() && has_cue(&bytes)
+}
+
+async fn cache_response(
+    mut response: tauri_plugin_http::reqwest::Response,
+    dir: &Path,
+    offer_file_id: i64,
+    record: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<String, String> {
+    use std::io::Write;
+    let invalid = "OpenSubtitles did not return a usable subtitle. Try another release.";
+    if response.status().as_u16() != 200 || response.content_length().is_some_and(|n| n > MAX_SRT) {
+        return Err(invalid.into());
+    }
+    let mut text = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(to_string_err)? {
+        if text.len() + chunk.len() > MAX_SRT as usize {
+            return Err(invalid.into());
+        }
+        text.extend_from_slice(&chunk);
+    }
+    if !has_cue(&text) {
+        return Err(invalid.into());
+    }
+
+    // Other media can still reference the previous download of this ID.
+    // Only publish the new path once its complete contents are on disk.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(to_string_err)?.as_nanos();
+    let target = dir.join(format!("{offer_file_id}-{stamp}.srt"));
+    let mut file = std::fs::File::create_new(&target).map_err(to_string_err)?;
+    let written = file.write_all(&text).and_then(|_| file.sync_all());
+    drop(file);
+    let path = target.to_string_lossy().into_owned();
+    if let Err(e) = written.map_err(to_string_err).and_then(|_| record(&path)) {
+        let _ = std::fs::remove_file(target);
+        return Err(e);
+    }
+    Ok(path)
+}
+
 /// Download one subtitle into Skrin's own folder, and remember it for this
 /// file. Returns where it is.
 async fn download(
@@ -646,22 +722,18 @@ async fn download(
     }
     note_allowance(&answer)?;
     let link = answer["link"].as_str().ok_or("OpenSubtitles gave no download link")?;
-    let text = http()
+    let response = http()
         .ok_or("could not start a web request")?
         .get(link)
         .header("User-Agent", user_agent())
         .send()
         .await
-        .map_err(|e| format!("the subtitle could not be fetched: {e}"))?
-        .bytes()
-        .await
-        .map_err(|e| format!("the subtitle could not be read: {e}"))?;
-    let target = subtitles_dir(app)?.join(format!("{offer_file_id}.srt"));
-    std::fs::write(&target, &text).map_err(to_string_err)?;
-    let target = target.to_string_lossy().into_owned();
-    let db = app.state::<Db>();
-    let conn = db.0.lock().map_err(to_string_err)?;
-    remember(&conn, media_file_id, language, forced, Some(offer_file_id), Some(&target))?;
+        .map_err(|e| format!("the subtitle could not be fetched: {e}"))?;
+    let target = cache_response(response, &subtitles_dir(app)?, offer_file_id, |path| {
+        let db = app.state::<Db>();
+        let conn = db.0.lock().map_err(to_string_err)?;
+        remember(&conn, media_file_id, language, forced, Some(offer_file_id), Some(path))
+    }).await?;
     crate::log!("opensubtitles: fetched subtitle {offer_file_id} ({language}{}) for file {media_file_id}", if forced { ", forced" } else { "" });
     Ok(target)
 }
@@ -791,7 +863,7 @@ pub fn fetched_for_file(conn: &Connection, media_file_id: i64) -> Vec<(String, S
         .unwrap_or_default();
     let mut seen = std::collections::HashSet::new();
     rows.into_iter()
-        .filter(|(language, path)| Path::new(path).is_file() && seen.insert(language.clone()))
+        .filter(|(language, path)| !seen.contains(language) && usable_cache(path) && seen.insert(language.clone()))
         .collect()
 }
 
@@ -1059,6 +1131,86 @@ mod tests {
         assert_eq!(os_languages("zh"), "zh-cn,zh-tw");
     }
 
+    const SRT: &str = "1\r\n00:00:01,000 --> 00:00:02,000\r\nHi\r\n";
+
+    #[test]
+    fn subtitle_cache_survives_bad_responses_and_failed_registration() {
+        use std::io::{BufRead, Write};
+        let dir = std::env::temp_dir().join(format!("skrin-srt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("42.srt");
+        std::fs::write(&old, SRT).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let client = tauri_plugin_http::reqwest::Client::builder().no_proxy().build().unwrap();
+            for (status, body, extra, fail_db, ok) in [
+                (403, SRT, 0, false, false),
+                (200, "<html>expired</html>", 0, false, false),
+                (206, SRT, 0, false, false),
+                (200, "", 0, false, false),
+                (200, "00:00:01,000 --> 00:00:02,000\n", 0, false, false),
+                (200, SRT, 10, false, false),
+                (200, SRT, 0, true, false),
+                (200, SRT, 0, false, true),
+            ] {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let address = listener.local_addr().unwrap();
+                let server = std::thread::spawn(move || {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    for line in std::io::BufReader::new(&stream).lines() {
+                        if line.unwrap().is_empty() {
+                            break;
+                        }
+                    }
+                    write!(stream, "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len() + extra).unwrap();
+                });
+                let response = client.get(format!("http://{address}")).send().await.unwrap();
+                let result = cache_response(response, &dir, 42, |_| {
+                    if fail_db { Err("database full".into()) } else { Ok(()) }
+                }).await;
+                server.join().unwrap();
+                assert_eq!(std::fs::read(&old).unwrap(), SRT.as_bytes());
+                assert_eq!(result.is_ok(), ok);
+                if ok {
+                    assert_eq!(std::fs::read(result.unwrap()).unwrap(), SRT.as_bytes());
+                } else {
+                    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+                }
+            }
+        });
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn subtitle_cache_skips_broken_newer_entries() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=OFF;").unwrap();
+        let dir = std::env::temp_dir().join(format!("skrin-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.srt").to_string_lossy().into_owned();
+        let bad = dir.join("bad.srt").to_string_lossy().into_owned();
+        std::fs::write(&good, SRT).unwrap();
+        std::fs::write(&bad, "expired").unwrap();
+        for forced in [true, false] {
+            remember(&conn, 7, "en", forced, Some(1), Some(&good)).unwrap();
+            remember(&conn, 7, "en", forced, Some(2), Some(&bad)).unwrap();
+            conn.execute("UPDATE subtitle_files SET fetched_at=0 WHERE os_file_id=1", []).unwrap();
+            assert_eq!(fetched_row(&conn, 7, "en", forced), Some((good.clone(), 1)));
+        }
+        assert_eq!(fetched_for_file(&conn, 7), vec![("en".into(), good)]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn subtitle_cache_accepts_legacy_and_unicode_cues() {
+        let text = format!("\u{feff}{SRT}");
+        assert!(has_cue(&text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()));
+        assert!(has_cue(&text.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()));
+        assert!(has_cue(b"00:00:01,000 --> 00:00:02,000\nH\xe9\n"));
+        assert!(!has_cue(b"00:00:02,000 --> 00:00:01,000\nHi\n"));
+    }
+
     /// What was fetched is used again; a "none found" is believed for a month.
     #[test]
     fn fetched_subtitles_and_none_found_are_remembered() {
@@ -1179,7 +1331,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let kept = dir.join("1.srt");
-        std::fs::write(&kept, "1").unwrap();
+        std::fs::write(&kept, SRT).unwrap();
         remember(&conn, 7, "da", false, Some(1), Some(&kept.to_string_lossy())).unwrap();
         remember(&conn, 7, "da", false, Some(2), Some(&kept.to_string_lossy())).unwrap();
         remember(&conn, 7, "sv", false, Some(3), Some(&dir.join("gone.srt").to_string_lossy())).unwrap();
