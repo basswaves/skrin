@@ -674,13 +674,44 @@ async fn read_plex(base: &str, token: &str) -> Result<Vec<Found>, String> {
 
 // ---- commands ----------------------------------------------------------------------------
 
-fn take_in(app: &tauri::AppHandle, found: &[Found]) -> Result<Report, String> {
-    use tauri::Manager;
-    let report = {
-        let db = app.state::<Db>();
+fn profile_uid(conn: &Connection, id: i64) -> Result<String, String> {
+    conn.query_row("SELECT uid FROM profiles WHERE id = ?1", [id], |row| row.get(0))
+        .optional()
+        .map_err(to_string_err)?
+        .ok_or_else(|| "The profile that started this import no longer exists.".to_string())
+}
+
+async fn read_and_apply(
+    db: &Db,
+    read: impl std::future::Future<Output = Result<Vec<Found>, String>>,
+) -> Result<Report, String> {
+    // A server can take long enough for someone else to switch profiles.
+    // Capture the owner before reading, without holding the DB over the wait.
+    let owner = crate::profiles::current();
+    let uid = {
         let conn = db.0.lock().map_err(to_string_err)?;
-        apply(&conn, found).map_err(to_string_err)?
+        if crate::profiles::current() != owner {
+            return Err("The profile changed before the import could start.".into());
+        }
+        profile_uid(&conn, owner)?
     };
+    let found = read.await?;
+    let conn = db.0.lock().map_err(to_string_err)?;
+    // SQLite can reuse a deleted profile's numeric id. Check under the same
+    // lock as the writes, including the connected accounts and their queues.
+    if profile_uid(&conn, owner)? != uid {
+        return Err("The profile that started this import no longer exists.".into());
+    }
+    crate::profiles::with(owner, || apply(&conn, &found)).map_err(to_string_err)
+}
+
+async fn take_in(
+    app: &tauri::AppHandle,
+    read: impl std::future::Future<Output = Result<Vec<Found>, String>>,
+) -> Result<Report, String> {
+    use tauri::Manager;
+    let db = app.state::<Db>();
+    let report = read_and_apply(&db, read).await?;
     crate::log!(
         "import: {} read, {} watched, {} resume points, {} kept, {} not in the library, {} unclear, {} queued",
         report.read, report.watched, report.resume, report.kept,
@@ -702,16 +733,19 @@ pub fn kodi_database() -> Option<String> {
 /// A file: Kodi's database, or a Trakt export (`.json`).
 #[tauri::command]
 pub async fn import_watched_file(app: tauri::AppHandle, path: String) -> Result<Report, String> {
-    let path = PathBuf::from(path);
-    let head = std::fs::read(&path).map_err(|e| format!("The file could not be read: {e}"))?;
-    let found = if head.starts_with(b"SQLite format 3") {
-        read_kodi(&path)?
-    } else {
-        let json: Value = serde_json::from_slice(&head)
-            .map_err(|_| "This is neither Kodi's database nor a Trakt export file.".to_string())?;
-        parse_trakt(&json)
-    };
-    take_in(&app, &found)
+    take_in(&app, async {
+        let path = PathBuf::from(path);
+        let head = std::fs::read(&path).map_err(|e| format!("The file could not be read: {e}"))?;
+        let found = if head.starts_with(b"SQLite format 3") {
+            read_kodi(&path)?
+        } else {
+            let json: Value = serde_json::from_slice(&head)
+                .map_err(|_| "This is neither Kodi's database nor a Trakt export file.".to_string())?;
+            parse_trakt(&json)
+        };
+        Ok(found)
+    })
+    .await
 }
 
 /// A Jellyfin, Emby or Plex server, read once. The key is used for these
@@ -728,11 +762,13 @@ pub async fn import_watched_server(
     if !(base.starts_with("http://") || base.starts_with("https://")) {
         return Err("Start the server's address with http or https.".into());
     }
-    let found = match kind.as_str() {
-        "plex" => read_plex(&base, key.trim()).await?,
-        _ => read_jellyfin(&base, key.trim(), &user).await?,
-    };
-    take_in(&app, &found)
+    take_in(&app, async {
+        match kind.as_str() {
+            "plex" => read_plex(&base, key.trim()).await,
+            _ => read_jellyfin(&base, key.trim(), &user).await,
+        }
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -798,6 +834,68 @@ mod tests {
             &crate::tracking::Tokens { access: "a".into(), refresh: "r".into(), expires_at: i64::MAX },
         )
         .unwrap();
+    }
+
+    // Poll the real import on either side of a delayed read, changing only
+    // this thread's profile so other tests can run concurrently.
+    fn delayed_import(db: &Db, owner: i64, meanwhile: impl FnOnce(&Connection)) -> Result<Report, String> {
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+        let (send, recv) = tokio::sync::oneshot::channel();
+        let mut import = std::pin::pin!(read_and_apply(db, async { Ok(recv.await.unwrap()) }));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(crate::profiles::with(owner, || import.as_mut().poll(&mut cx)).is_pending());
+        meanwhile(&db.0.try_lock().expect("the read must not hold the database"));
+        send.send(vec![film(None, Some("100"), true, 0.0)]).unwrap();
+        let Poll::Ready(result) = crate::profiles::with(1, || import.as_mut().poll(&mut cx)) else {
+            panic!("the read has finished");
+        };
+        result
+    }
+
+    #[test]
+    fn delayed_import_keeps_history_and_tracking_with_the_original_profile() {
+        let conn = library();
+        let owner = crate::profiles::add(&conn, "A", None, false).unwrap().id;
+        for id in [owner, 1] {
+            crate::profiles::with(id, || {
+                connect(&conn, SIMKL);
+                connect(&conn, TRAKT);
+            });
+        }
+        let db = Db(std::sync::Mutex::new(conn));
+        let report = delayed_import(&db, owner, |_| {}).unwrap();
+        assert_eq!((report.watched, report.queued), (1, 1));
+        let conn = db.0.lock().unwrap();
+        for table in ["watch_history", "playback_state", "watch_outbox"] {
+            let mut stmt = conn.prepare(&format!("SELECT profile_id FROM {table}")).unwrap();
+            let owners: Vec<i64> = stmt.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+            assert_eq!(owners, [owner], "{table}");
+        }
+        let due = |id| crate::profiles::with(id, || crate::settings::setting(&conn, crate::trakt::HISTORY_DUE_KEY));
+        assert_eq!(due(owner).as_deref(), Some("1"));
+        assert_eq!(due(1), None);
+    }
+
+    #[test]
+    fn delayed_import_stops_if_its_profile_was_deleted_even_when_the_id_is_reused() {
+        for reuse in [false, true] {
+            let conn = library();
+            let owner = crate::profiles::add(&conn, "A", None, false).unwrap().id;
+            crate::profiles::with(1, || connect(&conn, SIMKL));
+            let db = Db(std::sync::Mutex::new(conn));
+            let result = delayed_import(&db, owner, |conn| {
+                crate::profiles::delete_rows(conn, owner).unwrap();
+                if reuse {
+                    assert_eq!(crate::profiles::add(conn, "Replacement", None, false).unwrap().id, owner);
+                }
+            });
+            assert!(result.is_err());
+            let conn = db.0.lock().unwrap();
+            assert!(outbox(&conn).is_empty());
+            assert_eq!(own(&conn, 1), None);
+            assert_eq!(conn.query_row("SELECT COUNT(*) FROM watch_history", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        }
     }
 
     #[test]
