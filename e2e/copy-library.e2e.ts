@@ -64,6 +64,35 @@ const ring = (page: Page, way: Way, key: string) =>
 
 const dialog = (page: Page) => page.locator('.copy-dialog');
 
+test('retrying a failed import keeps the transfer and profile choices', async ({ page }) => {
+  await prepare(page, 'mouse');
+  await open(page, 'mouse', 'copy-receive');
+  await expect(dialog(page).locator('.copy-code')).toHaveText('482 913');
+  const attempts = await page.evaluateHandle(() => {
+    type Invoke = (cmd: string, args?: { choices?: unknown }) => Promise<unknown>;
+    const client = window as unknown as { __copyEvent: string; __TAURI_INTERNALS__: { invoke: Invoke } };
+    const invoke = client.__TAURI_INTERNALS__.invoke;
+    const log: unknown[] = [];
+    client.__TAURI_INTERNALS__.invoke = (cmd, args) => {
+      if (cmd === 'copy_receive_apply') {
+        log.push(args?.choices);
+        if (log.length === 1) return Promise.reject('Import interrupted');
+      }
+      return invoke(cmd, args);
+    };
+    client.__copyEvent = 'arrive';
+    return log;
+  });
+  await press(page, 'mouse', 'copy-q-new', 'Add as a new profile');
+  await press(page, 'mouse', 'copy-q-into:2', 'Into Tom');
+  await press(page, 'mouse', 'copy-take', 'Take it in');
+  await expect(dialog(page).locator('.copy-warn')).toContainText('Import interrupted');
+  await press(page, 'mouse', 'copy-take', 'Take it in');
+  await expect(dialog(page).locator('h2')).toHaveText('Taken in');
+  const choices = [{ index: 0, as: 'new' }, { index: 1, as: 'into', id: 2 }];
+  expect(await attempts.jsonValue()).toEqual([choices, choices]);
+});
+
 for (const way of WAYS) {
   test(`${way}: send — found by itself, a wrong code, then the right one`, async ({ page }) => {
     await prepare(page, way);

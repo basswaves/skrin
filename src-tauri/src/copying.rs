@@ -582,7 +582,8 @@ impl Receiver {
         Ok(Receiver { shared, stop, port, findable, name: name.to_string() })
     }
 
-    pub fn phase(&self) -> Phase {
+    #[cfg(test)]
+    fn phase(&self) -> Phase {
         self.shared.lock().map(|s| s.phase).unwrap_or(Phase::Stopped)
     }
 
@@ -593,13 +594,6 @@ impl Receiver {
                 s.phase = Phase::Stopped;
             }
         }
-    }
-
-    /// The copy that came, taken out (it is taken in once).
-    pub fn take(&self) -> Option<CopyFile> {
-        let mut s = self.shared.lock().ok()?;
-        s.phase = Phase::Taken;
-        s.copy.take()
     }
 }
 
@@ -859,18 +853,24 @@ pub struct Chosen {
 
 #[tauri::command]
 pub fn copy_receive_apply(db: tauri::State<Db>, choices: Vec<Chosen>) -> Result<MoveReport, String> {
-    let copy = {
-        let slot = RECEIVING.lock().map_err(to_string_err)?;
-        let r = slot.as_ref().ok_or("Nothing was received.")?;
-        if r.phase() != Phase::Received {
-            return Err("Nothing was received.".into());
-        }
-        r.take().ok_or("Nothing was received.")?
-    };
+    let slot = RECEIVING.lock().map_err(to_string_err)?;
+    let r = slot.as_ref().ok_or("Nothing was received.")?;
+    apply_received(&db, r, choices)
+}
+
+fn apply_received(db: &Db, r: &Receiver, choices: Vec<Chosen>) -> Result<MoveReport, String> {
     let choices: HashMap<usize, Choice> = choices.into_iter().map(|c| (c.index, c.choice)).collect();
+    // Same lock order as status. Borrow the transfer until import_with commits.
+    // A failed transaction leaves the copy available for another attempt.
     let mut conn = db.0.lock().map_err(to_string_err)?;
-    let report = take_in(&mut conn, &copy, &choices)?;
+    let mut shared = r.shared.lock().map_err(to_string_err)?;
+    let (Phase::Received, Some(copy)) = (shared.phase, &shared.copy) else {
+        return Err("Nothing was received.".into());
+    };
+    let report = take_in(&mut conn, copy, &choices)?;
     crate::log!("copy: took in {report:?} from {}", copy.from);
+    shared.phase = Phase::Taken;
+    shared.copy = None;
     Ok(report)
 }
 
@@ -1150,6 +1150,43 @@ mod tests {
     }
 
     #[test]
+    fn failed_import_can_retry_the_same_transfer_exactly_once() {
+        let copy = build(&sender(), "Desk").unwrap();
+        let r = Receiver::start_with("Living room", "654321", 0).unwrap();
+        let address = format!("127.0.0.1:{}", r.port);
+        assert!(matches!(send(&address, "654321", &copy).unwrap(), Outcome::Sent { .. }));
+        let conn = receiver();
+        let tom = id_of(&conn, "Tom").unwrap();
+        let before = rows(&conn, tom);
+        let choices = || vec![
+            Chosen { index: 0, choice: Choice::New },
+            Chosen { index: 1, choice: Choice::Into { id: tom } },
+        ];
+        // Abort the second profile after the first one's new rows were written.
+        conn.execute_batch(&format!(
+            "CREATE TEMP TRIGGER fail_copy BEFORE INSERT ON watch_history
+             WHEN NEW.profile_id = {tom} BEGIN SELECT RAISE(ABORT, 'test interruption'); END;"
+        )).unwrap();
+        let db = Db(Mutex::new(conn));
+        let error = apply_received(&db, &r, choices()).unwrap_err();
+        assert!(error.contains("test interruption"), "{error}");
+        {
+            let conn = db.0.lock().unwrap();
+            assert_eq!(id_of(&conn, "Anna"), None);
+            assert_eq!(rows(&conn, tom), before);
+            conn.execute_batch("DROP TRIGGER fail_copy").unwrap();
+        }
+        assert_eq!(r.phase(), Phase::Received);
+        assert_eq!(apply_received(&db, &r, choices()).unwrap().profiles_added, 1);
+        assert_eq!(r.phase(), Phase::Taken);
+        assert!(apply_received(&db, &r, choices()).is_err());
+        let conn = db.0.lock().unwrap();
+        assert_eq!(rows(&conn, id_of(&conn, "Anna").unwrap()), vec![("100".to_string(), 1)]);
+        assert_eq!(rows(&conn, tom), vec![("200".to_string(), 0)]);
+        assert!(r.shared.lock().unwrap().copy.is_none());
+    }
+
+    #[test]
     fn the_code_guards_the_copy_and_three_wrong_ones_stop_it() {
         let copy = build(&sender(), "Desk").unwrap();
         // A discovery port of its own, so other tests' receivers do not answer.
@@ -1167,7 +1204,7 @@ mod tests {
         // It no longer listens: even the right code finds nobody.
         std::thread::sleep(Duration::from_millis(300));
         assert!(send(&address, "123456", &copy).is_err());
-        assert!(r.take().is_none());
+        assert!(r.shared.lock().unwrap().copy.is_none());
 
         // The right code: the copy arrives, once.
         let r = Receiver::start_with("Living room", "654321", 47_692).unwrap();
@@ -1175,7 +1212,8 @@ mod tests {
         assert_eq!(send(&address, " 654321 ", &copy).unwrap(), Outcome::Sent { history: 2, profiles: 2 });
         assert_eq!(r.phase(), Phase::Received);
         assert_eq!(send(&address, "654321", &copy).ok(), None, "it stopped listening after one");
-        let got = r.take().unwrap();
+        let shared = r.shared.lock().unwrap();
+        let got = shared.copy.as_ref().unwrap();
         assert_eq!(got.from, "Desk");
         assert_eq!(got.library.profiles.len(), 2);
     }
