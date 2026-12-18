@@ -446,8 +446,8 @@ fn fetched_row(conn: &Connection, media_file_id: i64, language: &str, forced: bo
     let rows = stmt.query_map(params![media_file_id, language, forced as i64], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0)))
     }).ok()?;
-    let found = rows.flatten().find(|(path, _)| usable_cache(path));
-    found
+    let mut candidates = rows.flatten();
+    candidates.find(|(path, _)| usable_cache(path))
 }
 
 fn fetched(conn: &Connection, media_file_id: i64, language: &str, forced: bool) -> Option<String> {
@@ -610,7 +610,7 @@ fn has_cue(bytes: &[u8]) -> bool {
     let text = match prefix {
         [0xff, 0xfe, rest @ ..] | [0xfe, 0xff, rest @ ..] => {
             let decode = if prefix[0] == 0xff { u16::from_le_bytes } else { u16::from_be_bytes };
-            let units: Vec<_> = rest.chunks_exact(2).map(|pair| decode([pair[0], pair[1]])).collect();
+            let units: Vec<_> = rest.as_chunks::<2>().0.iter().copied().map(decode).collect();
             std::borrow::Cow::Owned(String::from_utf16_lossy(&units))
         }
         _ => String::from_utf8_lossy(prefix),
