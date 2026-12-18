@@ -395,6 +395,16 @@ pub enum Merged {
 /// one. A row that changes is dated after what it replaces, so every copy
 /// takes it (`restore` takes only newer history).
 pub fn merge(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
+    merge_history(conn, c, false)
+}
+
+/// Only Skrin carries a rewatch position (including zero on finishing)
+/// alongside a watched flag. Provider imports must not reset it.
+pub fn merge_skrin(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
+    merge_history(conn, c, true)
+}
+
+fn merge_history(conn: &Connection, c: &Carried, skrin: bool) -> rusqlite::Result<Merged> {
     let blank = |s: &Option<String>| s.clone().filter(|v| !v.trim().is_empty());
     let item = Item {
         kind: c.kind.clone(),
@@ -408,6 +418,7 @@ pub fn merge(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
     };
     let existing = find(conn, &item)?;
     let outcome = match existing {
+        Some((_, s)) if skrin && s.completed && c.completed && c.updated_at > s.updated_at => Merged::Resume,
         Some((_, s)) if s.completed => return Ok(Merged::Kept),
         _ if c.completed => Merged::Watched,
         Some((_, s)) if c.updated_at <= s.updated_at || c.position_secs <= 0.0 => {
@@ -417,7 +428,12 @@ pub fn merge(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
         _ => Merged::Resume,
     };
     // A watched item's position is a re-watch's resume point (schema 27).
-    let position = c.position_secs;
+    let (position, duration) = match existing {
+        // A carried watch still sets the tick, but an older copy should
+        // not replace the more recent local resume point.
+        Some((_, s)) if skrin && c.updated_at <= s.updated_at => (s.position_secs, None),
+        _ => (c.position_secs, c.duration_secs),
+    };
     let at = match existing {
         Some((_, s)) => c.updated_at.max(s.updated_at + 1),
         None => c.updated_at,
@@ -430,7 +446,7 @@ pub fn merge(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
                         duration_secs = COALESCE(?5, duration_secs),
                         imdb_id = COALESCE(imdb_id, ?6), tmdb_id = COALESCE(tmdb_id, ?7)
                   WHERE id = ?1 AND profile_id = ?8",
-                params![id, position, c.completed as i64, at, c.duration_secs, item.imdb_id, item.tmdb_id, crate::profiles::current()],
+                params![id, position, c.completed as i64, at, duration, item.imdb_id, item.tmdb_id, crate::profiles::current()],
             )?;
         }
         None => {

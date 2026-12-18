@@ -14,7 +14,7 @@
 //! reconnect (SIMKL ignores a watch it has, Trakt is compared first), and
 //! taking the file in queues nothing at all — what the old computer sent
 //! stays sent. Taking it in never un-watches, and an older resume point never
-//! replaces a newer one (`history::merge`), so a library that already has
+//! replaces a newer one (`history::merge_skrin`), so a library that already has
 //! history keeps it, and a later sync file can still win for what it covers.
 //!
 //! **FORMAT 2** (profiles, PROFILES.md §5): `profiles` lists each person
@@ -442,7 +442,7 @@ fn files_named(conn: &Connection, name: &str, size: Option<i64>) -> rusqlite::Re
 }
 
 /// One person's part (or, FORMAT 2, the household's) into the current
-/// profile: history by `history::merge`, the [`CHOSEN`] tables there are,
+/// profile: history by `history::merge_skrin`, the [`CHOSEN`] tables there are,
 /// playlists not here yet by name, carried settings.
 fn apply(
     tx: &Connection,
@@ -455,6 +455,8 @@ fn apply(
 ) -> Result<(), String> {
     for h in history {
         let num = |k: &str| h[k].as_f64();
+        // A missing position is not an explicit end to a rewatch.
+        let Some(position_secs) = num("position_secs").filter(|p| *p >= 0.0) else { continue };
         let carried = Carried {
             kind: text(h, "kind").unwrap_or_default(),
             provider: text(h, "provider").unwrap_or_default(),
@@ -464,7 +466,7 @@ fn apply(
             season: h["season"].as_i64(),
             episode: h["episode"].as_i64(),
             label: text(h, "label").unwrap_or_default(),
-            position_secs: num("position_secs").unwrap_or(0.0),
+            position_secs,
             duration_secs: num("duration_secs"),
             completed: h["completed"].as_i64().unwrap_or(0) != 0,
             updated_at: h["updated_at"].as_i64().unwrap_or(0),
@@ -472,7 +474,7 @@ fn apply(
         if carried.kind.is_empty() || carried.provider.is_empty() {
             continue;
         }
-        if history::merge(tx, &carried).map_err(to_string_err)? != history::Merged::Kept {
+        if history::merge_skrin(tx, &carried).map_err(to_string_err)? != history::Merged::Kept {
             report.history += 1;
         }
     }
@@ -1042,6 +1044,71 @@ mod tests {
         assert_eq!(portable_subtitle_style(want).unwrap(), want);
         assert_eq!(portable_subtitle_style("{}").unwrap(), "{}");
         assert_eq!(portable_subtitle_style("not json"), None);
+    }
+
+    #[test]
+    fn repeated_skrin_import_follows_rewatches_without_sending_again() {
+        for copy in [false, true] {
+            let source = library("old");
+            let mut local = library("new");
+            connect(&local, crate::tracking::SIMKL);
+            connect(&local, crate::tracking::TRAKT);
+            let transfer = |dest: &mut Connection| {
+                if copy {
+                    let file = crate::copying::build(&source, "Sender").unwrap();
+                    crate::copying::take_in(dest, &file, &HashMap::new()).unwrap().history
+                } else {
+                    import(dest, &export(&source).unwrap()).unwrap().history
+                }
+            };
+            let resume = |db: &Connection, position: i64, at: i64| {
+                db.execute(
+                    "UPDATE playback_state SET position_secs=?1, updated_at=?2 WHERE file_id=2",
+                    params![position, at],
+                ).unwrap();
+                history::remember(db, 2).unwrap();
+            };
+            let check = |db: &Connection, position: i64, at: i64| {
+                assert_eq!(history_rows(db), vec![("200".into(), Some(1), Some(2), position as f64, 1, at)]);
+                assert_eq!(count(db, "SELECT CAST(position_secs AS INTEGER) FROM playback_state WHERE file_id=2"), position);
+                assert_eq!(count(db, "SELECT completed FROM playback_state WHERE file_id=2"), 1);
+                assert_eq!(count(db, "SELECT COUNT(*) FROM watch_outbox"), 0);
+            };
+            watch(&source, 2, 0.0, true, 100);
+            assert_eq!(transfer(&mut local), 1);
+            check(&local, 0, 100);
+            resume(&source, 420, 200);
+            assert_eq!(transfer(&mut local), 1);
+            check(&local, 420, 200);
+            assert_eq!(transfer(&mut local), 0);
+            resume(&local, 80, 300);
+            assert_eq!(transfer(&mut local), 0);
+            resume(&source, 640, 300);
+            assert_eq!(transfer(&mut local), 0);
+            check(&local, 80, 300);
+            resume(&source, 0, 400);
+            assert_eq!(transfer(&mut local), 1);
+            check(&local, 0, 400);
+        }
+    }
+
+    #[test]
+    fn repeated_skrin_import_preserves_a_newer_unfinished_position() {
+        let source = library("old");
+        watch(&source, 2, 420.0, true, 200);
+        let mut local = library("new");
+        watch(&local, 2, 900.0, false, 300);
+        source.execute("UPDATE watch_history SET duration_secs=800", []).unwrap();
+        let mut file = export(&source).unwrap();
+        assert_eq!(import(&mut local, &file).unwrap().history, 1);
+        assert_eq!(import(&mut local, &file).unwrap().history, 0);
+        assert_eq!(count(&local, "SELECT CAST(duration_secs AS INTEGER) FROM watch_history"), 3000);
+        assert_eq!(count(&local, "SELECT CAST(position_secs AS INTEGER) FROM playback_state"), 900);
+        assert_eq!(count(&local, "SELECT completed FROM playback_state"), 1);
+        let row = &mut file.profiles[0].history[0];
+        row["position_secs"] = Value::Null;
+        row["updated_at"] = Value::from(500);
+        assert_eq!(import(&mut local, &file).unwrap().history, 0);
     }
 
     #[test]
