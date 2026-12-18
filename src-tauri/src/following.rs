@@ -124,13 +124,18 @@ pub fn follow(conn: &mut Connection, added: &[i64]) -> rusqlite::Result<Vec<i64>
         rows
     };
     let sizes: HashSet<i64> = new.iter().map(|r| r.size).collect();
+    if sizes.is_empty() {
+        return Ok(Vec::new());
+    }
+    // The missing index covers the flag, not size. Asking once per
+    // distinct size walks the same missing rows thousands of times.
     let gone: Vec<Row> = {
-        let mut stmt =
-            conn.prepare_cached(&format!("{ROW} WHERE m.missing = 1 AND m.size_bytes = ?1 ORDER BY m.id"))?;
+        let mut stmt = conn.prepare_cached(&format!("{ROW} WHERE m.missing = 1 ORDER BY m.id"))?;
+        let mut cursor = stmt.query([])?;
         let mut rows = Vec::new();
-        for size in &sizes {
-            for r in stmt.query_map([size], row)? {
-                rows.push(r?);
+        while let Some(candidate) = cursor.next()? {
+            if sizes.contains(&candidate.get::<_, i64>(7)?) {
+                rows.push(row(candidate)?);
             }
         }
         rows
@@ -390,6 +395,51 @@ mod tests {
             size,
             modified,
         }
+    }
+
+    #[test]
+    fn large_batches_do_not_rescan_missing_files_per_size() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, '/tv', 'tv', 0);
+             WITH RECURSIVE files(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM files WHERE n<26000)
+             INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
+                 size_bytes, modified_at, first_seen_at, last_seen_at, missing)
+             SELECT n, 1, '/tv/Show'||(n/20)||'/E'||n||'.mkv', '/tv/Show'||(n/20), 'E'||n||'.mkv',
+                    'mkv', 500000000+n, 1700000000+n, 1, 1, n<=3000 FROM files;"
+        ).unwrap();
+        // Three batches with one unambiguous rename apiece. Count VM
+        // instructions so slow machines get the same budget as fast ones.
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let seen = ticks.clone();
+        conn.progress_handler(1000, Some(move || {
+            seen.fetch_add(1, Ordering::Relaxed);
+            false
+        })).unwrap();
+        let mut worst = 0;
+        for batch in 0..3 {
+            let start = 23001 + batch * 1000;
+            let old = batch + 1;
+            conn.execute(
+                "UPDATE media_files SET size_bytes=500000000+?1, modified_at=1700000000+?1 WHERE id=?2",
+                rusqlite::params![old, start],
+            ).unwrap();
+            let added: Vec<i64> = (start..start + 1000).collect();
+            ticks.store(0, Ordering::Relaxed);
+            let clock = std::time::Instant::now();
+            assert_eq!(follow(&mut conn, &added).unwrap(), vec![old]);
+            let work = ticks.load(Ordering::Relaxed);
+            eprintln!("batch {batch}: {:?}, {work} thousand-step callbacks", clock.elapsed());
+            worst = worst.max(work);
+            assert!(follow(&mut conn, &[]).unwrap().is_empty());
+            let path: String = conn.query_row("SELECT path FROM media_files WHERE id=?1 AND missing=0",
+                [old], |r| r.get(0)).unwrap();
+            assert!(path.ends_with(&format!("/E{start}.mkv")));
+        }
+        assert!(worst < 1000, "too much repeated lookup work: {worst} callbacks");
     }
 
     #[test]

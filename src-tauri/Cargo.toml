@@ -16,6 +16,9 @@ repository = "https://github.com/basswaves/skrin"
 name = "kinema_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[dev-dependencies]
+rusqlite = { version = "0.40.1", features = ["hooks"] }
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
