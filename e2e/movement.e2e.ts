@@ -21,8 +21,34 @@ import { homeReady, prepare, settingsSection, step, stepTo, WAYS, type Way } fro
 const ON = { kinemaMockMovement: 'on' };
 const motion = (page: Page) => page.evaluate(() => document.documentElement.dataset.motion ?? null);
 
+/**
+ * Notes every closing copy (`.leaving`) as it is put in the page. A copy lives
+ * 120-180 ms, and a loaded machine can take longer than that from the press to
+ * the next read, so looking for one still there fails now and then (CI,
+ * 2026-12-21).
+ */
+async function noteCopies(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const seen: Element[] = [];
+    (window as unknown as { __copies: Element[] }).__copies = seen;
+    new MutationObserver((changes) => {
+      for (const c of changes)
+        for (const n of Array.from(c.addedNodes)) if (n instanceof Element && n.classList.contains('leaving')) seen.push(n);
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+/** The copies of `selector` made so far: whether each was inert. */
+const copies = (page: Page, selector: string) =>
+  page.evaluate(
+    (sel) =>
+      (window as unknown as { __copies: Element[] }).__copies.filter((n) => n.matches(sel)).map((n) => n.hasAttribute('inert')),
+    selector
+  );
+
 /** Home, movement on and said so by the root. */
 async function home(page: Page, way: Way, flags: Record<string, string> = ON): Promise<void> {
+  await noteCopies(page);
   await prepare(page, way, flags);
   await page.goto('/');
   await homeReady(page);
@@ -58,14 +84,8 @@ for (const way of WAYS.filter((w) => w === 'remote' || w === 'keyboard')) {
 
     // Back at once: the page is gone and the ring back on the card the same instant.
     await step(page, way, 'back');
-    const back = await page.evaluate(() => ({
-      page: document.querySelectorAll('.detail:not(.leaving)').length,
-      copy: document.querySelectorAll('.detail.leaving').length,
-      inert: document.querySelector('.detail.leaving')?.hasAttribute('inert') ?? null,
-    }));
-    expect(back.page).toBe(0);
-    expect(back.copy).toBe(1);
-    expect(back.inert).toBe(true);
+    expect(await page.evaluate(() => document.querySelectorAll('.detail:not(.leaving)').length)).toBe(0);
+    expect(await copies(page, '.detail')).toEqual([true]);
     expect(await focusKey(page)).toBe(before);
 
     // The copy is only a picture: it goes by itself.
@@ -104,12 +124,8 @@ for (const way of WAYS.filter((w) => w === 'remote' || w === 'keyboard')) {
     expect(opened.slide).toBe('move-slide-in');
 
     await page.keyboard.press('Escape');
-    const closed = await page.evaluate(() => ({
-      real: document.querySelectorAll('.stats-panel:not(.leaving)').length,
-      copy: document.querySelectorAll('.stats-panel.leaving').length,
-    }));
-    expect(closed.real).toBe(0);
-    expect(closed.copy).toBe(1);
+    expect(await page.evaluate(() => document.querySelectorAll('.stats-panel:not(.leaving)').length)).toBe(0);
+    expect(await copies(page, '.stats-panel')).toEqual([true]);
     await expect(page.locator('.stats-panel')).toHaveCount(0);
   });
 }
@@ -156,6 +172,7 @@ for (const [button, panel] of [
 ] as const) {
   test(`${button}: Back closes it at the press and it fades out`, async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-10-03T12:00:00'));
+    await noteCopies(page);
     await prepare(page, 'remote', ON);
     await page.goto('/');
     await homeReady(page);
@@ -184,17 +201,14 @@ for (const [button, panel] of [
 
     await page.keyboard.press('Escape');
     const closed = await page.evaluate(
-      ([r, copy]) => ({
+      (r) => ({
         real: document.querySelectorAll(r).length,
-        copy: document.querySelectorAll(copy).length,
-        inert: document.querySelector(copy)?.hasAttribute('inert') ?? null,
         ring: document.querySelector('.focused')?.textContent?.trim() ?? '',
       }),
-      [real, `${panel}.leaving`]
+      real
     );
     expect(closed.real).toBe(0);
-    expect(closed.copy).toBe(1);
-    expect(closed.inert).toBe(true);
+    expect(await copies(page, panel)).toEqual([true]);
     expect(closed.ring).toBe(button);
     await expect(page.locator(`${panel}.leaving`)).toHaveCount(0);
   });
