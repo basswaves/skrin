@@ -130,6 +130,8 @@ test('Sound objects appearing late does not move the other tabs’ numbers', asy
   await press(page, 'i');
   const names = () => page.locator('.sw-tab').allTextContents();
   await expect.poll(async () => (await names()).length).toBeGreaterThan(3);
+  // The codec decides whether the tab is there, so not before it has been read.
+  await expect(page.locator('.sw-body')).toContainText('AAC');
   const before = await names();
   expect(before.some((n) => n.includes('Sound objects'))).toBe(false);
   await page.evaluate(() => {

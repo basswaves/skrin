@@ -544,6 +544,8 @@ export function getProperty(name: string): unknown {
     case 'current-tracks/audio/src-id':
     case 'current-tracks/audio/ff-index':
     case 'audio-codec-name': {
+      // A test's own codec first, as for any name with no case here.
+      if (name === 'audio-codec-name' && state.path !== null && name in state.extra) return state.extra[name];
       const at = tracks().findIndex((t) => t.type === 'audio' && t.id === selectedTrack.aid);
       if (state.path === null || at < 0) throw new Error(`property unavailable: ${name}`);
       const disc = state.path.startsWith('bd://');
