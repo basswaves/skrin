@@ -259,14 +259,15 @@ fn find_library_file(
     let found = conn.query_row(&sql("m.path = ?1"), [path], read);
     let found = match found {
         Err(rusqlite::Error::QueryReturnedNoRows) if cfg!(windows) => {
-            match conn.query_row(&sql("m.path = ?1 COLLATE NOCASE"), [path], read) {
-                Err(rusqlite::Error::QueryReturnedNoRows) => match written_otherwise(conn, path)? {
-                    Some(stored) => conn.query_row(&sql("m.path = ?1"), [stored], read),
-                    None => Err(rusqlite::Error::QueryReturnedNoRows),
-                },
-                other => other,
-            }
+            conn.query_row(&sql("m.path = ?1 COLLATE NOCASE"), [path], read)
         }
+        other => other,
+    };
+    let found = match found {
+        Err(rusqlite::Error::QueryReturnedNoRows) => match written_otherwise(conn, path)? {
+            Some(stored) => conn.query_row(&sql("m.path = ?1"), [stored], read),
+            None => Err(rusqlite::Error::QueryReturnedNoRows),
+        },
         other => other,
     };
     match found {
@@ -279,16 +280,22 @@ fn find_library_file(
 /// The library's own writing of `path`, where the two differ only in how the
 /// same place is written: mpv gives a long path back with `\\?\` in front
 /// (a film found again after the page ended, pageRecovery.ts), and a folder
-/// added before 0.28.0 may be stored as it was typed (library.rs).
+/// added before 0.27.1 may be stored as it was typed, or as first start joined
+/// it: `D:\/Films`, and `//mnt/films` on Linux (library.rs).
 fn written_otherwise(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<Option<String>> {
-    let Some(name) = path.rsplit(['\\', '/', ':']).next().filter(|n| !n.is_empty()) else { return Ok(None) };
-    let wanted = crate::library::comparable(path);
+    // Elsewhere only a path of this computer's own: a share's is written one way.
+    if !cfg!(windows) && !path.starts_with('/') {
+        return Ok(None);
+    }
+    let ends: &[char] = if cfg!(windows) { &['\\', '/', ':'] } else { &['/'] };
+    let Some(name) = path.rsplit(ends).next().filter(|n| !n.is_empty()) else { return Ok(None) };
+    let wanted = crate::library::comparable_here(path);
     let mut stmt =
         conn.prepare("SELECT path FROM media_files WHERE file_name = ?1 COLLATE NOCASE AND missing = 0 ORDER BY id")?;
     let stored = stmt.query_map([name], |r| r.get::<_, String>(0))?;
     for one in stored {
         let one = one?;
-        if crate::library::comparable(&one) == wanted {
+        if crate::library::comparable_here(&one) == wanted {
             return Ok(Some(one));
         }
     }
@@ -401,5 +408,18 @@ mod tests {
         let other_way = find_library_file(&conn, r"\\?\D:\TV\A show\S01E02.mkv").unwrap();
         assert_eq!(other_way.map(|f| f.path), cfg!(windows).then(|| "D:/TV/A show/S01E02.mkv".to_string()));
         assert!(find_library_file(&conn, r"\\?\D:\TV\B show\S01E02.mkv").unwrap().is_none());
+
+        // As first start stored a folder on a drive, and one under `/` on
+        // Linux (GitHub #88): "Open with" finds the library's film.
+        for (stored, asked, elsewhere) in [
+            (r"D:\/TV\A show\S01E02.mkv", r"D:\TV\A show\S01E02.mkv", r"D:\TV\S01E02.mkv"),
+            ("//mnt/TV/A show/S01E02.mkv", "/mnt/TV/A show/S01E02.mkv", "/mnt/tv/A show/S01E02.mkv"),
+        ] {
+            conn.execute("UPDATE media_files SET path = ?1", [stored]).unwrap();
+            let found = find_library_file(&conn, asked).unwrap();
+            let ours = cfg!(windows) != asked.starts_with('/');
+            assert_eq!(found.map(|f| f.path), ours.then(|| stored.to_string()), "{asked}");
+            assert!(find_library_file(&conn, elsewhere).unwrap().is_none(), "{elsewhere}");
+        }
     }
 }

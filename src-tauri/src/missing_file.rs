@@ -23,7 +23,7 @@
 //! marked missing, and comes back with its history if the file does. Nothing
 //! here writes to the media folders.
 
-use crate::library::{comparable, is_within, Db};
+use crate::library::{comparable_here, is_within, Db};
 use crate::scanner::{seen_file, videos_under};
 use crate::util::{now_secs, to_string_err};
 use rusqlite::{params, Connection};
@@ -144,10 +144,10 @@ pub fn relink(conn: &mut Connection, file_id: i64, new_path: &str) -> Result<(),
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(to_string_err)?;
         rows.collect::<rusqlite::Result<_>>().map_err(to_string_err)?
     };
-    let wanted = comparable(&new.path);
+    let wanted = comparable_here(&new.path);
     let (root_id, _, kind) = roots
         .into_iter()
-        .find(|(_, path, _)| is_within(&wanted, &comparable(path)))
+        .find(|(_, path, _)| is_within(&wanted, &comparable_here(path)))
         .ok_or_else(|| {
             "That file is not in one of your library folders. Add its folder to the library first, \
              then play the film again."

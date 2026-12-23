@@ -478,8 +478,8 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
         let rows = stmt.query_map([root_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(to_string_err)?;
         rows.collect::<rusqlite::Result<_>>().map_err(to_string_err)?
     };
-    let wanted = crate::library::comparable(new_root);
-    let source = crate::library::comparable(&old_root);
+    let wanted = crate::library::comparable_here(new_root);
+    let source = crate::library::comparable_here(&old_root);
     if wanted != source
         && (crate::library::is_within(&wanted, &source) || crate::library::is_within(&source, &wanted))
     {
@@ -487,7 +487,7 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
     }
     let mut absorb: Option<(i64, String)> = None;
     for (id, path, other_kind) in others {
-        let known = crate::library::comparable(&path);
+        let known = crate::library::comparable_here(&path);
         if known == wanted {
             if other_kind != kind {
                 return Err(format!("That folder is already a library folder of another kind:\n{path}"));
@@ -1112,6 +1112,62 @@ mod tests {
         assert_ne!(lib.id("Other/Again/B.mkv"), b);
         assert!(state(&lib, b).4, "B's old row stays missing, with its decision");
         assert_eq!(report.files_added, 2);
+    }
+
+    /// A library whose folder first start stored with a separator too many
+    /// (`D:\/Films`; `//mnt/films` on Linux; GitHub #88): scanned again, moved
+    /// to where it already is, or taken into the folder around it, every file
+    /// stays the one row it was, with its resume point.
+    #[test]
+    fn a_folder_stored_with_a_separator_too_many_keeps_its_files() {
+        for moved in [false, true] {
+            let mut lib = Lib::new(&format!("two-seps-{moved}"), &[("Shows/A/one.mkv", 41), ("Shows/two.mkv", 42)]);
+            let plain = lib.path("Shows");
+            let odd = if cfg!(windows) {
+                format!(r"{}\/Shows", lib.dir.to_string_lossy())
+            } else {
+                format!("/{plain}")
+            };
+            lib.conn.execute("DELETE FROM media_files", []).unwrap();
+            lib.conn.execute("UPDATE library_roots SET path = ?1 WHERE id = 1", [&odd]).unwrap();
+            assert_eq!(scan_all(&mut lib.conn).unwrap().files_added, 2);
+            let files = |lib: &Lib| -> Vec<(i64, String)> {
+                let mut stmt = lib.conn.prepare("SELECT id, path FROM media_files WHERE missing = 0 ORDER BY id").unwrap();
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+                rows.collect::<rusqlite::Result<_>>().unwrap()
+            };
+            let before = files(&lib);
+            assert!(before.iter().all(|(_, p)| p.starts_with(&odd)), "{before:?}");
+            for (id, _) in &before {
+                lib.conn
+                    .execute("INSERT INTO playback_state (file_id, position_secs, completed, updated_at) VALUES (?1, 77, 0, 1)", [id])
+                    .unwrap();
+            }
+
+            let again = scan_all(&mut lib.conn).unwrap();
+            assert_eq!((again.files_added, lib.rows()), (0, 2));
+            assert_eq!(files(&lib), before);
+
+            if moved {
+                let done = move_root(&mut lib.conn, 1, &plain).unwrap();
+                assert_eq!((done.files, done.replaced), (2, 0));
+            } else {
+                // The folder around it, added in its place (library.rs `merge_roots`).
+                lib.conn.execute("DELETE FROM library_roots WHERE id = 2", []).unwrap();
+                lib.conn
+                    .execute("UPDATE library_roots SET path = ?1 WHERE id = 1", [lib.dir.to_string_lossy()])
+                    .unwrap();
+            }
+            scan_all(&mut lib.conn).unwrap();
+            assert_eq!(lib.id("Shows/A/one.mkv"), before.iter().find(|(_, p)| p.ends_with("one.mkv")).unwrap().0);
+            assert_eq!(lib.id("Shows/two.mkv"), before.iter().find(|(_, p)| p.ends_with("two.mkv")).unwrap().0);
+            assert_eq!(lib.rows(), 2);
+            let kept: i64 = lib
+                .conn
+                .query_row("SELECT COUNT(*) FROM playback_state WHERE position_secs = 77", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(kept, 2);
+        }
     }
 
     /// A folder renamed while another goes: only the one really gone is said.

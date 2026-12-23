@@ -81,4 +81,21 @@ describe('paths in Library → Folders', () => {
     // Linux minds the case.
     expect(rootHolding(roots, '/srv/TV/Show')).toBeNull();
   });
+
+  it('knows a folder first start stored with a separator too many', () => {
+    const roots = [
+      { path: 'D:\\/Movies', kind: 'movies' },
+      { path: '//mnt/films', kind: 'tv' },
+      { path: '\\\\nas\\films', kind: 'videos' },
+    ];
+    expect(rootHolding(roots, 'D:\\Movies')?.kind).toBe('movies');
+    expect(rootHolding(roots, 'd:\\movies\\A film (2001)')?.kind).toBe('movies');
+    expect(rootHolding(roots, 'D:\\Movies 2')).toBeNull();
+    expect(rootHolding(roots, 'D:\\')).toBeNull();
+    expect(rootHolding(roots, '/mnt/films/New')?.kind).toBe('tv');
+    expect(rootHolding(roots, '/mnt/Films')).toBeNull();
+    expect(rootHolding(roots, '\\\\nas\\films\\New')?.kind).toBe('videos');
+    // On Linux `/nas/films` is a folder of this computer, not that share.
+    expect(rootHolding(roots, '/nas/films')).toBeNull();
+  });
 });

@@ -153,7 +153,20 @@ fn tidy_windows(path: &str) -> Option<String> {
 /// tidied, so that every file found in it has a path that is written one way.
 /// Rows already there keep theirs: a path is what a file's history hangs on.
 fn as_stored(path: String) -> String {
-    if cfg!(windows) { tidy_windows(&path).unwrap_or(path) } else { path }
+    if cfg!(windows) { tidy_windows(&path).unwrap_or(path) } else { one_slash(&path).to_string() }
+}
+
+/// `//mnt/films` is `/mnt/films` on Linux; first start stored the first for a
+/// folder chosen under "This computer" (0.26.0 and 0.27.0).
+fn one_slash(path: &str) -> &str {
+    if path.starts_with("//") { &path[path.len() - path.trim_start_matches('/').len() - 1..] } else { path }
+}
+
+/// [`comparable`] for a path of this computer's own. Only here is it known
+/// that `//mnt/films` is no Windows share: a copied library (copying.rs) or a
+/// moved one (moving.rs) may name another computer's folders.
+pub(crate) fn comparable_here(path: &str) -> String {
+    comparable(if cfg!(windows) { path } else { one_slash(path) })
 }
 
 /// Whether `inner` is `outer` or sits beneath it.
@@ -194,9 +207,9 @@ pub async fn add_library_root(
             .map_err(to_string_err)?
     };
 
-    let candidate = comparable(&path);
+    let candidate = comparable_here(&path);
     for (id, other) in &existing {
-        let known = comparable(other);
+        let known = comparable_here(other);
         if known == candidate {
             // Already here, possibly spelled differently. Hand back the
             // existing row rather than erroring: pressing Add twice on the same
@@ -242,11 +255,11 @@ pub fn library_roots_inside(db: tauri::State<Db>, path: String) -> Result<Vec<Li
 }
 
 fn roots_inside(conn: &rusqlite::Connection, path: &str) -> Result<Vec<LibraryRoot>, String> {
-    let candidate = comparable(path);
+    let candidate = comparable_here(path);
     Ok(list_roots(conn)?
         .into_iter()
         .filter(|root| {
-            let known = comparable(&root.path);
+            let known = comparable_here(&root.path);
             known != candidate && is_within(&known, &candidate)
         })
         .collect())
@@ -278,10 +291,10 @@ pub async fn merge_library_roots(
 }
 
 fn merge_roots(conn: &mut rusqlite::Connection, path: &str, kind: &str, name: Option<&str>) -> Result<i64, String> {
-    let candidate = comparable(path);
+    let candidate = comparable_here(path);
     let roots = list_roots(conn)?;
     for root in &roots {
-        let known = comparable(&root.path);
+        let known = comparable_here(&root.path);
         if known == candidate || is_within(&candidate, &known) {
             return Err(format!(
                 "That folder is already in a library folder:\n{}",
@@ -720,7 +733,7 @@ pub fn library_stats(db: tauri::State<Db>) -> Result<LibraryStats, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{comparable, is_within, list_roots, merge_roots, roots_inside, set_root_kind, tidy_windows};
+    use super::{as_stored, comparable, comparable_here, is_within, list_roots, merge_roots, roots_inside, set_root_kind, tidy_windows};
 
     /// An in-memory library with two TV folders and a film folder, one file
     /// each, and a watch position on the first file.
@@ -975,6 +988,44 @@ mod tests {
         assert_ne!(comparable("/mnt//films"), comparable("/mnt/films"));
         // A folder in a drive typed bare is in that drive.
         assert!(is_within(&comparable(r"D:\Films"), &comparable("D:")));
+    }
+
+    /// First start stored `D:\/Films` and, on Linux, `//mnt/films` (GitHub #88).
+    /// Both are the folder they look like, and neither is stored so again.
+    #[test]
+    fn a_folder_first_start_stored_with_a_separator_too_many_is_that_folder() {
+        assert_eq!(comparable(r"D:\/Films"), comparable(r"D:\Films"));
+        assert_eq!(comparable(r"D:\/Films\A film\a.mkv"), comparable(r"d:\films\A film\a.mkv"));
+        assert_eq!(tidy_windows(r"D:\/Films/New").as_deref(), Some(r"D:\Films\New"));
+        assert_eq!(comparable(r"C:\Users\me\Videos/Phone"), comparable(r"C:\Users\me\Videos\Phone"));
+        if cfg!(windows) {
+            assert_eq!(as_stored(r"D:\/Films".into()), r"D:\Films");
+            assert_eq!(comparable_here("//nas/films"), comparable(r"\\nas\films"));
+        } else {
+            assert_eq!(as_stored("//mnt/Films".into()), "/mnt/Films");
+            assert_eq!(as_stored("/mnt/Films".into()), "/mnt/Films");
+            assert_eq!(as_stored("smb://nas/films".into()), "smb://nas/films");
+            assert_eq!(as_stored("//".into()), "/");
+            assert_eq!(comparable_here("//mnt/Films/"), comparable_here("/mnt/Films"));
+            assert_ne!(comparable_here("//mnt/Films"), comparable_here("/mnt/films"));
+            assert!(is_within(&comparable_here("//mnt/Films/New"), &comparable_here("/mnt/Films")));
+        }
+    }
+
+    /// The same through the library's own look at its folders: inside a folder
+    /// stored so nothing is added a second time, and the drive around it finds it.
+    #[test]
+    fn a_folder_stored_with_a_separator_too_many_is_seen_from_inside_and_out() {
+        let (odd, plain, around) =
+            if cfg!(windows) { (r"D:\/Films", r"D:\Films", r"D:\") } else { ("//mnt/films", "/mnt/films", "/mnt") };
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute("INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, ?1, 'movies', 0)", [odd]).unwrap();
+        assert_eq!(roots_inside(&conn, around).unwrap().len(), 1);
+        assert_eq!(roots_inside(&conn, plain).unwrap().len(), 0, "the folder itself");
+        let refused = merge_roots(&mut conn, plain, "movies", None).unwrap_err();
+        assert!(refused.contains("already in a library folder"), "{refused}");
+        assert!(merge_roots(&mut conn, around, "movies", None).is_ok());
     }
 
     #[test]

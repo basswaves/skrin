@@ -86,13 +86,14 @@ export function typedAddress(text: string): string {
 
 /**
  * The library folder `path` is in, or is: a Windows path compared as
- * Windows compares names, without regard to case.
+ * Windows compares names, without regard to case, however either is written.
  */
 export function rootHolding<R extends { path: string }>(roots: R[], path: string): R | null {
   const sep = separatorOf(path);
-  // Windows reads either slash, and does not mind the case.
+  // Windows reads either slash, one or more, and does not mind the case. First
+  // start stored `D:\/Films`, and on Linux `//mnt/films`, in 0.26.0 and 0.27.0.
   const fold = (p: string) => {
-    const same = sep === '\\' ? p.replace(/\//g, '\\').toLowerCase() : p;
+    const same = sep === '\\' ? typedAddress(p).toLowerCase() : p.replace(/^\/{2,}/, '/');
     return same.length > 1 && same.endsWith(sep) && !/^[a-z]:\\$/i.test(same) ? same.slice(0, -1) : same;
   };
   const target = fold(path);

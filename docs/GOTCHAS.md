@@ -292,6 +292,12 @@ film played, picture and sound, and both times stayed `--:--` with no seeking, n
 skips and no watched mark (GitHub #85, #88). The only trace was `file-loaded for
 …, not …: left alone` in `app.log`.
 
+The odd path was often Skrin's own: first start's folder browser joined with `/`
+(0.26.0 and 0.27.0), so a folder on a drive is stored as `D:\/Films`, and one under
+`/` on Linux as `//mnt/films`. Those rows stay as they are, as a file's history hangs
+on its path. **So do:** join with `joinPath` (folders.ts), and compare a stored path
+with `comparable_here` (library.rs) or `rootHolding` (folders.ts), never as text.
+
 **Do:** never compare mpv's `path` with one of ours, or read a file by it: ask
 `openPath()`. It answers from the playlist (`openedFile.ts`). Each `loadfile`
 replaces the whole playlist, so `playlist-playing-pos` is 0 when the load last
