@@ -17,6 +17,7 @@
  * rather than by watching television.
  */
 import { emit } from '@tauri-apps/api/event';
+import { typedAddress } from '../library/folders';
 import { isCatalogued, MPV_PROPERTIES, topLevel } from '../player/mpvProps';
 
 const CHANNEL = 'mpv-event-main';
@@ -26,6 +27,7 @@ export interface FakeMpvState {
   initialised: boolean;
   /** How many times mpv has been ended (engine.ts, `giveBackEngineSoon`). */
   destroyed: number;
+  /** The open file, as it was asked for; the `path` property is `tidied`. */
   path: string | null;
   duration: number | null;
   position: number;
@@ -269,9 +271,28 @@ function startOption(args: unknown[]): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/** The load accepted last, and the one that plays: `playlist-playing-pos`. */
+let lastLoad = 0;
+let playingLoad = 0;
+
+/**
+ * A path as mpv gives it back (`path`), which is not always as it was given:
+ * on Windows it is tidied, and one of 260 characters or more gets `\\?\` in
+ * front inside Skrin's process (GitHub #85, #88).
+ */
+export function tidied(path: string): string {
+  if (!/^(?:[a-z]:|\\\\)/i.test(path)) return path;
+  const plain = typedAddress(path);
+  if (plain.length < 260) return plain;
+  return plain.startsWith('\\\\') ? `\\\\?\\UNC${plain.slice(1)}` : `\\\\?\\${plain}`;
+}
+
 function loadfile(args: unknown[]): void {
   const start = startOption(args);
   const path = String(args[0]);
+  // The playlist is the new file alone from now on; the outgoing one plays
+  // on, in no playlist.
+  const load = ++lastLoad;
 
   // The outgoing file keeps reporting until the new one is open — the
   // behaviour that GOTCHAS "Clearing an observed property" is about.
@@ -283,6 +304,7 @@ function loadfile(args: unknown[]): void {
       state.failNextLoad = null;
       return;
     }
+    playingLoad = load;
     state.path = path;
     state.duration = lookupDuration(path);
     state.position = start ?? 0;
@@ -352,6 +374,7 @@ export function command(name: string, args: unknown[]): null {
     case 'stop':
       window.clearInterval(ticker);
       if (state.path !== null) send({ event: 'end-file', reason: 'stop', error: 0 });
+      lastLoad += 1;
       state.path = null;
       state.duration = null;
       state.position = 0;
@@ -476,7 +499,9 @@ export function getProperty(name: string): unknown {
       // Every catalogued name: the fake has all that the real one is asked for.
       return [...new Set(Object.keys(MPV_PROPERTIES).map(topLevel))].join(',');
     case 'path':
-      return state.path;
+      return state.path === null ? null : tidied(state.path);
+    case 'playlist-playing-pos':
+      return state.path !== null && playingLoad === lastLoad ? 0 : -1;
     case 'time-pos':
       return state.path === null ? null : state.position;
     case 'duration':

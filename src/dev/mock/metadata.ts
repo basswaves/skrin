@@ -266,6 +266,7 @@ export const metadataHandlers: Record<string, Handler> = {
     if (!file) return null;
     const title = titleById(file.titleId);
     return {
+      path: file.path,
       file_id: file.id,
       title_id: file.titleId,
       title: title?.title ?? null,

@@ -21,6 +21,8 @@ export interface Opened {
 }
 
 interface LibraryFile {
+  /** As the library has it, which may be written another way than it was asked. */
+  path: string;
   file_id: number;
   title_id: number | null;
   title: string | null;
@@ -44,7 +46,7 @@ export async function targetFor(path: string): Promise<PlaybackTarget> {
   const found = await invoke<LibraryFile | null>('library_file', { path }).catch(() => null);
   if (!found) return { path, label: nameOf(path), fileId: null, titleId: null, resumeByPath: true };
   return {
-    path,
+    path: found.path,
     label: found.title ? episodeLabel(found.title, found.season, found.episode) : nameOf(path),
     fileId: found.file_id,
     titleId: found.title_id,

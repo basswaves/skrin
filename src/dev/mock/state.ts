@@ -963,6 +963,17 @@ export const settings = new ProfiledSettings([['tmdb_api_key', 'fixture']]);
   if (steps) settings.set('player_step_down', steps);
 }
 
+/**
+ * `kinemaMockWriting`: the library's paths written in a way mpv does not give
+ * back (fakeMpv.ts `tidied`): `long`, over 260 characters; `drive`, as a
+ * folder typed as `C:` was stored.
+ */
+const WRITING = flag('kinemaMockWriting');
+if (WRITING) {
+  const root = WRITING === 'long' ? `C:\\${'x'.repeat(130)}\\${'y'.repeat(130)}\\` : 'C:';
+  for (const file of files) file.path = file.path.replace('C:\\', root);
+}
+
 export const fileById = (id: number) => files.find((f) => f.id === id) ?? null;
 export const titleById = (id: number) => titles.find((t) => t.id === id) ?? null;
 

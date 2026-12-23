@@ -30,7 +30,7 @@
  * Anything that cannot be read counts as "fine": an unread list says nothing
  * about a decoder, and the film plays as it would have.
  */
-import { mpvGet } from './engine';
+import { mpvGet, openPath } from './engine';
 import { samePath } from './session';
 import type { MediaDetails } from '../ui/badges';
 import { plainCodec } from '../ui/codecNames';
@@ -398,8 +398,10 @@ export async function readPictureVerdict(path: string): Promise<PictureVerdict> 
 }
 
 async function readRawVerdict(path: string): Promise<PictureVerdict> {
-  const open = await mpvGet('path').catch(() => null);
+  const open = await openPath().catch(() => null);
   if (!open || !samePath(open, path)) return { state: 'coming' };
+  // A disc has never been checked: its reader's clock is the disc's own.
+  if ((await mpvGet('path').catch(() => null))?.startsWith('bd://')) return { state: 'coming' };
   const [tracks, gamma, timePos, duration, cache, decoders] = await Promise.all([
     readTrackFacts(),
     mpvGet('video-params/gamma').catch(() => null),

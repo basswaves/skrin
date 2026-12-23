@@ -58,7 +58,10 @@ export interface FilmStartPlayer {
   matchScreen(): Promise<void>;
 
   // ---- once the file is open ----
-  /** Which file is open, and where: asked, never waited for. */
+  /**
+   * Which file is open, by the path it was asked for with (null: the film
+   * before still plays, or none), and where. Asked, never waited for.
+   */
   nowPlaying(): Promise<{ path: string | null; position: number | null; duration: number | null }>;
   /** The session's `opened` (session.ts). */
   opened(info: {
@@ -206,19 +209,19 @@ export async function fileOpened(
    * once per file. And ask which file is open — a `file-loaded` from the
    * outgoing episode can land just after the new one's reset, and taking its
    * position as the new episode's is the bug GOTCHAS describes at length.
+   * The path is the one that was asked for, never mpv's own (openedFile.ts).
    */
-  let open: string | null = null;
-  let pos: number | null = null;
-  let len: number | null = null;
-  try {
-    ({ path: open, position: pos, duration: len } = await player.nowPlaying());
-  } catch (e) {
+  const now = await player.nowPlaying().catch((e: unknown) => {
+    // Not knowing is no reason to leave a film that plays without its times.
     console.warn('could not read position after load', e);
-  }
-  if (!samePath(open, wanted)) {
-    console.warn(`file-loaded for ${open}, not ${wanted}: left alone`);
+    return null;
+  });
+  if (now && (now.path === null || !samePath(now.path, wanted))) {
+    console.warn(`file-loaded for ${now.path ?? 'the film before'}, not ${wanted}: left alone`);
     return;
   }
+  const open = now?.path ?? null;
+  const pos = now?.position ?? null;
   // The resume point went with the load; say so on screen. Opened at a share
   // of the file: where that came to is the position.
   const resumedFrom = pending.seek ?? (pending.share !== null ? pos : null);
@@ -227,7 +230,7 @@ export async function fileOpened(
   // Open *before* the rest, not after. Everything below is per-file polish —
   // track languages, frame timing, chapters — and any one of them throwing
   // must not leave the file unable to offer a Skip button.
-  player.opened({ path: open, timePos: pos, duration: len, resumedFrom });
+  player.opened({ path: open, timePos: pos, duration: now?.duration ?? null, resumedFrom });
 
   // Before the remembered languages choose: they choose among these too.
   if (open) await player.addSubtitlesBeside(open);

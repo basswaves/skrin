@@ -297,6 +297,14 @@ describe('the file is open', () => {
     warn.mockRestore();
   });
 
+  it('nothing of this load open yet: left alone, for its own event to come', async () => {
+    const warn = quiet();
+    const s = standIn({ open: { path: null, position: 1390, duration: 1400 } });
+    await fileOpened('C:\\show\\E04.mkv', s.player, noPendingResume());
+    expect(s.calls).toEqual(['nowPlaying']);
+    warn.mockRestore();
+  });
+
   it('a failure after it is open still leaves it open', async () => {
     const s = standIn({
       open: { path: 'C:\\films\\a.mkv', position: 0, duration: 1400 },

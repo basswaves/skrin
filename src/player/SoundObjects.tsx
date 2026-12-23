@@ -87,12 +87,13 @@ export default function SoundObjects() {
         readProperty('time-pos'),
         readProperty('pause'),
       ]);
-      if (gone || t === null) return;
+      // No path: the next film has been asked for, and this one is going.
+      if (gone || t === null || path === null) return;
       clock = { t, at: performance.now(), paused: paused ?? false };
       const which = `${path}|${stream}|${pid}`;
       if (which !== readingFor) have.current = null;
       if (reading || which === givenUp || !needsRead(have.current, t)) return;
-      if (!path || (stream === null && pid === null)) {
+      if (stream === null && pid === null) {
         givenUp = which;
         setState({ kind: 'cannot' });
         return;

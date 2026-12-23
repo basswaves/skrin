@@ -44,6 +44,7 @@ import { logPaths } from '../metadata/api';
 import { capabilitiesNow, loadCapabilities } from '../capabilities';
 import { keyCommand, keyFromValue, KEY_PROPERTY, MPV_KEYS } from './mpvKeys';
 import { loadfile } from './loadfile';
+import { newWish, openedFile, sendLoad } from './openedFile';
 import { noteChosen, noteChosenAll } from './chosenOptions';
 import {
   asMpvText,
@@ -459,8 +460,7 @@ export async function onPlaybackEvent(handle: (event: PlaybackEvent) => void): P
 //
 // A disc folder or image is opened as `bd://` with `bluray-device` set to it:
 // mpv plays neither when given the path itself (disc.rs says what was
-// measured). mpv's `path` is then `bd://`, so the disc's own path is kept here
-// for `openPath`.
+// measured). mpv's `path` is then `bd://`; `openPath` answers with the disc's own.
 
 /** How a library entry is opened, from `disc_source` in disc.rs. */
 interface DiscSource {
@@ -503,6 +503,7 @@ export async function openFile(
   share: number | null = null
 ): Promise<void> {
   if (isMedia3()) return media3.open(path, start, share);
+  const wanted = newWish();
   // The one error Skrin answers with is a drive that does not answer
   // (disc.rs): said as it is, rather than opening a file mpv cannot read.
   const source = await invoke<DiscSource>('disc_source', { path }).catch(
@@ -512,6 +513,8 @@ export async function openFile(
       return { disc: false, languages: {}, log_mark: null };
     }
   );
+  // Another film was chosen, or the player closed, while the drive answered.
+  if (!wanted()) return;
   openDisc = source.disc ? path : null;
   discLogMark = source.log_mark ?? 0;
   clipLanguages = source.languages;
@@ -525,14 +528,16 @@ export async function openFile(
         ? `start=${(share * 100).toFixed(3)}%`
         : null;
   const run = (name: string, args: string[]) => command(name, args);
-  if (source.disc) {
-    // Through `set`, a plain string: a path in the per-file options would
-    // need quoting for every comma a folder name can hold.
-    await setText('bluray-device', path);
-    await loadfile(run, 'bd://', at);
-  } else {
-    await loadfile(run, path, at);
-  }
+  await sendLoad(path, wanted, async () => {
+    if (source.disc) {
+      // Through `set`, a plain string: a path in the per-file options would
+      // need quoting for every comma a folder name can hold.
+      await setText('bluray-device', path);
+      await loadfile(run, 'bd://', at);
+    } else {
+      await loadfile(run, path, at);
+    }
+  });
 }
 
 /**
@@ -593,6 +598,8 @@ async function giveBackEngine(): Promise<void> {
 /** Close the file. Nothing plays afterwards; the engine stays up for a while. */
 export async function stopPlayback(): Promise<void> {
   if (isMedia3()) return media3.stop();
+  // A film still waiting for its drive is not wanted any more either.
+  newWish();
   await command('stop');
 }
 
@@ -638,16 +645,22 @@ export async function bufferedAhead(): Promise<number | null> {
   return typeof ahead === 'number' && Number.isFinite(ahead) ? Math.max(0, ahead) : null;
 }
 
-/** The file that is open, or null. */
+/**
+ * The file that is open, by the path it was asked for with, or null: nothing
+ * is open, or a new film has been asked for and the last one still plays.
+ * Never mpv's own `path`, which is written its own way (openedFile.ts); only
+ * a page that has asked for nothing itself has no better answer.
+ */
 export async function openPath(): Promise<string | null> {
   if (isMedia3()) return (await media3.state()).path;
-  const path = ((await mpvGet('path')) as string | null) ?? null;
-  return path?.startsWith('bd://') && openDisc !== null ? openDisc : path;
+  const ours = await openedFile(() => mpvGet('playlist-playing-pos'));
+  return ours !== undefined ? ours : ((await mpvGet('path')) ?? null);
 }
 
 /**
  * What is open and where it is, asked for rather than waited for. The path is
- * null if the engine cannot say; a failure to read either number throws.
+ * null when nothing is, as `openPath` says it; a failure to read anything
+ * throws.
  */
 export async function nowPlaying(): Promise<{
   path: string | null;
@@ -659,7 +672,7 @@ export async function nowPlaying(): Promise<{
     return { path, position, duration };
   }
   const [path, position, duration] = await Promise.all([
-    openPath().catch(() => null),
+    openPath(),
     mpvGet('time-pos'),
     mpvGet('duration'),
   ]);
@@ -667,7 +680,7 @@ export async function nowPlaying(): Promise<{
 }
 
 /**
- * The file mpv has open and how far it is, without starting mpv: for a page
+ * The file mpv has open (its path as mpv writes it) and how far it is, without starting mpv: for a page
  * that has just replaced one whose process ended (pageRecovery.ts). Null when
  * mpv is not running or has nothing open, and for what a new page cannot open
  * by a path it can read back (a disc).

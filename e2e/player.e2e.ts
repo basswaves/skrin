@@ -1780,3 +1780,35 @@ test('the stats panel graphs bitrate and HDR brightness while open, and asks mpv
   }
   await expect(graphs).toHaveClass(/focused/);
 });
+
+/*
+ * mpv writes a path its own way: one of 260 characters or more with `\\?\` in
+ * front, `C:Film.mkv` as `C:\Film.mkv`. The film played, but Skrin did not know
+ * it as its own: both times `--:--`, no seeking (GitHub #85, #88).
+ */
+for (const writing of ['long', 'drive']) {
+  test(`times and seeking, whatever way the library's path is written (${writing})`, async ({ page }) => {
+    await page.addInitScript((w) => localStorage.setItem('kinemaMockWriting', w), writing);
+    await play(page, 'series');
+    await expect.poll(async () => (await mpv(page)).path).toContain('S01E01');
+    const times = page.locator('.player-time');
+    await expect(times.last()).toHaveText('25:00');
+    await expect(times.first()).toHaveText(/^0:\d\d$/);
+
+    // The seek bar by mouse, and a skip by key.
+    await page.mouse.move(400, 300);
+    await page.locator('.player input[type="range"]').click();
+    await expect.poll(async () => (await mpv(page)).position).toBeGreaterThan(600);
+    await expect(times.first()).toHaveText(/^1\d:\d\d$/);
+    const before = (await mpv(page)).position;
+    await press(page, 'ArrowLeft');
+    await expect.poll(async () => (await mpv(page)).position).toBeLessThan(before);
+
+    // Next twice at once: the times are the third episode's, not the second's.
+    await page.keyboard.press('n');
+    await page.keyboard.press('n');
+    await expect.poll(async () => (await mpv(page)).path).toContain('S01E03');
+    await expect(times.first()).toHaveText(/^0:\d\d$/);
+    await expect(times.last()).toHaveText('24:00');
+  });
+}

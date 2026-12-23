@@ -266,15 +266,43 @@ once per file, and a dropped one never comes back.
 **And ask for `path` as well.** A `file-loaded` from the *outgoing* file can
 land just after the new target's reset — press Next twice while an episode is
 loading — and taking its position as the new episode's is the original bug by
-another route. `session.ts` refuses an `opened` whose path is not the target's
-(compared case- and separator-blind; an unreadable path is let through, since
-refusing it would leave the file never able to open). Seen in the mock: the
+another route. `openedFile.ts` says which film is open, by the load and not by
+mpv's `path` (next entry), and `filmStart.ts` leaves an event for any other film
+alone (an answer that cannot be read is let through, since refusing it would
+leave the file never able to open). Seen in the mock: the
 log says `file-loaded for …E03, not …E04: left alone`.
 
 **And open it early in that handler, not late.** It was placed after
 `applyPrefs`, the `video-sync` write and `readChapters`, so any one of them
 throwing left the file permanently unable to raise a Skip button — with no error
 visible anywhere except a missing button.
+
+### mpv does not give a path back as it was given
+
+On Windows mpv (0.42) tidies the path it opens, and its `path` is the tidied one:
+`D:\\Films` and `D:\.\Films` come back as `D:\Films`, `D:Film.mkv` as
+`D:\Film.mkv`, `\\?\D:\Film.mkv` as `D:\Film.mkv`. And **a path of 260 characters
+or more comes back with `\\?\` in front**, in Skrin's process but not in a program
+that declares itself long-path aware (Python's does, so the bare-engine test said
+long paths were fine). mpv 0.37 on Linux gives it back as it was.
+
+Skrin compared that text with the path it had asked for, to tell a new film from a
+late event of the last one. For these paths the answer was always "not mine": the
+film played, picture and sound, and both times stayed `--:--` with no seeking, no
+skips and no watched mark (GitHub #85, #88). The only trace was `file-loaded for
+…, not …: left alone` in `app.log`.
+
+**Do:** never compare mpv's `path` with one of ours, or read a file by it: ask
+`openPath()`. It answers from the playlist (`openedFile.ts`). Each `loadfile`
+replaces the whole playlist, so `playlist-playing-pos` is 0 when the load last
+sent is what plays, and -1 from the moment a load is accepted until its file is
+started, though `path` still names the outgoing film then. The same on 0.37 and
+0.42. A load still being sent is waited for first: its file can open before
+mpv's answer to `loadfile` arrives here. The fake mpv writes paths as the real
+one does (`tidied`).
+
+**And test paths in the real app**, not only through libmpv in a script: what
+Windows does with a long one depends on the program.
 
 ### One-way UI state makes every transient bug permanent
 

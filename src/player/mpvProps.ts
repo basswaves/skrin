@@ -128,6 +128,8 @@ export const MPV_PROPERTIES = {
   path: { read: 'string' },
   pause: { read: 'flag', set: true },
   'paused-for-cache': { read: 'flag' },
+  /** 0 when what plays is the load last sent, -1 when it is not (openedFile.ts). */
+  'playlist-playing-pos': { read: 'int64' },
   /** Every top-level name this mpv has, comma-separated (startup check, self-test). */
   'property-list': { read: 'string' },
   scale: { read: 'string' },
