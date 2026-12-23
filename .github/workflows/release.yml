@@ -93,32 +93,35 @@ jobs:
         run: npm ci
 
       # libmpv-2.dll (LGPL), never committed. See NOTICE.md. Not the plugin's
-      # `setup-lib`: that takes whatever is "latest" with no check. Pinned by
-      # exact asset URL and SHA-256; a mismatch stops the job. The plugin's
+      # `setup-lib`: that takes whatever is "latest" with no check. The plugin's
       # wrapper DLL is not fetched: the next step builds it from source.
-      # To bump: pick a release of github.com/zhongfly/mpv-winbuild, then
-      #   gh api repos/zhongfly/mpv-winbuild/releases/tags/<tag> --jq '.assets[] | select(.name | startswith("mpv-dev-lgpl-x86_64-2")) | [.name, .digest]'
-      # and set MPV_TAG, MPV_ASSET and MPV_SHA256 (the digest without "sha256:").
-      # That repository keeps only about a month of builds: when the pinned tag
-      # is gone the download fails here, and the pin must be bumped (and tested).
+      # zhongfly/mpv-winbuild, where it comes from, deletes a build after about
+      # a month, and the 0.27.1 release stopped on that. So the file is taken
+      # from Skrin's own 0.27.0 ZIP, which carries it unchanged: build
+      # 2026-11-22-09cf7a11f2 (mpv v0.42.0-222-g09cf7a11f). Both the ZIP and
+      # the DLL are pinned by SHA-256; a mismatch stops the job.
+      # To bump: take a new build from there (its LGPL one, mpv-dev-lgpl-x86_64),
+      # test it, and keep a copy of our own to point this at.
       - name: Fetch libmpv (pinned)
         shell: pwsh
         env:
-          MPV_TAG: 2026-11-22-09cf7a11f2
-          MPV_ASSET: mpv-dev-lgpl-x86_64-20261122-git-09cf7a11f2.7z
-          MPV_SHA256: 63984c1d1b082ae7f5215a99825d7dbeab420328f66365c21e607892f786c17d
+          FROM_ZIP: https://github.com/basswaves/skrin/releases/download/v0.27.0/skrin-windows-x64.zip
+          ZIP_SHA256: 73fc06d8eb78d6ae24455958cf89ac2fda622490ed9f64f22356e9918f82d04d
+          MPV_SHA256: 1ede2e1da2da29c574d7fbe3bc8e88ec0ab0566922e91f03a34875e342af7a16
         run: |
           $tmp = Join-Path $env:RUNNER_TEMP 'mpv-dl'
           New-Item -ItemType Directory -Force $tmp | Out-Null
-          $archive = Join-Path $tmp $env:MPV_ASSET
-          Invoke-WebRequest "https://github.com/zhongfly/mpv-winbuild/releases/download/$env:MPV_TAG/$env:MPV_ASSET" -OutFile $archive
+          $archive = Join-Path $tmp 'skrin.zip'
+          Invoke-WebRequest $env:FROM_ZIP -OutFile $archive
           $got = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLower()
-          if ($got -ne $env:MPV_SHA256) { throw "libmpv archive SHA-256 mismatch: expected $env:MPV_SHA256, got $got." }
+          if ($got -ne $env:ZIP_SHA256) { throw "The ZIP's SHA-256 differs: expected $env:ZIP_SHA256, got $got." }
           $out = Join-Path $tmp 'x'
           & 7z x $archive "-o$out" -y | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "7z extraction failed ($LASTEXITCODE)." }
           $dll = Get-ChildItem $out -Recurse -Filter libmpv-2.dll | Select-Object -First 1
           if (-not $dll) { throw 'libmpv-2.dll not found in the archive.' }
+          $got = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $env:MPV_SHA256) { throw "libmpv-2.dll's SHA-256 differs: expected $env:MPV_SHA256, got $got." }
           New-Item -ItemType Directory -Force src-tauri/lib | Out-Null
           Move-Item $dll.FullName src-tauri/lib/libmpv-2.dll -Force
           Remove-Item $tmp -Recurse -Force
@@ -500,11 +503,11 @@ jobs:
             Windows 11; on a PC without it the installer fetches it from
             Microsoft, and the ZIP needs it installed first.
 
-            #### Windows will ask once whether to run it
+            #### Windows shows a warning before it runs
 
-            Skrin is not code-signed, so the first time you open it Windows
-            shows *"Windows protected your PC"*. Click **More info**, then
-            **Run anyway**; Windows remembers. To check that the file you
+            Skrin is not code-signed yet, so Windows shows *"Windows protected
+            your PC"*, usually for each new version. To open it anyway, choose
+            **More info**, then **Run anyway**. To check that the file you
             downloaded is the one that was published, run this in PowerShell
             in the folder you downloaded it to:
 
