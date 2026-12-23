@@ -12,6 +12,11 @@ export interface Progress {
    * (trakt_resume.rs). The player opens the file at that share of its length.
    */
   fraction?: number | null;
+  /**
+   * The place was kept by the film's path, for a file of this size
+   * (playback.rs `kept_by_path`): `openFile` is told, to see that it still is.
+   */
+  kept_size?: number;
 }
 
 export interface ContinueItem {
@@ -202,7 +207,7 @@ export const traktResumeSync = () => invoke<number>('trakt_resume_sync');
 
 export const getProgress = (fileId: number) => invoke<Progress | null>('get_progress', { fileId });
 
-/** The resume point kept by path and size (resume.ts, `progressToStart`). */
+/** The resume point of a video that is not in the library, by path and size. */
 export const getLooseProgress = (path: string) =>
   invoke<Progress | null>('get_loose_progress', { path });
 

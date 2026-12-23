@@ -313,6 +313,9 @@ pub struct DiscSource {
     /// For a disc, how long mpv's log is as it is opened: why it fails is
     /// read from after here, never from an earlier disc's lines.
     pub log_mark: Option<u64>,
+    /// The file is not of the size a place was kept for (`size`): it changed
+    /// since the library was scanned, and the place is another film's.
+    pub other_size: bool,
 }
 
 fn mpv_log(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -328,13 +331,17 @@ fn mpv_log(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// Off the window's thread, and given up on after `files::LOOK_WAIT`: on a
 /// share that has gone silent each of those stat calls waits until Windows
 /// gives up, about three minutes, and the window froze with it (A5-01).
+///
+/// `size`: a place kept by path goes with this film (`playback::kept_by_path`),
+/// for a file of this size. Told in this same look whether it still is one.
 #[tauri::command]
-pub async fn disc_source(app: tauri::AppHandle, path: String) -> Result<DiscSource, String> {
+pub async fn disc_source(app: tauri::AppHandle, path: String, size: Option<i64>) -> Result<DiscSource, String> {
     let log = mpv_log(&app).ok();
     crate::jobs::off_main(move || {
         let film = PathBuf::from(&path);
         crate::files::within(&film, crate::files::LOOK_WAIT, move || {
-            source_of(&path, || log.as_ref().and_then(|l| std::fs::metadata(l).ok()).map_or(0, |m| m.len()))
+            let source = source_of(&path, || log.as_ref().and_then(|l| std::fs::metadata(l).ok()).map_or(0, |m| m.len()));
+            DiscSource { other_size: size.is_some_and(|kept| is_other_size(&path, kept)), ..source }
         })
         .ok_or_else(|| {
             crate::log!("disc: the drive of the film being opened did not answer in {} s", crate::files::LOOK_WAIT.as_secs());
@@ -342,6 +349,12 @@ pub async fn disc_source(app: tauri::AppHandle, path: String) -> Result<DiscSour
         })
     })
     .await
+}
+
+/// Whether the file is there with another size than `kept`. One that cannot be
+/// read is not known to be another.
+fn is_other_size(path: &str, kept: i64) -> bool {
+    crate::playback::loose_size(Path::new(path)).is_some_and(|size| size != kept)
 }
 
 fn source_of(path: &str, log_length: impl Fn() -> u64) -> DiscSource {
@@ -362,7 +375,7 @@ fn source_of(path: &str, log_length: impl Fn() -> u64) -> DiscSource {
         .and_then(|clpi| std::fs::read(clpi).ok())
         .map(|bytes| clpi_languages(&bytes))
         .unwrap_or_default();
-    DiscSource { disc: false, languages, log_mark: None }
+    DiscSource { languages, ..Default::default() }
 }
 
 // ---- why a disc did not open -----------------------------------------------
@@ -553,10 +566,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_of_another_size_than_the_kept_place_is_told() {
+        let dir = std::env::temp_dir().join(format!("kinema-other-size-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let film = dir.join("a.mkv");
+        std::fs::write(&film, b"12345").unwrap();
+        assert!(!is_other_size(&film.to_string_lossy(), 5));
+        assert!(is_other_size(&film.to_string_lossy(), 6));
+        assert!(!is_other_size(&dir.join("gone.mkv").to_string_lossy(), 6));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_whole_disc_folder_is_one_title_read_through_its_biggest_clip() {
         let dir = folder("whole");
         let disc = disc_folder(&dir).expect("a disc");
         assert_eq!(disc.size, 4000);
+        // Counted for a kept place as the scan stores it.
+        assert!(!is_other_size(&dir.to_string_lossy(), 4000));
         assert_eq!(readable(&dir), dir.join("BDMV").join("STREAM").join("00001.m2ts"));
         let source = source_of(&dir.to_string_lossy(), || 77);
         assert!(source.disc);

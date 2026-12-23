@@ -24,6 +24,15 @@ export const playbackHandlers: Record<string, Handler> = {
   // playback
   get_progress: (a): Progress | null => {
     const row = playback.get(num(a, 'fileId'));
+    if (!row) {
+      // As playback.rs `kept_by_path`: the place kept by its path, no drive asked.
+      const path = files.find((f) => f.id === num(a, 'fileId'))?.path ?? '';
+      const at = [...looseProgress.keys()].find((kept) => samePlace(kept, path));
+      const kept = at === undefined ? undefined : looseProgress.get(at);
+      return kept
+        ? { position_secs: kept.position, duration_secs: kept.duration, completed: false, kept_size: 1 }
+        : null;
+    }
     return row
       ? {
           position_secs: row.position,

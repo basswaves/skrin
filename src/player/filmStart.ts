@@ -14,7 +14,7 @@
  */
 import type { PlaybackTarget, Progress } from './api';
 import type { Chapter } from './engine';
-import { progressToStart, resumePoint, resumeShare } from './resume';
+import { resumePoint, resumeShare } from './resume';
 import { samePath } from './session';
 
 /** Everything the start of a film may ask of the player and the system. */
@@ -22,7 +22,7 @@ export interface FilmStartPlayer {
   // ---- before the file ----
   startEngine(): Promise<unknown>;
   storedProgress(fileId: number): Promise<Progress | null>;
-  /** The place kept by path and size: a video from outside the library, or one that was. */
+  /** A video from outside the library, by its path and size. */
   storedLooseProgress(path: string): Promise<Progress | null>;
   /** The HDR hint, for the screen as it is now (displayHdr.ts). Never stops playback. */
   hintHdr(): Promise<void>;
@@ -52,8 +52,16 @@ export interface FilmStartPlayer {
   /** Display switching is on and the picture is full screen (displaySwitch.ts). */
   mayswitch(): Promise<boolean>;
   setPaused(paused: boolean): Promise<void>;
-  /** Opened at `start` seconds, or at `share` of the file, or from the start. */
-  openFile(path: string, start: number | null, share: number | null): Promise<void>;
+  /**
+   * Opened at `start` seconds, or at `share` of the file, or from the start.
+   * With `kept`, from the start if the file is no longer of that size.
+   */
+  openFile(
+    path: string,
+    start: number | null,
+    share: number | null,
+    kept?: KeptPlace | null
+  ): Promise<void>;
   /** Switch the screen for the film (useScreen). */
   matchScreen(): Promise<void>;
 
@@ -79,6 +87,13 @@ export interface FilmStartPlayer {
   applyRememberedStepDown(): Promise<void>;
   readChapters(): Promise<Chapter[]>;
   setChapters(chapters: Chapter[]): void;
+}
+
+/** A place kept by path goes with the film (`Progress.kept_size`). */
+export interface KeptPlace {
+  size: number;
+  /** The file is another one now: told before it is loaded, from the start. */
+  onChanged: () => void;
 }
 
 /** What `startFilm` needs to know of the film. */
@@ -118,6 +133,7 @@ export async function startFilm(
 
   pending.seek = null;
   pending.share = null;
+  let kept: KeptPlace | null = null;
 
   // Decide the resume point *before* loading, and hand it to the player as
   // part of the load. It used to be applied as a seek once `file-loaded`
@@ -131,14 +147,15 @@ export async function startFilm(
   if (target.resumeAt != null) {
     pending.seek = target.resumeAt;
   } else if (!target.fromStart && (target.fileId !== null || target.resumeByPath)) {
-    const stored = await progressToStart(
-      target.fileId,
-      target.path,
-      player.storedProgress,
-      player.storedLooseProgress
-    );
+    const stored =
+      target.fileId !== null
+        ? await player.storedProgress(target.fileId)
+        : await player.storedLooseProgress(target.path).catch(() => null);
     pending.seek = resumePoint(stored);
     pending.share = resumeShare(stored);
+    if (stored?.kept_size !== undefined && pending.seek !== null) {
+      kept = { size: stored.kept_size, onChanged: () => (pending.seek = null) };
+    }
   }
 
   // Before the file, so its first frame is already rendered for the screen
@@ -187,7 +204,7 @@ export async function startFilm(
   if (!stillWanted()) return;
   if (hold) await player.setPaused(true);
   if (!stillWanted()) return;
-  await player.openFile(target.path, pending.seek, pending.share);
+  await player.openFile(target.path, pending.seek, pending.share, kept);
   if (!stillWanted()) return;
   if (hold) {
     await player.matchScreen();

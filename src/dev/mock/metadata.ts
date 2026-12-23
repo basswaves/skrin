@@ -16,6 +16,7 @@ import {
   LOOSE_FOLDER,
   looseProgress,
   samePlace,
+  driveAnswers,
   flag,
   EMPTY,
   extraTitles,
@@ -287,9 +288,10 @@ export const metadataHandlers: Record<string, Handler> = {
       next: at >= 0 && at < LOOSE_FOLDER.length - 1 ? LOOSE_FOLDER[at + 1] : null,
     };
   },
-  get_loose_progress: (a): Progress | null => {
-    const kept = [...looseProgress.keys()].find((path) => samePlace(path, String(a.path)));
-    const row = kept === undefined ? undefined : looseProgress.get(kept);
+  get_loose_progress: async (a): Promise<Progress | null> => {
+    // It looks at the file's size on its drive.
+    if (!(await driveAnswers(String(a.path)))) return null;
+    const row = looseProgress.get(String(a.path));
     return row
       ? { position_secs: row.position, duration_secs: row.duration, completed: false }
       : null;

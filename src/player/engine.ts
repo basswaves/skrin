@@ -43,6 +43,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { logPaths } from '../metadata/api';
 import { capabilitiesNow, loadCapabilities } from '../capabilities';
 import { keyCommand, keyFromValue, KEY_PROPERTY, MPV_KEYS } from './mpvKeys';
+import type { KeptPlace } from './filmStart';
 import { loadfile } from './loadfile';
 import { newWish, openedFile, sendLoad } from './openedFile';
 import { noteChosen, noteChosenAll } from './chosenOptions';
@@ -469,6 +470,8 @@ interface DiscSource {
   languages: Record<string, string>;
   /** For a disc: where mpv's log stood as it was opened. */
   log_mark: number | null;
+  /** The file is not of the size asked about. */
+  other_size: boolean;
 }
 
 /** Why a disc did not open, as mpv's log says (disc.rs). */
@@ -500,17 +503,18 @@ let clipLanguages: Record<string, string> = {};
 export async function openFile(
   path: string,
   start: number | null,
-  share: number | null = null
+  share: number | null = null,
+  kept: KeptPlace | null = null
 ): Promise<void> {
   if (isMedia3()) return media3.open(path, start, share);
   const wanted = newWish();
   // The one error Skrin answers with is a drive that does not answer
   // (disc.rs): said as it is, rather than opening a file mpv cannot read.
-  const source = await invoke<DiscSource>('disc_source', { path }).catch(
+  const source = await invoke<DiscSource>('disc_source', { path, size: kept?.size ?? null }).catch(
     (e): DiscSource => {
       if (String(e).includes('not answering')) throw e;
       console.warn('player: could not ask whether this is a disc', e);
-      return { disc: false, languages: {}, log_mark: null };
+      return { disc: false, languages: {}, log_mark: null, other_size: false };
     }
   );
   // Another film was chosen, or the player closed, while the drive answered.
@@ -518,6 +522,10 @@ export async function openFile(
   openDisc = source.disc ? path : null;
   discLogMark = source.log_mark ?? 0;
   clipLanguages = source.languages;
+  if (kept && source.other_size) {
+    start = null;
+    kept.onChanged();
+  }
   // The per-file `start` option opens the file at the resume point; the form
   // of `loadfile` that carries it depends on the mpv (loadfile.ts).
   // mpv takes a share as a percentage of the file's own length.

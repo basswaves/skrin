@@ -1380,6 +1380,26 @@ export const addedRoots: {
 export const samePlace = (a: string, b: string) =>
   a === b || typedAddress(a).toLowerCase() === typedAddress(b).toLowerCase();
 
+/**
+ * `kinemaMockDrive=asleep`: the films' drive does not answer until a test calls
+ * `window.__wakeDrive()`. As files.rs `within`: a second look at a path that is
+ * already being looked at is told at once that it does not.
+ */
+let drive = Promise.resolve();
+if (flag('kinemaMockDrive') === 'asleep') {
+  drive = new Promise((wake) => {
+    (window as unknown as { __wakeDrive?: () => void }).__wakeDrive = wake;
+  });
+}
+const looking = new Set<string>();
+export async function driveAnswers(path: string): Promise<boolean> {
+  if (looking.has(path)) return false;
+  looking.add(path);
+  await drive;
+  looking.delete(path);
+  return true;
+}
+
 /** Resume points of videos outside the library, by path. */
 export const looseProgress = new PerProfile<
   string,

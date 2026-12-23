@@ -23,6 +23,10 @@ pub struct Progress {
     /// (`trakt_resume.rs`). The player opens the file at that share of its
     /// own length.
     pub fraction: Option<f64>,
+    /// A library file's place that was kept by its path (`kept_by_path`): the
+    /// size it was kept for, for the player to hand to `disc_source`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_size: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -301,9 +305,10 @@ pub fn get_progress(db: tauri::State<Db>, file_id: i64) -> Result<Option<Progres
     progress(&conn, file_id)
 }
 
-/// A file's resume point for the current profile, if it has one.
+/// A file's resume point for the current profile, if it has one. Its own always
+/// wins, also one that says finished; without one, the place kept by its path.
 pub(crate) fn progress(conn: &rusqlite::Connection, file_id: i64) -> Result<Option<Progress>, String> {
-    conn.query_row(
+    let own = conn.query_row(
         "SELECT position_secs, duration_secs, completed, fraction
            FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
         params![file_id, crate::profiles::current()],
@@ -313,14 +318,16 @@ pub(crate) fn progress(conn: &rusqlite::Connection, file_id: i64) -> Result<Opti
                 duration_secs: r.get(1)?,
                 completed: r.get::<_, i64>(2)? != 0,
                 fraction: r.get(3)?,
+                kept_size: None,
             })
         },
     )
-    .map(Some)
-    .or_else(|e| match e {
-        rusqlite::Error::QueryReturnedNoRows => Ok(None),
-        other => Err(to_string_err(other)),
-    })
+    .optional()
+    .map_err(to_string_err)?;
+    if own.is_some() {
+        return Ok(own);
+    }
+    kept_by_path(conn, file_id).map_err(to_string_err)
 }
 
 /// How many resume points for videos outside the library are kept. Each is a
@@ -332,7 +339,7 @@ const LOOSE_KEEP: i64 = 1000;
 /// file's, or for a Blu-ray folder every clip together (as the scan counts
 /// it). `None` when it cannot be read — nothing is resumed or saved for a file
 /// that is not there.
-fn loose_size(path: &std::path::Path) -> Option<i64> {
+pub(crate) fn loose_size(path: &std::path::Path) -> Option<i64> {
     // A disc folder's size means listing its clips, perhaps over a network:
     // once per folder, not at every save while it plays.
     static LAST_DISC: std::sync::Mutex<Option<(std::path::PathBuf, i64)>> =
@@ -409,12 +416,6 @@ impl LooseRequest {
         crate::profiles::with(self.profile, || action(&conn)).map_err(to_string_err)
     }
 
-    /// Whether anything is kept for this path. Asked before the drive is, so
-    /// that a film never opened by path does not wait for the look.
-    fn any(&self, db: &Db) -> Result<bool, String> {
-        self.finish(db, |conn| Ok(!loose_rows(conn, &self.path)?.is_empty()))
-    }
-
     fn read(self, db: &Db, size: i64) -> Result<Option<Progress>, String> {
         self.finish(db, |conn| loose_progress(conn, &self.path, size))
     }
@@ -433,8 +434,7 @@ impl LooseRequest {
     }
 }
 
-/// The resume point kept for a video by its path (schema 23): one that is not
-/// in the library, or was not known as the library's when it was played.
+/// The resume point of a video that is not in the library (schema 23).
 #[tauri::command]
 pub async fn get_loose_progress(
     app: tauri::AppHandle,
@@ -442,9 +442,6 @@ pub async fn get_loose_progress(
 ) -> Result<Option<Progress>, String> {
     let request = LooseRequest::start(&app.state::<Db>(), path)?;
     crate::jobs::off_main(move || {
-        if !request.any(&app.state::<Db>())? {
-            return Ok(None);
-        }
         let Some((size, _)) = loose_facts(&request.path, false) else {
             return Ok(None);
         };
@@ -483,7 +480,49 @@ pub(crate) fn loose_progress(
     path: &str,
     size: i64,
 ) -> rusqlite::Result<Option<Progress>> {
-    for row in loose_rows(conn, path)? {
+    conn.query_row(
+        "SELECT position_secs, duration_secs, completed FROM loose_playback
+          WHERE path = ?1 AND size = ?2 AND profile_id = ?3",
+        params![path, size, crate::profiles::current()],
+        |r| {
+            Ok(Progress {
+                position_secs: r.get(0)?,
+                duration_secs: r.get(1)?,
+                completed: r.get::<_, i64>(2)? != 0,
+                fraction: None,
+                kept_size: None,
+            })
+        },
+    )
+    .map(Some)
+    .or_else(|e| match e {
+        rusqlite::Error::QueryReturnedNoRows => Ok(None),
+        other => Err(other),
+    })
+}
+
+/// The place kept by its path for a library file with no progress of its own:
+/// it was watched through "Open with" while the library did not know it as its
+/// own (GitHub #88), or before its folder was added.
+///
+/// Only for the bytes the library knows, by the size the scan stored, which is
+/// counted as `loose_size` counts it. The drive is not asked: a page that
+/// waited for a sleeping one made Play's own look at the same file fail
+/// (`files::within`), and the film was refused or started over (R271-07).
+/// Whether the file has changed since the scan is seen as it is opened, in the
+/// look that is made then (`disc::disc_source`). Android opens without one, so
+/// there nothing is offered.
+fn kept_by_path(conn: &rusqlite::Connection, file_id: i64) -> rusqlite::Result<Option<Progress>> {
+    if cfg!(target_os = "android") {
+        return Ok(None);
+    }
+    let file: Option<(String, i64)> = conn
+        .query_row("SELECT path, size_bytes FROM media_files WHERE id = ?1", [file_id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()?;
+    let Some((path, size)) = file else { return Ok(None) };
+    for row in loose_rows(conn, &path)? {
         let found = conn
             .query_row(
                 "SELECT position_secs, duration_secs, completed FROM loose_playback
@@ -495,6 +534,7 @@ pub(crate) fn loose_progress(
                         duration_secs: r.get(1)?,
                         completed: r.get::<_, i64>(2)? != 0,
                         fraction: None,
+                        kept_size: Some(size),
                     })
                 },
             )
@@ -1223,45 +1263,69 @@ mod tests {
         assert!(got.completed);
     }
 
+    /// A library with one film, stored as `path`, of 1000 bytes.
+    fn library_with(path: &str) -> rusqlite::Connection {
+        let conn = loose_library();
+        conn.execute_batch("INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, 'x', 'movies', 0);").unwrap();
+        conn.execute(
+            "INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
+                                      size_bytes, modified_at, first_seen_at, last_seen_at)
+             VALUES (1, 1, ?1, 'x', 'a.mkv', 'mkv', 1000, 0, 0, 0)",
+            [path],
+        )
+        .unwrap();
+        conn
+    }
+
     /// A film watched through "Open with" while the library did not know it by
     /// that path (GitHub #88): its place is found from the library's own
-    /// writing, for the same bytes and the same profile only.
+    /// writing, for the same bytes and the same profile only. No file is there
+    /// to be looked at, and none is needed (R271-07).
     #[test]
-    fn a_place_kept_by_path_is_found_from_the_librarys_writing() {
+    fn a_library_film_without_progress_has_the_place_kept_by_its_path() {
         for (stored, opened, elsewhere) in [
             (r"D:\/Films\A\a.mkv", r"D:\Films\A\a.mkv", r"D:\Films\B\a.mkv"),
             ("//mnt/films/A/a.mkv", "/mnt/films/A/a.mkv", "/mnt/Films/A/a.mkv"),
         ] {
-            let conn = loose_library();
+            let conn = library_with(stored);
             store_loose(&conn, opened, 1000, 2400.0, Some(6000.0), false, 5).unwrap();
             store_loose(&conn, elsewhere, 1000, 60.0, Some(6000.0), false, 9).unwrap();
             let ours = cfg!(windows) != opened.starts_with('/');
-            let at = |path: &str, size| loose_progress(&conn, path, size).unwrap().map(|p| p.position_secs);
-            assert_eq!(at(stored, 1000), ours.then_some(2400.0), "{stored}");
-            assert_eq!(at(stored, 999), None);
+            let at = |conn: &rusqlite::Connection| {
+                super::progress(conn, 1).unwrap().map(|p| (p.position_secs, p.kept_size))
+            };
+            assert_eq!(at(&conn), ours.then_some((2400.0, Some(1000))), "{stored}");
+            // Another profile's is not this one's, and other bytes are another film.
             let other = crate::profiles::add(&conn, "A", None, false).unwrap().id;
-            assert!(crate::profiles::with(other, || loose_progress(&conn, stored, 1000)).unwrap().is_none());
+            assert_eq!(crate::profiles::with(other, || at(&conn)), None);
+            conn.execute("UPDATE media_files SET size_bytes = 999", []).unwrap();
+            assert_eq!(at(&conn), None);
+            conn.execute("UPDATE media_files SET size_bytes = 1000", []).unwrap();
             // Nothing is written by reading it: no progress, nothing to send.
             for table in ["playback_state", "watch_history", "watch_outbox"] {
                 let rows: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap();
                 assert_eq!(rows, 0, "{table}");
             }
+            // Its own wins, also when it says finished.
+            super::mark_watched(&conn, 1, true, 10).unwrap();
+            let own = super::progress(&conn, 1).unwrap().unwrap();
+            assert_eq!((own.position_secs, own.completed, own.kept_size), (0.0, true, None));
         }
     }
 
     /// Opened under two writings: the one watched last.
     #[test]
     fn the_newest_place_wins_between_two_writings() {
-        let (one, two, asked) = if cfg!(windows) {
+        let (one, two, stored) = if cfg!(windows) {
             (r"D:\Films\a.mkv", r"d:\films\a.mkv", r"D:\/Films\a.mkv")
         } else {
-            ("/mnt/films/a.mkv", "//mnt/films/a.mkv", "///mnt/films/a.mkv")
+            ("/mnt/films/a.mkv", "///mnt/films/a.mkv", "//mnt/films/a.mkv")
         };
-        let conn = loose_library();
-        store_loose(&conn, one, 1000, 100.0, None, false, 5).unwrap();
-        store_loose(&conn, two, 1000, 200.0, None, false, 6).unwrap();
-        for path in [one, two, asked] {
-            assert_eq!(loose_progress(&conn, path, 1000).unwrap().unwrap().position_secs, 200.0, "{path}");
+        for (first, then) in [(one, two), (two, one)] {
+            let conn = library_with(stored);
+            store_loose(&conn, first, 1000, 100.0, None, false, 5).unwrap();
+            store_loose(&conn, then, 1000, 200.0, None, false, 6).unwrap();
+            assert_eq!(super::progress(&conn, 1).unwrap().unwrap().position_secs, 200.0);
         }
     }
 
@@ -1275,15 +1339,7 @@ mod tests {
         } else {
             ("//mnt/films/a.mkv", "/mnt/films/a.mkv")
         };
-        let conn = loose_library();
-        conn.execute_batch("INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, 'x', 'movies', 0);").unwrap();
-        conn.execute(
-            "INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
-                                      size_bytes, modified_at, first_seen_at, last_seen_at)
-             VALUES (1, 1, ?1, 'x', 'a.mkv', 'mkv', 1000, 0, 0, 0)",
-            [stored],
-        )
-        .unwrap();
+        let conn = library_with(stored);
         let other = crate::profiles::add(&conn, "A", None, false).unwrap().id;
         store_loose(&conn, opened, 1000, 2400.0, None, false, 5).unwrap();
         store_loose(&conn, "D:/Videos/b.mkv", 1000, 300.0, None, false, 5).unwrap();
@@ -1292,9 +1348,8 @@ mod tests {
         super::mark_watched(&conn, 1, true, 10).unwrap();
         super::mark_watched(&conn, 1, false, 11).unwrap();
         assert!(super::progress(&conn, 1).unwrap().is_none());
-        assert!(loose_progress(&conn, stored, 1000).unwrap().is_none());
         assert!(loose_progress(&conn, "D:/Videos/b.mkv", 1000).unwrap().is_some());
-        let theirs = crate::profiles::with(other, || loose_progress(&conn, stored, 1000)).unwrap();
+        let theirs = crate::profiles::with(other, || super::progress(&conn, 1)).unwrap();
         assert_eq!(theirs.unwrap().position_secs, 700.0);
     }
 

@@ -14,8 +14,6 @@ import {
 interface Options {
   as?: 'mpv' | 'android';
   stored?: Progress | null;
-  /** Kept by path, for a video or a library film with none of its own. */
-  storedByPath?: Progress | null;
   mayswitch?: boolean;
   fullscreen?: boolean;
   open?: { path: string | null; position: number | null; duration: number | null };
@@ -41,7 +39,7 @@ function standIn(o: Options = {}) {
     startEngine: step('startEngine', 'mpv'),
     storedProgress: (id) => step('storedProgress', o.stored ?? null, `storedProgress ${id}`)(),
     storedLooseProgress: (p) =>
-      step('storedLooseProgress', o.storedByPath ?? null, `storedLooseProgress ${p}`)(),
+      step('storedLooseProgress', o.stored ?? null, `storedLooseProgress ${p}`)(),
     hintHdr: step('hintHdr', undefined),
     resetSpeed: step('resetSpeed', undefined),
     systemRoutesSound: () => !mpv,
@@ -94,7 +92,6 @@ describe('starting a film on a PC with mpv', () => {
     expect(s.calls).toEqual([
       'startEngine',
       'storedProgress 7',
-      'storedLooseProgress C:\\films\\a.mkv',
       'hintHdr',
       'resetSpeed',
       'applySoundRoute',
@@ -169,24 +166,27 @@ describe('starting a film on a PC with mpv', () => {
   });
 
   it('a video from outside the library resumes by its path', async () => {
-    const s = standIn({ storedByPath: progress(120) });
+    const s = standIn({ stored: progress(120) });
     await startFilm(film({ fileId: null, resumeByPath: true }), s.player, noPendingResume(), always);
     expect(s.calls).toContain('storedLooseProgress C:\\films\\a.mkv');
     expect(s.calls).toContain('openFile C:\\films\\a.mkv start=120 share=null');
   });
 
-  it('a library film with no progress of its own resumes at the place kept by its path', async () => {
-    const s = standIn({ storedByPath: progress(600) });
-    await startFilm(film(), s.player, noPendingResume(), always);
-    expect(s.calls).toContain('openFile C:\\films\\a.mkv start=600 share=null');
-
-    const own = standIn({ stored: progress(0, 1400, { completed: true }), storedByPath: progress(600) });
-    await startFilm(film(), own.player, noPendingResume(), always);
-    expect(own.calls).toContain('openFile C:\\films\\a.mkv start=null share=null');
-
-    const over = standIn({ storedByPath: progress(600) });
-    await startFilm(film({ fromStart: true }), over.player, noPendingResume(), always);
-    expect(over.calls).toContain('openFile C:\\films\\a.mkv start=null share=null');
+  it('a place kept by path is opened at, unless the file is another one now', async () => {
+    const stored = progress(600, 1400, { kept_size: 1000 });
+    for (const changed of [false, true]) {
+      const s = standIn({ stored });
+      const pending = noPendingResume();
+      let size: number | undefined;
+      s.player.openFile = async (_path, start, _share, kept) => {
+        expect(start).toBe(600);
+        size = kept?.size;
+        if (changed) kept?.onChanged();
+      };
+      await startFilm(film(), s.player, pending, always);
+      expect(size).toBe(1000);
+      expect(pending.seek).toBe(changed ? null : 600);
+    }
   });
 
   it('a step that never stops playback fails, and the film still opens', async () => {

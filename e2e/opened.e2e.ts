@@ -221,3 +221,62 @@ test('a library film stopped through "Open with" before the library knew it goes
   await expect(page.locator('.resume-toast')).toContainText('Resumed from 40:0');
   await expect.poll(async () => (await mpv(page)).path).toContain('C:\\/fixture');
 });
+
+/*
+ * The drive sleeps, and Play is pressed on the film's page before it answers.
+ * The page must not be looking at the file then: Play's own look would be
+ * turned away, and the film refused, or started over and its place lost.
+ */
+test('a sleeping drive: Play pressed before it answers opens the film at the place kept by its path', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.removeItem('kinemaMockSystem');
+    localStorage.removeItem('kinemaMockOpen');
+    localStorage.setItem('kinemaMockWriting', 'first-start');
+    localStorage.setItem('kinemaMockDrive', 'asleep');
+  });
+  await page.goto('/');
+  await expect(page.locator('.home')).toBeAttached();
+  await page.evaluate(() => {
+    const { looseProgress } = (window as unknown as { __kinemaMock: Mock }).__kinemaMock;
+    looseProgress.set(
+      'C:\\fixture\\Example Film (2017)\\Example.Film.2017.IMAX.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.7.1.Atmos-GRP.mkv',
+      { position: 2400, duration: 6000 }
+    );
+  });
+  await page.getByRole('button', { name: 'Movies' }).first().click();
+  await page.locator('.search .card', { hasText: 'Example Film' }).first().click();
+  await expect(page.locator('.detail h1')).toHaveText('Example Film');
+  await pause(page, 700, 'the page asks what it needs before Play is pressed');
+  await page.locator('.detail-play').click();
+  await expect(page.locator('.player')).toBeAttached();
+  await pause(page, 700, 'the drive is still asleep while the player asks');
+  expect((await mpv(page)).path).toBeNull();
+
+  await page.evaluate(() => (window as unknown as { __wakeDrive: () => void }).__wakeDrive());
+  await expect(page.locator('.resume-toast')).toContainText('Resumed from 40:0');
+  await expect.poll(async () => (await mpv(page)).path).toContain('C:\\/fixture');
+  expect((await mpv(page)).position).toBeGreaterThanOrEqual(2400);
+});
+
+test('a film replaced since the library was scanned starts at the start, not at the place of the old one', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.removeItem('kinemaMockSystem');
+    localStorage.removeItem('kinemaMockOpen');
+    localStorage.setItem('kinemaMockReplaced', '1');
+  });
+  await page.goto('/');
+  await expect(page.locator('.home')).toBeAttached();
+  await page.evaluate((path) => {
+    const mock = (window as unknown as { __kinemaMock: Mock }).__kinemaMock;
+    mock.looseProgress.set(path, { position: 600, duration: 1500 });
+    mock.openVideo(path);
+  }, EPISODE);
+  await expect.poll(async () => (await mpv(page)).path).toBe(EPISODE);
+  await expect.poll(async () => (await mpv(page)).position).toBeGreaterThan(0.5);
+  expect((await mpv(page)).position).toBeLessThan(60);
+  await expect(page.locator('.resume-toast')).toHaveCount(0);
+});

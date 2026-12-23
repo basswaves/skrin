@@ -19,22 +19,6 @@ export const RESUME_MAX_FRACTION = 0.94;
  */
 export const REWATCH_MAX_FRACTION = 0.8;
 
-/**
- * The stored progress a file starts from. A library file with none of its own
- * may have a place kept by its path: watched through "Open with" while the
- * library did not know it as its own (GitHub #88), or before its folder was
- * added. Its own always wins, also one that says finished.
- */
-export async function progressToStart(
-  fileId: number | null,
-  path: string,
-  own: (fileId: number) => Promise<Progress | null>,
-  byPath: (path: string) => Promise<Progress | null>
-): Promise<Progress | null> {
-  const stored = fileId !== null ? await own(fileId) : null;
-  return stored ?? (await byPath(path).catch(() => null));
-}
-
 export function resumePoint(progress: Progress | null): number | null {
   if (!progress) return null;
   if (

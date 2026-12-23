@@ -17,6 +17,7 @@ import {
   DETECT_STEPS,
   mockDetection,
   live,
+  driveAnswers,
 } from './state';
 import type { Handler } from './state';
 
@@ -130,11 +131,16 @@ export const detectionHandlers: Record<string, Handler> = {
   // No Blu-ray discs in the fake library: every file opens as itself.
   // `kinemaMockDisc`: every film plays as a Blu-ray disc folder would, as
   // `bd://` (e2e/sound-objects).
-  disc_source: () => ({
-    disc: typeof localStorage !== 'undefined' && localStorage.getItem('kinemaMockDisc') === '1',
-    languages: {},
-    log_mark: null,
-  }),
+  disc_source: async (a) => {
+    if (!(await driveAnswers(String(a.path)))) throw 'The drive this film is on is not answering.';
+    return {
+      disc: typeof localStorage !== 'undefined' && localStorage.getItem('kinemaMockDisc') === '1',
+      languages: {},
+      log_mark: null,
+      // `kinemaMockReplaced`: every file changed since the library was scanned.
+      other_size: typeof a.size === 'number' && flag('kinemaMockReplaced') === '1',
+    };
+  },
   disc_failure: () => null,
   // `kinemaMockFfmpegLacks=hevc,eac3`: an ffmpeg like Fedora's ffmpeg-free.
   ffmpeg_lacks: () => (flag('kinemaMockFfmpegLacks') ?? '').split(',').filter(Boolean),

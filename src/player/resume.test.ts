@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { progressToStart, resumePoint, resumeShare } from './resume';
+import { resumePoint, resumeShare } from './resume';
 
 describe('resumePoint', () => {
   it('resumes a file stopped part-way', () => {
@@ -43,33 +43,5 @@ describe('resumeShare', () => {
     expect(resumeShare(trakt(0.97))).toBeNull();
     expect(resumeShare(trakt(null))).toBeNull();
     expect(resumeShare(null)).toBeNull();
-  });
-});
-
-describe('progressToStart', () => {
-  const at = (position_secs: number, completed = false) => ({
-    position_secs,
-    duration_secs: 6000,
-    completed,
-  });
-  const start = (own: ReturnType<typeof at> | null, byPath: ReturnType<typeof at> | null) =>
-    progressToStart(7, 'D:\\/Movies\\a.mkv', async () => own, async () => byPath);
-
-  it('takes the place kept by path when a library file has none of its own', async () => {
-    expect(await start(null, at(2400))).toEqual(at(2400));
-  });
-
-  it('leaves it alone when the file has its own, also finished or at the start', async () => {
-    for (const own of [at(100), at(0, true), at(0)]) expect(await start(own, at(2400))).toEqual(own);
-  });
-
-  it('starts at the start when what is kept by path was finished', async () => {
-    expect(resumePoint(await start(null, at(5900, true)))).toBeNull();
-  });
-
-  it('does without it when it cannot be read; its own must be readable', async () => {
-    const no = () => Promise.reject(new Error('no'));
-    expect(await progressToStart(7, 'a', async () => null, no)).toBeNull();
-    await expect(progressToStart(7, 'a', no, async () => at(9))).rejects.toThrow('no');
   });
 });
