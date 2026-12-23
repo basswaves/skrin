@@ -74,10 +74,23 @@ test(`a held key shows the picture where the seek will land, and it goes when th
   await press(page, 'ArrowDown');
   await press(page, 'ArrowUp');
   await expect.poll(() => ringOn(page)).toBe('Position');
+  // The picture goes by itself once the taps stop and the seek is sent, so it
+  // is written down in the page: on a busy machine a look from here comes
+  // after it has gone (seen in a full run, 2026-12-23).
+  await page.evaluate(() => {
+    const w = window as unknown as { __shownAt: number[] };
+    w.__shownAt = [];
+    const look = () => {
+      const el = document.querySelector<HTMLElement>('.seek-preview');
+      if (el?.checkVisibility()) w.__shownAt.push(Number(el.getAttribute('data-at')));
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
   // Five taps back, well clear of where the film has played on to (a slow runner plays on).
   await press(page, 'ArrowLeft', 5);
-  await expect(preview(page)).toBeVisible();
-  await expect.poll(async () => Number(await preview(page).getAttribute('data-at'))).toBeLessThan(at);
+  await expect
+    .poll(() => page.evaluate(() => Math.min(...(window as unknown as { __shownAt: number[] }).__shownAt)))
+    .toBeLessThan(at);
   expect(await ringOn(page)).toBe('Position');
 });
 }
