@@ -24,6 +24,28 @@ describe('paths in Library → Folders', () => {
     expect(typedAddress('   ')).toBe('');
   });
 
+  // The same table as library.rs `a_windows_folder_is_written_one_way`.
+  it('writes a typed Windows folder one way', () => {
+    for (const [typed, stored] of [
+      ['D:', 'D:\\'],
+      ['d:Films', 'd:\\Films'],
+      ['D:\\\\Films\\.\\New\\', 'D:\\Films\\New'],
+      ['D:\\Films\\Old\\..\\New', 'D:\\Films\\New'],
+      ['D:\\..\\Films', 'D:\\Films'],
+      ['D:/Films/New', 'D:\\Films\\New'],
+      ['\\\\?\\D:\\Films', 'D:\\Films'],
+      ['\\\\?\\UNC\\nas\\films\\New', '\\\\nas\\films\\New'],
+      ['//nas/films//New/', '\\\\nas\\films\\New'],
+      ['\\\\nas\\films\\..\\..', '\\\\nas\\films'],
+    ]) {
+      expect(typedAddress(typed), typed).toBe(stored);
+      expect(typedAddress(stored), stored).toBe(stored);
+    }
+    for (const other of ['/mnt//films/.', 'smb://nas/films', '\\\\?\\Volume{1}\\Films', '\\\\?\\D:\\Vol. 2.\\a', 'Films']) {
+      expect(typedAddress(other), other).toBe(other);
+    }
+  });
+
   it('finds the library folder a folder is in, and no other', () => {
     const roots = [
       { path: 'D:/Videos', kind: 'videos' },

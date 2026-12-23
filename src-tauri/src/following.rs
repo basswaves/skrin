@@ -408,7 +408,10 @@ fn carry_dirs(conn: &Connection, mut dirs: HashMap<String, String>) -> rusqlite:
 /// stand for each other. `None` for a path not under `old_root`.
 pub(crate) fn relocated(old_root: &str, new_root: &str, path: &str) -> Option<String> {
     let rest = path.strip_prefix(old_root)?;
-    let boundary = old_root.ends_with(['/', '\\'])
+    // A drive typed bare (`D:`) was stored so, and its files as `D:Film.mkv`.
+    let bare_drive = old_root.len() == 2 && !old_root.starts_with('/') && old_root.ends_with(':');
+    let boundary = bare_drive
+        || old_root.ends_with(['/', '\\'])
         || rest.is_empty()
         || rest.starts_with('/')
         || (!old_root.starts_with('/') && rest.starts_with('\\'));

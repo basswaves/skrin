@@ -60,14 +60,28 @@ export function joinPath(base: string, names: string[]): string {
 }
 
 /**
- * A typed network address as Windows reads it: `//nas/films` and
- * `\\nas\films\` both → `\\nas\films`. Anything else as typed, less spaces
- * around it.
+ * A typed address as Windows reads it: `//nas/films` and `\\nas\films\` both
+ * → `\\nas\films`, `d:` → `d:\`, `D:\\Films\.\` → `D:\Films`. The same as
+ * the library writes it (library.rs, `tidy_windows`), so a folder opened here
+ * and its library folder are one. Anything else as typed, less spaces around it.
  */
 export function typedAddress(text: string): string {
   const trimmed = text.trim();
-  if (!/^(\\\\|\/\/)[^\\/]/.test(trimmed)) return trimmed;
-  return trimmed.replace(/\//g, '\\').replace(/\\+$/, '');
+  // A name ending in a dot or a space is reached only through `\\\\?\\`.
+  if (/^[\\/]{2}\?[\\/].*[. ](?:[\\/]|$)/.test(trimmed)) return trimmed;
+  const plain = trimmed
+    .replace(/\//g, '\\')
+    .replace(/^\\\\\?\\UNC\\/i, '\\\\')
+    .replace(/^\\\\\?\\(?=[a-z]:)/i, '');
+  const drive = /^[a-z]:/i.test(plain);
+  if (!drive && !/^\\\\[^\\?.]/.test(plain)) return trimmed;
+  const parts: string[] = [];
+  for (const part of (drive ? plain.slice(2) : plain).split('\\')) {
+    // `..` stops at the drive, or at the server and its share.
+    if (part === '..') parts.splice(Math.max(drive ? 0 : 2, parts.length - 1));
+    else if (part !== '' && part !== '.') parts.push(part);
+  }
+  return drive ? `${plain.slice(0, 2)}\\${parts.join('\\')}` : `\\\\${parts.join('\\')}`;
 }
 
 /**

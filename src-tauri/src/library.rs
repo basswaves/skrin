@@ -107,7 +107,53 @@ pub(crate) fn comparable(path: &str) -> String {
     if path.starts_with('/') && !path.starts_with("//") {
         return path.trim_end_matches('/').to_string();
     }
-    path.replace('\\', "/").trim_end_matches('/').to_lowercase()
+    let tidy = tidy_windows(path);
+    tidy.as_deref().unwrap_or(path).replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// A Windows path as Windows itself reads it: one separator between names, no
+/// `.` or `..`, no `\\?\` in front, and a drive's own separator, so that `D:`
+/// is `D:\` and what is found in it `D:\Film.mkv`, not `D:Film.mkv`. `None`
+/// for anything else (a POSIX path, `smb://`, a device).
+///
+/// Only the writing changes, never which folder it is. A name that ends in a
+/// dot or a space is reached only through `\\?\`, so such a path keeps it.
+fn tidy_windows(path: &str) -> Option<String> {
+    let mut plain = path.replace('/', "\\");
+    if let Some(rest) = plain.strip_prefix(r"\\?\") {
+        if rest.split('\\').any(|name| name.ends_with(['.', ' '])) {
+            return None;
+        }
+        if rest.get(..4).is_some_and(|p| p.eq_ignore_ascii_case(r"UNC\")) {
+            plain = format!(r"\\{}", &rest[4..]);
+        } else {
+            plain = rest.to_string();
+        }
+    }
+    let letter = plain.as_bytes();
+    let drive = letter.len() >= 2 && letter[0].is_ascii_alphabetic() && letter[1] == b':';
+    let share = plain.strip_prefix(r"\\").is_some_and(|r| !r.is_empty() && !r.starts_with(['\\', '?', '.']));
+    if !drive && !share {
+        return None;
+    }
+    let (front, rest, fixed) = if drive { (&plain[..2], &plain[2..], 0) } else { ("\\", &plain[2..], 2) };
+    let mut names: Vec<&str> = Vec::new();
+    for name in rest.split('\\') {
+        match name {
+            "" | "." => {}
+            // Stops at the drive, or at the server and its share.
+            ".." => names.truncate(names.len().saturating_sub(1).max(fixed)),
+            name => names.push(name),
+        }
+    }
+    Some(format!("{front}\\{}", names.join("\\")))
+}
+
+/// How a library folder is written down when it is added or moved. On Windows
+/// tidied, so that every file found in it has a path that is written one way.
+/// Rows already there keep theirs: a path is what a file's history hangs on.
+fn as_stored(path: String) -> String {
+    if cfg!(windows) { tidy_windows(&path).unwrap_or(path) } else { path }
 }
 
 /// Whether `inner` is `outer` or sits beneath it.
@@ -125,6 +171,7 @@ pub async fn add_library_root(
     name: Option<String>,
 ) -> Result<i64, String> {
     check_kind(&kind)?;
+    let path = as_stored(path);
     let probe = path.clone();
     if !crate::jobs::off_main(move || Ok(crate::files::is_dir(std::path::Path::new(&probe)))).await? {
         return Err(format!("not a directory: {path}"));
@@ -221,6 +268,7 @@ pub async fn merge_library_roots(
     name: Option<String>,
 ) -> Result<i64, String> {
     check_kind(&kind)?;
+    let path = as_stored(path);
     let probe = path.clone();
     if !crate::jobs::off_main(move || Ok(crate::files::is_dir(std::path::Path::new(&probe)))).await? {
         return Err(format!("not a directory: {path}"));
@@ -299,6 +347,7 @@ pub async fn check_library_root_move(
     id: i64,
     path: String,
 ) -> Result<MoveCheck, String> {
+    let path = as_stored(path);
     let paths = {
         let conn = db.0.lock().map_err(to_string_err)?;
         crate::following::moved_paths(&conn, id, &path).map_err(to_string_err)?
@@ -321,6 +370,7 @@ pub async fn move_library_root(
     id: i64,
     path: String,
 ) -> Result<crate::following::Moved, String> {
+    let path = as_stored(path);
     let probe = path.clone();
     if !crate::jobs::off_main(move || Ok(crate::files::is_dir(std::path::Path::new(&probe)))).await? {
         return Err(format!("not a directory: {path}"));
@@ -670,7 +720,7 @@ pub fn library_stats(db: tauri::State<Db>) -> Result<LibraryStats, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{comparable, is_within, list_roots, merge_roots, roots_inside, set_root_kind};
+    use super::{comparable, is_within, list_roots, merge_roots, roots_inside, set_root_kind, tidy_windows};
 
     /// An in-memory library with two TV folders and a film folder, one file
     /// each, and a watch position on the first file.
@@ -894,6 +944,37 @@ mod tests {
         assert_eq!(comparable(r"D:\Media"), comparable(r"d:\media"));
         assert_eq!(comparable(r"D:\Media\"), comparable(r"D:\Media"));
         assert_eq!(comparable(r"D:\Media"), comparable("D:/Media"));
+    }
+
+    /// However a folder was typed, it is stored one way: `D:` gave files such
+    /// as `D:Film.mkv`, which the player names `D:\Film.mkv` (GitHub #88).
+    #[test]
+    fn a_windows_folder_is_written_one_way() {
+        for (typed, stored) in [
+            ("D:", r"D:\"),
+            (r"D:\", r"D:\"),
+            (r"d:Films", r"d:\Films"),
+            (r"D:\\Films\.\New\", r"D:\Films\New"),
+            (r"D:\Films\Old\..\New", r"D:\Films\New"),
+            (r"D:\..\Films", r"D:\Films"),
+            ("D:/Films/New", r"D:\Films\New"),
+            (r"\\?\D:\Films", r"D:\Films"),
+            (r"\\?\UNC\nas\films\New", r"\\nas\films\New"),
+            (r"//nas/films//New/", r"\\nas\films\New"),
+            (r"\\nas\films\..\..", r"\\nas\films"),
+        ] {
+            assert_eq!(tidy_windows(typed).as_deref(), Some(stored), "{typed}");
+            assert_eq!(tidy_windows(stored).as_deref(), Some(stored), "tidy already: {stored}");
+            assert_eq!(comparable(typed), comparable(stored), "one folder: {typed}");
+        }
+        // Not ours to rewrite: another system's path, a device, a name that
+        // is reached no other way.
+        for other in ["/mnt//films/.", "smb://nas/films", r"\\?\Volume{1}\Films", r"\\.\X:\a", r"\\?\D:\Vol. 2.\a", "Films", ""] {
+            assert_eq!(tidy_windows(other), None, "{other}");
+        }
+        assert_ne!(comparable("/mnt//films"), comparable("/mnt/films"));
+        // A folder in a drive typed bare is in that drive.
+        assert!(is_within(&comparable(r"D:\Films"), &comparable("D:")));
     }
 
     #[test]
