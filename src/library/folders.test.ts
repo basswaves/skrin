@@ -17,6 +17,27 @@ describe('paths in Library → Folders', () => {
     expect(joinPath('smb://nas/tv', ['Show'])).toBe('smb://nas/tv/Show');
   });
 
+  // First start joined every one of these with `/` (GitHub #88): `D:\/Movies`, `//mnt`.
+  it('joins below every place first start lists, one and several levels down', () => {
+    for (const [place, names, path] of [
+      ['D:\\', [], 'D:\\'],
+      ['D:\\', ['Movies'], 'D:\\Movies'],
+      ['D:\\', ['Media', 'Movies', 'Old'], 'D:\\Media\\Movies\\Old'],
+      ['C:\\Users\\me\\Videos', ['Phone', 'Summer'], 'C:\\Users\\me\\Videos\\Phone\\Summer'],
+      ['\\\\nas\\films', ['New'], '\\\\nas\\films\\New'],
+      ['/', [], '/'],
+      ['/', ['mnt'], '/mnt'],
+      ['/', ['mnt', 'films', 'New'], '/mnt/films/New'],
+      ['/home/me', ['Films'], '/home/me/Films'],
+      ['/storage/1A2B-3C4D', ['Films', 'New'], '/storage/1A2B-3C4D/Films/New'],
+      ['smb://nas/films', ['New', 'A'], 'smb://nas/films/New/A'],
+    ] as [string, string[], string][]) {
+      expect(joinPath(place, names)).toBe(path);
+      // And it is the path the library stores: nothing left to tidy.
+      expect(typedAddress(path)).toBe(path);
+    }
+  });
+
   it('reads a typed network address as Windows does', () => {
     expect(typedAddress('  //nas/films/ ')).toBe('\\\\nas\\films');
     expect(typedAddress('\\\\nas\\films\\')).toBe('\\\\nas\\films');

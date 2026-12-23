@@ -39,6 +39,7 @@ import Icon from './Icon';
 import {
   allowAllFiles,
   folderPlaces,
+  joinPath,
   listFolders,
   requestStorageAccess,
   storageAccess,
@@ -64,7 +65,8 @@ interface Spot {
   trail: string[];
 }
 
-const join = (spot: Spot) => [spot.place.path, ...spot.trail].join('/');
+/** With the place's own separator: `D:\` and `Movies` are `D:\Movies`, not `D:\/Movies`. */
+const join = (spot: Spot) => joinPath(spot.place.path, spot.trail);
 
 const videos = (n: number) => (n === 1 ? '1 video' : `${n} videos`);
 

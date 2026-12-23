@@ -153,6 +153,59 @@ test('first start: how it looks, two folders, scan and yes, all by remote', asyn
   expect(await setting(page, 'audio_direct')).toBe('on');
 });
 
+/*
+ * A folder below a drive was stored as `C:\/fixture`: its films played with both
+ * times `--:--` and could not be moved in (GitHub #85, #88).
+ */
+test('first start: a folder chosen on a drive is stored as Windows writes it, and its film has times', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('kinemaMockEmpty', '1'));
+  await page.goto('/');
+  await expect.poll(() => focused(page)).toBe(ON_A_TV);
+  await press(page, 'Enter');
+  await expect.poll(() => focused(page)).toBe('Videos');
+  await press(page, 'ArrowDown');
+  await expect.poll(() => focused(page)).toContain('Local disk (C:)');
+  await press(page, 'Enter');
+  // Two levels down and one up again: each is read, and named as it is.
+  await expect.poll(() => focused(page)).toBe('fixture');
+  await press(page, 'Enter');
+  await expect.poll(() => focused(page)).toBe('Example Show');
+  await press(page, 'Enter');
+  await expect(page.locator('.folder-where')).toHaveText('Local disk (C:) › fixture › Example Show');
+  await expect.poll(() => focused(page)).toBe('Season 1');
+  await press(page, 'Escape');
+  await expect.poll(() => focused(page)).toBe('Example Show');
+  await press(page, 'ArrowUp');
+  await expect.poll(() => focused(page)).toBe('Use “fixture”');
+  await press(page, 'Enter');
+  await expect.poll(() => focused(page)).toContain('TV shows');
+  const stored = () =>
+    page.evaluate(async () => {
+      const path = '/src/library/api.ts';
+      const api = await import(/* @vite-ignore */ path);
+      return ((await api.listLibraryRoots()) as { path: string }[]).map((r) => r.path);
+    });
+  expect(await stored()).toEqual(['C:\\fixture']);
+
+  for (let i = 0; i < 4 && (await focused(page)) !== 'Scan my library'; i++) await press(page, 'ArrowDown');
+  await press(page, 'Enter');
+  await expect.poll(() => focused(page)).toBe('Yes, use them');
+  await press(page, 'Enter');
+  await expect.poll(() => focused(page)).toContain('Play');
+  await press(page, 'Enter');
+  const times = page.locator('.player-time');
+  await expect(times.last()).toHaveText(/^\d+:\d\d(:\d\d)?$/);
+  await expect(times.first()).toHaveText(/^\d+:\d\d$/);
+  const at = () =>
+    page.evaluate(() => (window as unknown as { __fakeMpv: { position: number; path: string } }).__fakeMpv);
+  expect((await at()).path).toMatch(/^C:\\fixture\\/);
+  const before = (await at()).position;
+  await press(page, 'ArrowRight');
+  await expect.poll(async () => (await at()).position).toBeGreaterThan(before + 5);
+});
+
 test('first start: Leave them as they are sets what Off sets, Choose one by one opens the three', async ({
   page,
 }) => {

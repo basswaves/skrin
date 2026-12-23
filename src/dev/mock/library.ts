@@ -507,7 +507,10 @@ export const libraryHandlers: Record<string, Handler> = {
       return id;
     }
     emptyLibrary.hasRoot = true;
+    const before = emptyLibrary.path;
     emptyLibrary.path = String(a.path ?? emptyLibrary.path);
+    // The scan writes each file's path from the folder's own, as it is written.
+    for (const file of files) file.path = file.path.replace(before, () => emptyLibrary.path);
     mockRootKind.kind = String(a.kind ?? mockRootKind.kind) as typeof mockRootKind.kind;
     return 1;
   },

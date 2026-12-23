@@ -1783,10 +1783,10 @@ test('the stats panel graphs bitrate and HDR brightness while open, and asks mpv
 
 /*
  * mpv writes a path its own way: one of 260 characters or more with `\\?\` in
- * front, `C:Film.mkv` as `C:\Film.mkv`. The film played, but Skrin did not know
+ * front, `C:Film.mkv` and `C:\/Film.mkv` as `C:\Film.mkv`. The film played, but Skrin did not know
  * it as its own: both times `--:--`, no seeking (GitHub #85, #88).
  */
-for (const writing of ['long', 'drive']) {
+for (const writing of ['long', 'drive', 'first-start']) {
   test(`times and seeking, whatever way the library's path is written (${writing})`, async ({ page }) => {
     await page.addInitScript((w) => localStorage.setItem('kinemaMockWriting', w), writing);
     await play(page, 'series');

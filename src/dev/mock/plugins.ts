@@ -20,6 +20,7 @@ import {
   windowLog,
   live,
 } from './state';
+import { typedAddress } from '../../library/folders';
 import type { Handler } from './state';
 
 export const pluginsHandlers: Record<string, Handler> = {
@@ -293,7 +294,8 @@ export const pluginsHandlers: Record<string, Handler> = {
         `could not read ${path}: Server returned an error message with status: Bad Network Name (0xc00000cc).`
       );
     }
-    const listing = mockDrives[path];
+    // Read however it is written, as the system does.
+    const listing = mockDrives[path] ?? mockDrives[typedAddress(path)];
     if (!listing) throw new Error(`could not read ${String(a.path)}`);
     return {
       ...listing,
