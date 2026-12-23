@@ -48,12 +48,13 @@ import { useSeasonSubtitles } from './useSeasonSubtitles';
 import {
   episodeLabel,
   firstUnwatchedEpisode,
+  getLooseProgress,
   getProgress,
   setWatched,
   traktResumeSync,
   type EpisodeRef,
 } from '../player/api';
-import { resumePoint, resumeShare } from '../player/resume';
+import { progressToStart, resumePoint, resumeShare } from '../player/resume';
 import { count as countOf, endsAtLabel, formatTime } from './format';
 import { creditLines, runtimeLabel, secondsLeft, showStatusLine, todayString } from './aboutTitle';
 import { localRating, useSystemCountry } from './ageRating';
@@ -422,11 +423,12 @@ export default function TitleDetailView({
   /** Or the share of the file, when only Trakt's percentage is known here. */
   const [resumeAtShare, setResumeAtShare] = useState<number | null>(null);
   const primaryFileId = primary?.fileId ?? null;
+  const primaryPath = primary?.path ?? null;
   useEffect(() => {
-    if (primaryFileId === null) return;
+    if (primaryFileId === null || primaryPath === null) return;
     let cancelled = false;
     const read = () =>
-      getProgress(primaryFileId)
+      progressToStart(primaryFileId, primaryPath, getProgress, getLooseProgress)
         .then((progress) => {
           if (cancelled) return;
           setResumeAt(resumePoint(progress));
@@ -443,7 +445,7 @@ export default function TitleDetailView({
     return () => {
       cancelled = true;
     };
-  }, [primaryFileId]);
+  }, [primaryFileId, primaryPath]);
 
   /**
    * "Ends at 22:47": when what Play starts would finish if started now, from

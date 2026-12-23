@@ -5,6 +5,7 @@
  */
 import type { ContinueItem, EpisodeRef, SkipMarkers, TitlePrefs } from '../../player/api';
 import type { About, CastMember, Episode, Studio, Title, TitleDetail } from '../../ui/api';
+import { typedAddress } from '../../library/folders';
 import { isProfileKey } from '../../settings/profileKeys';
 /** What the handlers change as they run, kept here so every area file can. */
 export const live = {
@@ -1375,6 +1376,10 @@ export const addedRoots: {
 }[] = [];
 
 /** The video "started for" has been taken (opened_at_launch). */
+/** One path, however it is written, as library.rs `comparable_here`. */
+export const samePlace = (a: string, b: string) =>
+  a === b || typedAddress(a).toLowerCase() === typedAddress(b).toLowerCase();
+
 /** Resume points of videos outside the library, by path. */
 export const looseProgress = new PerProfile<
   string,

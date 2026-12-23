@@ -14,7 +14,7 @@
  */
 import type { PlaybackTarget, Progress } from './api';
 import type { Chapter } from './engine';
-import { resumePoint, resumeShare } from './resume';
+import { progressToStart, resumePoint, resumeShare } from './resume';
 import { samePath } from './session';
 
 /** Everything the start of a film may ask of the player and the system. */
@@ -22,7 +22,7 @@ export interface FilmStartPlayer {
   // ---- before the file ----
   startEngine(): Promise<unknown>;
   storedProgress(fileId: number): Promise<Progress | null>;
-  /** A video from outside the library, by its path and size. */
+  /** The place kept by path and size: a video from outside the library, or one that was. */
   storedLooseProgress(path: string): Promise<Progress | null>;
   /** The HDR hint, for the screen as it is now (displayHdr.ts). Never stops playback. */
   hintHdr(): Promise<void>;
@@ -131,10 +131,12 @@ export async function startFilm(
   if (target.resumeAt != null) {
     pending.seek = target.resumeAt;
   } else if (!target.fromStart && (target.fileId !== null || target.resumeByPath)) {
-    const stored =
-      target.fileId !== null
-        ? await player.storedProgress(target.fileId)
-        : await player.storedLooseProgress(target.path).catch(() => null);
+    const stored = await progressToStart(
+      target.fileId,
+      target.path,
+      player.storedProgress,
+      player.storedLooseProgress
+    );
     pending.seek = resumePoint(stored);
     pending.share = resumeShare(stored);
   }

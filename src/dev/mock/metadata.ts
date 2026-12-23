@@ -15,6 +15,7 @@ import {
   emitEvent,
   LOOSE_FOLDER,
   looseProgress,
+  samePlace,
   flag,
   EMPTY,
   extraTitles,
@@ -262,7 +263,7 @@ export const metadataHandlers: Record<string, Handler> = {
     return { path, launched: true };
   },
   library_file: (a) => {
-    const file = files.find((f) => f.path === a.path);
+    const file = files.find((f) => samePlace(f.path, String(a.path)));
     if (!file) return null;
     const title = titleById(file.titleId);
     return {
@@ -287,7 +288,8 @@ export const metadataHandlers: Record<string, Handler> = {
     };
   },
   get_loose_progress: (a): Progress | null => {
-    const row = looseProgress.get(String(a.path));
+    const kept = [...looseProgress.keys()].find((path) => samePlace(path, String(a.path)));
+    const row = kept === undefined ? undefined : looseProgress.get(kept);
     return row
       ? { position_secs: row.position, duration_secs: row.duration, completed: false }
       : null;

@@ -283,12 +283,7 @@ fn find_library_file(
 /// added before 0.27.1 may be stored as it was typed, or as first start joined
 /// it: `D:\/Films`, and `//mnt/films` on Linux (library.rs).
 fn written_otherwise(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<Option<String>> {
-    // Elsewhere only a path of this computer's own: a share's is written one way.
-    if !cfg!(windows) && !path.starts_with('/') {
-        return Ok(None);
-    }
-    let ends: &[char] = if cfg!(windows) { &['\\', '/', ':'] } else { &['/'] };
-    let Some(name) = path.rsplit(ends).next().filter(|n| !n.is_empty()) else { return Ok(None) };
+    let Some(name) = crate::library::name_here(path) else { return Ok(None) };
     let wanted = crate::library::comparable_here(path);
     let mut stmt =
         conn.prepare("SELECT path FROM media_files WHERE file_name = ?1 COLLATE NOCASE AND missing = 0 ORDER BY id")?;

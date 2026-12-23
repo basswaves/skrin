@@ -17,7 +17,7 @@ async function press(page: Page, key: string, times = 1): Promise<void> {
 interface Mock {
   openVideo: (path: string) => void;
   dropFiles: (paths: string[]) => void;
-  looseProgress: Map<string, { position: number }>;
+  looseProgress: Map<string, { position: number; duration?: number | null }>;
 }
 
 function mpv(page: Page): Promise<{ path: string | null; position: number }> {
@@ -174,4 +174,50 @@ test('a video outside the library steps to the files beside it: keys, remote and
   await page.mouse.move(400, 300);
   await page.getByRole('button', { name: 'Next file: Holiday 2019' }).click();
   await expect.poll(async () => (await mpv(page)).path).toBe(HOLIDAY);
+});
+
+/*
+ * First start stored `C:\\/…` in 0.26.0 and 0.27.0, and "Open with" did not know
+ * those films as the library's: their places were kept by path. They are
+ * the library's now, and are resumed there, from Play and from outside.
+ */
+test('a library film stopped through "Open with" before the library knew it goes on from there', async ({
+  page,
+}) => {
+  const FILM = 'C:\\fixture\\Example Film (2017)';
+  await page.addInitScript(() => {
+    localStorage.removeItem('kinemaMockSystem');
+    localStorage.removeItem('kinemaMockOpen');
+    localStorage.setItem('kinemaMockWriting', 'first-start');
+  });
+  await page.goto('/');
+  await expect(page.locator('.home')).toBeAttached();
+  await page.evaluate(
+    ([episode, film]) => {
+      const { looseProgress } = (window as unknown as { __kinemaMock: Mock }).__kinemaMock;
+      looseProgress.set(episode as string, { position: 600, duration: 1500 });
+      looseProgress.set(film as string, { position: 2400, duration: 6000 });
+    },
+    [
+      EPISODE,
+      `${FILM}\\Example.Film.2017.IMAX.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.7.1.Atmos-GRP.mkv`,
+    ]
+  );
+
+  // From outside: the library's episode, at the place kept by its path.
+  await page.evaluate(
+    (path) => (window as unknown as { __kinemaMock: Mock }).__kinemaMock.openVideo(path),
+    EPISODE
+  );
+  await expect(page.locator('.resume-toast')).toContainText('Resumed from 10:0');
+  await expect(page.locator('.player-label')).toContainText('S01E02');
+  await backOut(page, async () => (await page.locator('.home').count()) > 0);
+
+  // From the library: the page says so before Play does it.
+  await page.getByRole('button', { name: 'Movies' }).first().click();
+  await page.locator('.search .card', { hasText: 'Example Film' }).first().click();
+  await expect(page.locator('.detail h1')).toHaveText('Example Film');
+  await page.getByRole('button', { name: 'Resume from 40:00' }).click();
+  await expect(page.locator('.resume-toast')).toContainText('Resumed from 40:0');
+  await expect.poll(async () => (await mpv(page)).path).toContain('C:\\/fixture');
 });

@@ -289,6 +289,7 @@ pub(crate) fn mark_watched(
             "DELETE FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
             params![file_id, crate::profiles::current()],
         )
+        .and_then(|_| forget_loose(conn, file_id))
     }
     .map_err(to_string_err)?;
     crate::history::remember(conn, file_id).map_err(to_string_err)
@@ -408,6 +409,12 @@ impl LooseRequest {
         crate::profiles::with(self.profile, || action(&conn)).map_err(to_string_err)
     }
 
+    /// Whether anything is kept for this path. Asked before the drive is, so
+    /// that a film never opened by path does not wait for the look.
+    fn any(&self, db: &Db) -> Result<bool, String> {
+        self.finish(db, |conn| Ok(!loose_rows(conn, &self.path)?.is_empty()))
+    }
+
     fn read(self, db: &Db, size: i64) -> Result<Option<Progress>, String> {
         self.finish(db, |conn| loose_progress(conn, &self.path, size))
     }
@@ -426,7 +433,8 @@ impl LooseRequest {
     }
 }
 
-/// The resume point of a video that is not in the library (schema 23).
+/// The resume point kept for a video by its path (schema 23): one that is not
+/// in the library, or was not known as the library's when it was played.
 #[tauri::command]
 pub async fn get_loose_progress(
     app: tauri::AppHandle,
@@ -434,6 +442,9 @@ pub async fn get_loose_progress(
 ) -> Result<Option<Progress>, String> {
     let request = LooseRequest::start(&app.state::<Db>(), path)?;
     crate::jobs::off_main(move || {
+        if !request.any(&app.state::<Db>())? {
+            return Ok(None);
+        }
         let Some((size, _)) = loose_facts(&request.path, false) else {
             return Ok(None);
         };
@@ -442,29 +453,74 @@ pub async fn get_loose_progress(
     .await
 }
 
+/// The current profile's rows for `path`, the newest first, however each was
+/// written: the library may have `D:\/Films\a.mkv` (library.rs) where
+/// "Open with" gave `D:\Films\a.mkv`.
+fn loose_rows(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<Vec<i64>> {
+    let name = crate::library::name_here(path);
+    let wanted = crate::library::comparable_here(path);
+    let mut stmt = conn.prepare(
+        "SELECT rowid, path FROM loose_playback
+          WHERE profile_id = ?1
+            AND (path = ?2 OR substr(path, -length(?3)) = ?3 COLLATE NOCASE)
+          ORDER BY updated_at DESC, path = ?2 DESC, rowid DESC",
+    )?;
+    let kept = stmt.query_map(params![crate::profiles::current(), path, name], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut rows = Vec::new();
+    for one in kept {
+        let (row, written) = one?;
+        if written == path || crate::library::comparable_here(&written) == wanted {
+            rows.push(row);
+        }
+    }
+    Ok(rows)
+}
+
 pub(crate) fn loose_progress(
     conn: &rusqlite::Connection,
     path: &str,
     size: i64,
 ) -> rusqlite::Result<Option<Progress>> {
-    conn.query_row(
-        "SELECT position_secs, duration_secs, completed FROM loose_playback
-          WHERE path = ?1 AND size = ?2 AND profile_id = ?3",
-        params![path, size, crate::profiles::current()],
-        |r| {
-            Ok(Progress {
-                position_secs: r.get(0)?,
-                duration_secs: r.get(1)?,
-                completed: r.get::<_, i64>(2)? != 0,
-                fraction: None,
-            })
-        },
-    )
-    .map(Some)
-    .or_else(|e| match e {
-        rusqlite::Error::QueryReturnedNoRows => Ok(None),
-        other => Err(other),
-    })
+    for row in loose_rows(conn, path)? {
+        let found = conn
+            .query_row(
+                "SELECT position_secs, duration_secs, completed FROM loose_playback
+                  WHERE rowid = ?1 AND size = ?2 AND profile_id = ?3",
+                params![row, size, crate::profiles::current()],
+                |r| {
+                    Ok(Progress {
+                        position_secs: r.get(0)?,
+                        duration_secs: r.get(1)?,
+                        completed: r.get::<_, i64>(2)? != 0,
+                        fraction: None,
+                    })
+                },
+            )
+            .optional()?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
+/// A library file was put back to "not watched": the place kept for it by its
+/// path goes too, or the next play would resume there.
+pub(crate) fn forget_loose(conn: &rusqlite::Connection, file_id: i64) -> rusqlite::Result<usize> {
+    let path: Option<String> = conn
+        .query_row("SELECT path FROM media_files WHERE id = ?1", [file_id], |r| r.get(0))
+        .optional()?;
+    let Some(path) = path else { return Ok(0) };
+    let mut gone = 0;
+    for row in loose_rows(conn, &path)? {
+        gone += conn.execute(
+            "DELETE FROM loose_playback WHERE rowid = ?1 AND profile_id = ?2",
+            [row, crate::profiles::current()],
+        )?;
+    }
+    Ok(gone)
 }
 
 /// Store the resume point of a video that is not in the library. Finished by
@@ -1165,6 +1221,81 @@ mod tests {
         let got = loose_progress(&conn, "D:/Videos/Holiday.mkv", 1000).unwrap().unwrap();
         assert_eq!(got.position_secs, 3500.0);
         assert!(got.completed);
+    }
+
+    /// A film watched through "Open with" while the library did not know it by
+    /// that path (GitHub #88): its place is found from the library's own
+    /// writing, for the same bytes and the same profile only.
+    #[test]
+    fn a_place_kept_by_path_is_found_from_the_librarys_writing() {
+        for (stored, opened, elsewhere) in [
+            (r"D:\/Films\A\a.mkv", r"D:\Films\A\a.mkv", r"D:\Films\B\a.mkv"),
+            ("//mnt/films/A/a.mkv", "/mnt/films/A/a.mkv", "/mnt/Films/A/a.mkv"),
+        ] {
+            let conn = loose_library();
+            store_loose(&conn, opened, 1000, 2400.0, Some(6000.0), false, 5).unwrap();
+            store_loose(&conn, elsewhere, 1000, 60.0, Some(6000.0), false, 9).unwrap();
+            let ours = cfg!(windows) != opened.starts_with('/');
+            let at = |path: &str, size| loose_progress(&conn, path, size).unwrap().map(|p| p.position_secs);
+            assert_eq!(at(stored, 1000), ours.then_some(2400.0), "{stored}");
+            assert_eq!(at(stored, 999), None);
+            let other = crate::profiles::add(&conn, "A", None, false).unwrap().id;
+            assert!(crate::profiles::with(other, || loose_progress(&conn, stored, 1000)).unwrap().is_none());
+            // Nothing is written by reading it: no progress, nothing to send.
+            for table in ["playback_state", "watch_history", "watch_outbox"] {
+                let rows: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap();
+                assert_eq!(rows, 0, "{table}");
+            }
+        }
+    }
+
+    /// Opened under two writings: the one watched last.
+    #[test]
+    fn the_newest_place_wins_between_two_writings() {
+        let (one, two, asked) = if cfg!(windows) {
+            (r"D:\Films\a.mkv", r"d:\films\a.mkv", r"D:\/Films\a.mkv")
+        } else {
+            ("/mnt/films/a.mkv", "//mnt/films/a.mkv", "///mnt/films/a.mkv")
+        };
+        let conn = loose_library();
+        store_loose(&conn, one, 1000, 100.0, None, false, 5).unwrap();
+        store_loose(&conn, two, 1000, 200.0, None, false, 6).unwrap();
+        for path in [one, two, asked] {
+            assert_eq!(loose_progress(&conn, path, 1000).unwrap().unwrap().position_secs, 200.0, "{path}");
+        }
+    }
+
+    /// Put back to "not watched", a library film starts at the start: the
+    /// place kept by its path goes with its own. Other films keep theirs, and
+    /// so do other profiles.
+    #[test]
+    fn unwatching_a_library_file_forgets_the_place_kept_by_its_path() {
+        let (stored, opened) = if cfg!(windows) {
+            (r"D:\/Films\a.mkv", r"D:\Films\a.mkv")
+        } else {
+            ("//mnt/films/a.mkv", "/mnt/films/a.mkv")
+        };
+        let conn = loose_library();
+        conn.execute_batch("INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, 'x', 'movies', 0);").unwrap();
+        conn.execute(
+            "INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
+                                      size_bytes, modified_at, first_seen_at, last_seen_at)
+             VALUES (1, 1, ?1, 'x', 'a.mkv', 'mkv', 1000, 0, 0, 0)",
+            [stored],
+        )
+        .unwrap();
+        let other = crate::profiles::add(&conn, "A", None, false).unwrap().id;
+        store_loose(&conn, opened, 1000, 2400.0, None, false, 5).unwrap();
+        store_loose(&conn, "D:/Videos/b.mkv", 1000, 300.0, None, false, 5).unwrap();
+        crate::profiles::with(other, || store_loose(&conn, opened, 1000, 700.0, None, false, 5)).unwrap();
+
+        super::mark_watched(&conn, 1, true, 10).unwrap();
+        super::mark_watched(&conn, 1, false, 11).unwrap();
+        assert!(super::progress(&conn, 1).unwrap().is_none());
+        assert!(loose_progress(&conn, stored, 1000).unwrap().is_none());
+        assert!(loose_progress(&conn, "D:/Videos/b.mkv", 1000).unwrap().is_some());
+        let theirs = crate::profiles::with(other, || loose_progress(&conn, stored, 1000)).unwrap();
+        assert_eq!(theirs.unwrap().position_secs, 700.0);
     }
 
     /// Only the newest are kept, so the table cannot grow for ever.

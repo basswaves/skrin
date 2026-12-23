@@ -309,6 +309,7 @@ pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
                     "DELETE FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
                     [copy, crate::profiles::current()],
                 )?;
+                crate::playback::forget_loose(conn, copy)?;
             }
         }
     }

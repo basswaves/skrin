@@ -3,6 +3,8 @@ import type { Progress, TitlePrefs } from '../../player/api';
 import {
   files,
   playback,
+  looseProgress,
+  samePlace,
   traktResumeSync,
   prefs,
   dismissed,
@@ -53,7 +55,12 @@ export const playbackHandlers: Record<string, Handler> = {
         completed: true,
         updated: ++live.clock,
       });
-    else playback.delete(id);
+    else {
+      playback.delete(id);
+      // As playback.rs `forget_loose`: the place kept by its path goes too.
+      const path = files.find((f) => f.id === id)?.path ?? '';
+      for (const kept of [...looseProgress.keys()]) if (samePlace(kept, path)) looseProgress.delete(kept);
+    }
     return null;
   },
   continue_watching: () => continueWatching(),

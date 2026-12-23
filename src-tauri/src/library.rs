@@ -169,6 +169,17 @@ pub(crate) fn comparable_here(path: &str) -> String {
     comparable(if cfg!(windows) { path } else { one_slash(path) })
 }
 
+/// The file's own name in a path of this computer's own, which is where two
+/// writings of one path always agree but for case. `None` where a path is
+/// written one way only: a share's or a document's address off Windows.
+pub(crate) fn name_here(path: &str) -> Option<&str> {
+    if !cfg!(windows) && !path.starts_with('/') {
+        return None;
+    }
+    let ends: &[char] = if cfg!(windows) { &['\\', '/', ':'] } else { &['/'] };
+    path.rsplit(ends).next().filter(|name| !name.is_empty())
+}
+
 /// Whether `inner` is `outer` or sits beneath it.
 pub(crate) fn is_within(inner: &str, outer: &str) -> bool {
     inner == outer || inner.starts_with(&format!("{outer}/"))
