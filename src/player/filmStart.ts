@@ -154,7 +154,13 @@ export async function startFilm(
     pending.seek = resumePoint(stored);
     pending.share = resumeShare(stored);
     if (stored?.kept_size !== undefined && pending.seek !== null) {
-      kept = { size: stored.kept_size, onChanged: () => (pending.seek = null) };
+      kept = {
+        size: stored.kept_size,
+        // A slow drive can answer after the next film was chosen: `pending` is that one's then.
+        onChanged: () => {
+          if (stillWanted()) pending.seek = null;
+        },
+      };
     }
   }
 

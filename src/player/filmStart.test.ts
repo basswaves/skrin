@@ -189,6 +189,29 @@ describe('starting a film on a PC with mpv', () => {
     }
   });
 
+  it('a late answer about the film before leaves the next film its place', async () => {
+    const pending = noPendingResume();
+    let answer = () => undefined as void;
+    let wanted = true;
+    const before = standIn({ stored: progress(600, 1400, { kept_size: 1000 }) });
+    before.player.openFile = (_path, _start, _share, kept) =>
+      new Promise((done) => {
+        answer = () => {
+          kept?.onChanged();
+          done();
+        };
+      });
+    const first = startFilm(film(), before.player, pending, () => wanted);
+    await vi.waitFor(() => expect(pending.seek).toBe(600));
+    await new Promise((done) => setTimeout(done));
+
+    wanted = false;
+    await startFilm(film({ fileId: 8 }), standIn({ stored: progress(900) }).player, pending, always);
+    answer();
+    await first;
+    expect(pending.seek).toBe(900);
+  });
+
   it('a step that never stops playback fails, and the film still opens', async () => {
     const warn = quiet();
     const s = standIn({
