@@ -120,6 +120,15 @@ To raise it: change the number in `rust-toolchain.toml`, run `npm run verify --
 rust` on Windows and in WSL (that one has Android's lints too), mend what the
 new clippy refuses, and commit both together.
 
+### Pinned downloads
+
+A release build fetches a few files from addresses pinned in the repository.
+The Nightly run asks whether each is still there, and so does:
+
+```bash
+node scripts/check-downloads.mjs
+```
+
 ### The Windows installer
 
 Each release carries a ZIP and a per-user installer

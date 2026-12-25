@@ -104,6 +104,8 @@ jobs:
       # the DLL are pinned by SHA-256; a mismatch stops the job.
       # To bump: take a new build from there (its LGPL one, mpv-dev-lgpl-x86_64),
       # test it, and keep a copy of our own to point this at.
+      # scripts/check-downloads.mjs looks every night that this and the build's
+      # other pinned downloads are still there.
       - name: Fetch libmpv (pinned)
         shell: pwsh
         env:

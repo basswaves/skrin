@@ -96,3 +96,25 @@ jobs:
 
       - name: Rust lints
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+  # Is everything a clean release build fetches still there? A source that
+  # deletes an old file stops the release on release day, as happened with
+  # libmpv. Windows, where the installer is built: the script reads the
+  # bundler's addresses from the installed Tauri CLI.
+  downloads:
+    name: pinned downloads
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Are they still there?
+        run: node scripts/check-downloads.mjs
