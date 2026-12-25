@@ -56,9 +56,49 @@ describe('stereoFromName', () => {
     expect(read('Film.2010.FSBS.mkv')).toEqual(['sbs', false]);
     expect(read('Film.2010.3D.HOU.mkv')).toEqual(['tab', true]);
     expect(read('Film.2010.3D.H-TAB.mkv')).toEqual(['tab', true]);
-    expect(read('Film.2010.Full-OU.mkv')).toEqual(['tab', false]);
+    expect(read('Film.2010.3D.Full-OU.mkv')).toEqual(['tab', false]);
     expect(read('Film.2010.3D.SBS.mkv')).toEqual(['sbs', null]);
     expect(read('Film.2010.3D.OU.mkv')).toEqual(['tab', null]);
+  });
+
+  // Marks that are no words are enough alone: without them a real 3D film
+  // would show two squashed pictures.
+  it.each([
+    ['HSBS', 'sbs', true],
+    ['H-SBS', 'sbs', true],
+    ['Half-SBS', 'sbs', true],
+    ['FSBS', 'sbs', false],
+    ['F-SBS', 'sbs', false],
+    ['Full-SBS', 'sbs', false],
+    ['H-OU', 'tab', true],
+    ['F-OU', 'tab', false],
+    ['HTAB', 'tab', true],
+    ['FTAB', 'tab', false],
+  ])('takes %s alone', (mark, layout, half) => {
+    expect(stereoFromName(`Film.2010.${mark}.mkv`)).toMatchObject({ layout, half });
+  });
+
+  // INBOX 50: each of these also names a channel, a team or a word.
+  it.each([
+    ['SBS', 'sbs', null],
+    ['HOU', 'tab', true],
+    ['FOU', 'tab', false],
+    ['OU', 'tab', null],
+    ['TAB', 'tab', null],
+    ['Half-OU', 'tab', true],
+    ['Half Tab', 'tab', true],
+    ['Full-OU', 'tab', false],
+    ['Full.Tab', 'tab', false],
+  ])('takes %s only beside 3D', (mark, layout, half) => {
+    expect(stereoFromName(`Film.2010.${mark}.mkv`)).toBeNull();
+    expect(stereoFromName(`Film.2010.Auro-3D.${mark}.mkv`)).toBeNull();
+    expect(stereoFromName(`Film.2010.3D.${mark}.mkv`)).toMatchObject({ layout, half });
+  });
+
+  it('leaves ordinary films and recordings whole', () => {
+    for (const name of ['Pierrot le Fou (1965).mkv', 'Half Tab 2011.mkv', 'Match.vs.HOU.2024.ts', 'News SBS 2019.ts']) {
+      expect(stereoFromName(name), name).toBeNull();
+    }
   });
 
   it('takes nothing from a bare 3D, an OU without 3D, or a word that only contains a tag', () => {
@@ -73,6 +113,20 @@ describe('stereoOf', () => {
   it('trusts the file’s own tag first', () => {
     const s = stereoOf(facts(video(1920, 1080, { layout: 'sbs', inverted: false })));
     expect(s).toEqual({ layout: 'sbs', inverted: false, half: null, from: 'file' });
+  });
+
+  it('takes the 3D beside a mark from a folder’s name, never from Auro-3D', () => {
+    const inFolder = (dir: string) =>
+      stereoOf({ ...facts(video(1920, 1080), 'Film.2010.HOU.mkv'), parent_dir: `D:\\Movies\\${dir}` });
+    expect(inFolder('Film (2010) 3D')).toMatchObject({ layout: 'tab', half: true, from: 'name' });
+    expect(inFolder('3D\\Film (2010)')).toMatchObject({ layout: 'tab' });
+    expect(inFolder('Film (2010) Auro-3D')).toBeNull();
+    expect(inFolder('Film (2010)')).toBeNull();
+  });
+
+  it('needs no 3D beside a mark where the file itself says it is 3D', () => {
+    const tagged = video(1920, 1080, { layout: 'tab', inverted: false });
+    expect(stereoOf(facts(tagged, 'Film.2010.HOU.mkv'))).toMatchObject({ layout: 'tab', half: true, from: 'file' });
   });
 
   it('takes half or full from the name only when it names the file’s own layout', () => {

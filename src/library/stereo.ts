@@ -5,9 +5,12 @@
  * The file's own word first — the stream's stereo tag (Matroska `StereoMode`,
  * MP4 `st3d`) or an MVC stream, read by the probe (`probe.rs`, `Video::stereo`).
  * Only a file that says nothing falls back to its release name, the way the
- * source badge does: `HSBS`, `H-SBS`, `Half-OU`, `FSBS`, `HTAB`… A bare "3D"
- * in a name is not enough: titles hold it ("… 3D"), and it does not say how the
- * eyes are stored, so nothing could be shown differently anyway.
+ * source badge does: `HSBS`, `H-SBS`, `Half-SBS`, `FSBS`, `H-OU`, `HTAB`…
+ * Marks that are also ordinary words or names (`SBS`, `HOU`, `FOU`, `OU`,
+ * `TAB`, "Half Tab") count only with "3D" in the file's or a folder's name:
+ * taken wrongly, a film loses half its picture. A bare "3D" is not enough
+ * either: titles hold it ("… 3D"), and it does not say how the eyes are
+ * stored, so nothing could be shown differently anyway.
  *
  * Half or full: a half side-by-side eye is squeezed to half its width (a
  * 1920×1080 file holds two 960×1080 eyes, each shown 16:9). A name may say
@@ -42,17 +45,26 @@ const EDGE = String.raw`(?:^|[\s._\-\[\]()])`;
 const END = String.raw`(?=$|[\s._\-\[\]()])`;
 const word = (body: string) => new RegExp(`${EDGE}(?:${body})${END}`, 'i');
 
+// No words: enough alone.
 const HALF_SBS = word(String.raw`h-?sbs|half[\s._-]?sbs`);
 const FULL_SBS = word(String.raw`f-?sbs|full[\s._-]?sbs`);
+const HALF_TAB = word(String.raw`h-ou|h-?tab`);
+const FULL_TAB = word(String.raw`f-ou|f-?tab`);
+// Words and names too (a channel, a team, "fou"): only beside "3D".
 const SBS = word('sbs');
-const HALF_TAB = word(String.raw`h-?ou|h-?tab|half[\s._-]?(?:ou|tab)`);
-const FULL_TAB = word(String.raw`f-?ou|f-?tab|full[\s._-]?(?:ou|tab)`);
-/** "OU" and "TAB" alone are ordinary words; only beside "3D" do they mean a layout. */
+const HALF_TAB_WORD = word(String.raw`hou|half[\s._-]?(?:ou|tab)`);
+const FULL_TAB_WORD = word(String.raw`fou|full[\s._-]?(?:ou|tab)`);
 const TAB = word('ou|tab');
 const THREE_D = word('3d');
 
-/** The layout a release name states, or null. */
-export function stereoFromName(name: string): Stereo | null {
+/** Whether a name says "3D"; "Auro-3D" is a sound format. */
+const saysThreeD = (name: string) => THREE_D.test(name.replace(/auro[\s._-]?3d/gi, ' '));
+
+/**
+ * The layout a release name states, or null. `threeD`: it is already known to
+ * be 3D, from a folder's name or from the file itself.
+ */
+export function stereoFromName(name: string, threeD = false): Stereo | null {
   const named = (layout: 'sbs' | 'tab', half: boolean | null): Stereo => ({
     layout,
     inverted: false,
@@ -63,8 +75,11 @@ export function stereoFromName(name: string): Stereo | null {
   if (FULL_SBS.test(name)) return named('sbs', false);
   if (HALF_TAB.test(name)) return named('tab', true);
   if (FULL_TAB.test(name)) return named('tab', false);
+  if (!threeD && !saysThreeD(name)) return null;
+  if (HALF_TAB_WORD.test(name)) return named('tab', true);
+  if (FULL_TAB_WORD.test(name)) return named('tab', false);
   if (SBS.test(name)) return named('sbs', null);
-  if (TAB.test(name) && THREE_D.test(name)) return named('tab', null);
+  if (TAB.test(name)) return named('tab', null);
   return null;
 }
 
@@ -78,9 +93,9 @@ export function stereoOf(
   if (!facts) return null;
   const stereo = facts.details?.video?.stereo ?? null;
   // The names (file, folder, the folder above) — the first that says anything.
-  const named = releaseNames(facts)
-    .map(stereoFromName)
-    .find((s) => s !== null) ?? null;
+  const names = releaseNames(facts);
+  const threeD = stereo !== null || names.some(saysThreeD);
+  const named = names.map((n) => stereoFromName(n, threeD)).find((s) => s !== null) ?? null;
   if (stereo) {
     // The file decides the layout; a name may still say half or full, if it
     // names the same layout.
