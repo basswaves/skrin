@@ -591,17 +591,21 @@ function wordFor(value: string, pairs: [string, string][]): string {
 export function brief(c: Check, f: OutputFacts): Check {
   const s = f.source && f.drawn ? `${res(f.source)} → ${res(f.drawn)}` : undefined;
   switch (c.label) {
-    case 'Picture size':
+    case 'Picture size': {
+      // These two sentences open with the film's size ("4K video shrunk ×0.50
+      // to fit the screen"), too long for the box: the verb and the factor.
+      const resized = /video (scaled up|shrunk) (×[\d.]+)/.exec(c.value);
       return {
         ...c,
-        word: wordFor(c.value, [
-          ['in a window', 'In a window'],
-          ['1:1', '1:1'],
-          ['scaled', 'Scaled up'],
-          ['shrunk', 'Shrunk'],
-        ]),
+        word: resized
+          ? `${resized[1] === 'shrunk' ? 'Shrunk' : 'Scaled up'} ${resized[2]}`
+          : wordFor(c.value, [
+              ['in a window', 'In a window'],
+              ['1:1', '1:1'],
+            ]),
         io: c.value.startsWith('1:1') && f.source ? `${res(f.source)}, every pixel` : s,
       };
+    }
     case 'HDR': {
       const dv = f.dolbyVision && f.dolbyVision > 0 ? `Dolby Vision profile\u00a0${f.dolbyVision}` : 'HDR';
       const word = wordFor(c.value, [

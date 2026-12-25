@@ -556,6 +556,14 @@ describe('brief: each check in a word and an in → out line, for the stats pane
     expect(right.Sound).toMatchObject({ word: 'Untouched', io: 'Dolby TrueHD → receiver' });
   });
 
+  // INBOX 48: these two fell through, and the whole sentence went into the box.
+  it('words a film shrunk or scaled up, keeping by how much', () => {
+    const word = (drawn: { width: number; height: number }) =>
+      byLabel(outputCheck({ ...base, source: { width: 3840, height: 2160 }, drawn }))['Picture size']!.word;
+    expect(word({ width: 1920, height: 1080 })).toBe('Shrunk ×0.50');
+    expect(word({ width: 5760, height: 3240 })).toBe('Scaled up ×1.50');
+  });
+
   it('words a window, an SDR screen and sound folded down', () => {
     const c = byLabel(
       outputCheck({
