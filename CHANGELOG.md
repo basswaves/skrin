@@ -13,6 +13,7 @@ makes no stability promises.
 
 ### Fixed
 
+- **Playback details no longer says "Playing smoothly." while the film judders.** It said so whenever no frame had been dropped. Now it says it only when the film's motion fits the screen, and otherwise "No frames dropped.", with what differs.
 - **A film that stops early is no longer marked as watched.** A half-copied file, or a drive that went away in the middle, ended just like a finished film: ticked as watched, on to the next episode or back to the library, without a word. Skrin now keeps your place, marks nothing, and says where the file stopped and whether it can still be read, with Try again, Mark as watched, the next episode and the way back. A half-copied recording (.ts, .m2ts) that gives its own cut length as the whole is found by the length the film should have, when it is under half of it.
 - **A 10-second skip is about 10 seconds.** Many films have few places a player can jump to quickly, often one every ten seconds. There a skip could move 2 seconds, 19, or, when paused, not at all. Skips by arrow key, on-screen button and remote now land within about five seconds of where they should in such films, and are still quick. The seek bar goes exactly where you put it, as before.
 - **A video file that lists a second picture track with nothing in it is no longer read from end to end.** On a network drive, reading such a file's details could take half a minute and pull hundreds of megabytes before giving up.

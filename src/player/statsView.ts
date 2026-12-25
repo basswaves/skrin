@@ -77,7 +77,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * One sentence for someone who has never read a stats panel: does it play
- * smoothly, and how many things differ from how the film was made. A fresh
+ * without drops and smoothly, and how many things differ from how the film was made. A fresh
  * drop turns it red and says when; older drops stay counted in amber.
  */
 export function verdictOf(
@@ -112,7 +112,14 @@ export function verdictOf(
     };
   }
   if (differ === 0) return { state: 'ok', text: 'Playing as the film was made.', detail: null };
-  return { state: changeable ? 'warn' : 'ok', text: 'Playing smoothly.', detail: differs };
+  // Smooth is a claim about motion, which no dropped frame does not prove: a
+  // screen whose rate does not fit the video judders without dropping one.
+  const smooth = band.find((r) => r.label === 'Motion')?.state === 'ok';
+  return {
+    state: changeable ? 'warn' : 'ok',
+    text: smooth ? 'Playing smoothly.' : 'No frames dropped.',
+    detail: differs,
+  };
 }
 
 const isHdr = (groups: StatGroup[]) => /^(pq|hlg|st2084|arib-std-b67)$/i.test(row(groups, 'Transfer')?.value ?? '');

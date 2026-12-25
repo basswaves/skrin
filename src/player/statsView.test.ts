@@ -87,8 +87,23 @@ describe('verdictOf', () => {
     const band = groups[0].rows;
     expect(verdictOf(band, 0, null)).toEqual({
       state: 'warn',
-      text: 'Playing smoothly.',
+      text: 'No frames dropped.',
       detail: '4 things differ from how the film was made.',
+    });
+  });
+  it('says smoothly only where the motion is right', () => {
+    // Judder a person can mend, judder this screen cannot, and no motion row:
+    // none of them is smooth, though no frame was dropped.
+    for (const band of [[check('Motion', 'warn')], [check('Motion', 'info')], [check('HDR', 'info')]]) {
+      expect(verdictOf(band, 0, null)).toMatchObject({
+        text: 'No frames dropped.',
+        detail: '1 thing differs from how the film was made.',
+      });
+    }
+    expect(verdictOf([check('Motion', 'ok'), check('Sound', 'warn')], 0, null)).toMatchObject({
+      state: 'warn',
+      text: 'Playing smoothly.',
+      detail: '1 thing differs from how the film was made.',
     });
   });
   it('is green and says so when every check is as made', () => {

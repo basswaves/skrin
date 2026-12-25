@@ -725,7 +725,8 @@ A wrong guess then costs a card on screen instead of an ending nobody saw.
 
 **The stats panel is one wide panel across the bottom, at three depths**
 (`StatsPanel.tsx`, `statsView.ts`; where mpv plays). A sentence anyone can
-read ("Playing smoothly. 4 things differ from how the film was made"), with a
+read ("Playing smoothly. 4 things differ from how the film was made"; where
+the motion does not fit the screen it says only "No frames dropped."), with a
 still light that turns red for ten seconds after a dropped frame; the five
 output checks as one band, each a word and an in → out line, with the
 speakers drawn from the channel layouts (lit where sound reaches; outlined
