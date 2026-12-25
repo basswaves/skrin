@@ -699,7 +699,7 @@ fn details_from(probe: ProbeOutput, frames: Option<FramesOutput>) -> MediaDetail
         let height = stream.height.unwrap_or(0);
         let pixel_shape = ratio(stream.sample_aspect_ratio.as_deref()).unwrap_or(1.0);
         let aspect_ratio =
-            (width > 0 && height > 0).then(|| width as f64 * pixel_shape / height as f64);
+            (width > 0 && height > 0).then_some(width as f64 * pixel_shape / height as f64);
 
         Video {
             stream_index: Some(stream.index),

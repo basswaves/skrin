@@ -104,7 +104,9 @@ if (!all && groups.size === 0) {
         /^(src|e2e|public)\//.test(f) ||
         /^(package(-lock)?\.json|tsconfig.*\.json|vite\.config\.ts|eslint\.config\.js|index\.html|playwright.*\.ts)$/.test(f)
     );
-    const rust = files.some((f) => f.startsWith('src-tauri/') && !f.startsWith('src-tauri/gen/'));
+    const rust = files.some(
+      (f) => f === 'rust-toolchain.toml' || (f.startsWith('src-tauri/') && !f.startsWith('src-tauri/gen/'))
+    );
     const ui = files.some(
       (f) => /^(src|e2e)\//.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith('src/trust/')
     ) || files.some((f) => /^(package-lock\.json|playwright\.config\.ts|index\.html)$/.test(f));

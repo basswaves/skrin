@@ -108,6 +108,18 @@ that command: its drawing is `src-tauri/icons/banner.svg`, exported to that
 PNG by hand. Its lettering is Segoe UI Semibold, named rather than included,
 so export it on Windows.
 
+### The Rust version
+
+`rust-toolchain.toml` names the one Rust that CI, the release build and a local
+build use; rustup installs it, with clippy, on the first `cargo` run in the
+repository. Android builds need their targets added to it (`rustup target add
+aarch64-linux-android`, run inside the repository). A newer Rust is tried by
+the Nightly run ("newest Rust"), which stops nothing.
+
+To raise it: change the number in `rust-toolchain.toml`, run `npm run verify --
+rust` on Windows and in WSL (that one has Android's lints too), mend what the
+new clippy refuses, and commit both together.
+
 ### The Windows installer
 
 Each release carries a ZIP and a per-user installer

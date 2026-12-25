@@ -72,9 +72,10 @@ jobs:
           node-version: 20
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      # The version rust-toolchain.toml names, with clippy. It is raised there,
+      # never by itself (CONTRIBUTING, "The Rust version").
+      - name: Install Rust
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -222,10 +223,12 @@ jobs:
           node-version: 20
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust }}
-          components: clippy
+      # The version rust-toolchain.toml names, with clippy, and Android's
+      # target added to it.
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.rust }}
 
       - uses: Swatinem/rust-cache@v2
         with:

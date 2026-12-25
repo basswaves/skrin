@@ -1,0 +1,6 @@
+# The Rust that CI, the release build and everyone's own checks use, so that a
+# new Rust with a new lint is news and not a stop. The Nightly run tries the
+# newest one. How to raise it: CONTRIBUTING, "The Rust version".
+[toolchain]
+channel = "1.101.0"
+components = ["clippy"]

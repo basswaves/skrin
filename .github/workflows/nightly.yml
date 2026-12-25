@@ -51,3 +51,48 @@ jobs:
           name: navmap-${{ matrix.engine }}
           path: navmap-results/
           retention-days: 14
+
+  # CI and the release build use the Rust that rust-toolchain.toml names. This
+  # job tries the newest one instead: a red job here says a new Rust would
+  # refuse something, and nothing is stopped by it. Android-only code is seen
+  # when the version is raised (CONTRIBUTING, "The Rust version").
+  newest-rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    name: newest Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # Overrides rust-toolchain.toml.
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          APT="-o Acquire::http::Timeout=15 -o Acquire::Retries=5"
+          sudo apt-get $APT update
+          sudo apt-get $APT install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install the newest Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustc -V
+
+      - name: Install dependencies
+        run: npm ci
+
+      # tauri-build reads the built frontend (as in ci.yml).
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Rust lints
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
