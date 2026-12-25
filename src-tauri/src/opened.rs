@@ -282,7 +282,7 @@ fn find_library_file(
 /// (a film found again after the page ended, pageRecovery.ts), and a folder
 /// added before 0.27.1 may be stored as it was typed, or as first start joined
 /// it: `D:\/Films`, and `//mnt/films` on Linux (library.rs).
-fn written_otherwise(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<Option<String>> {
+pub(crate) fn written_otherwise(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<Option<String>> {
     let Some(name) = crate::library::name_here(path) else { return Ok(None) };
     let wanted = crate::library::comparable_here(path);
     let mut stmt =

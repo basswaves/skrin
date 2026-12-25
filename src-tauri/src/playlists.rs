@@ -607,16 +607,21 @@ fn read_m3u(text: &str, base: &Path) -> Vec<Option<PathBuf>> {
         .collect()
 }
 
-/// The library file at `path`, compared as the system compares names.
+/// The library file at `path`, compared as the system compares names, and
+/// however either of the two is written (`opened::written_otherwise`).
 fn library_file(conn: &Connection, path: &str) -> Result<Option<(i64, String)>, String> {
     let sql = if cfg!(windows) {
         "SELECT id, path FROM media_files WHERE path = ?1 COLLATE NOCASE LIMIT 1"
     } else {
         "SELECT id, path FROM media_files WHERE path = ?1 LIMIT 1"
     };
-    conn.query_row(sql, params![path], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()
-        .map_err(to_string_err)
+    let at = |path: &str| conn.query_row(sql, params![path], |r| Ok((r.get(0)?, r.get(1)?))).optional();
+    let found = match at(path) {
+        Ok(None) => crate::opened::written_otherwise(conn, path)
+            .and_then(|stored| stored.map_or(Ok(None), |stored| at(&stored))),
+        other => other,
+    };
+    found.map_err(to_string_err)
 }
 
 fn import(conn: &Connection, list: &Path, exists: impl Fn(&Path) -> bool) -> Result<Imported, String> {
@@ -1124,6 +1129,39 @@ mod tests {
         let items = listed(&conn, result.id);
         assert_eq!((items[0].file_id, items[1].kind.as_str()), (Some(1), "loose"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// INBOX 65: a folder first start stored with a separator too many
+    /// (`D:\/Films`, `//mnt/films`), or a list that writes one so.
+    #[test]
+    fn importing_finds_a_library_file_written_another_way() {
+        let (odd, plain) = if cfg!(windows) {
+            (r"D:\/Films\A film\a.mkv", r"d:\films\A film\a.mkv")
+        } else {
+            ("//mnt/films/A film/a.mkv", "/mnt/films/A film/a.mkv")
+        };
+        let dir = std::env::temp_dir().join(format!("kinema-m3u-odd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("Odd.m3u");
+        for (stored, named) in [(odd, plain), (plain, odd)] {
+            let conn = library();
+            conn.execute("UPDATE media_files SET path = ?1, file_name = 'a.mkv' WHERE id = 1", [stored]).unwrap();
+            std::fs::write(&list, format!("{named}\n")).unwrap();
+            let done = import(&conn, &list, |_| true).unwrap();
+            assert_eq!((done.library, done.loose, done.skipped), (1, 0, 0), "{named}");
+            let item: (i64, String) = conn
+                .query_row("SELECT file_id, path FROM playlist_items WHERE playlist_id = ?1", [done.id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!(item, (1, stored.to_string()));
+        }
+        // Another file of the same name is another file.
+        let conn = library();
+        conn.execute("UPDATE media_files SET path = ?1, file_name = 'a.mkv' WHERE id = 1", [odd]).unwrap();
+        std::fs::write(&list, plain.replace("A film", "B film")).unwrap();
+        assert_eq!(import(&conn, &list, |_| true).unwrap().loose, 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

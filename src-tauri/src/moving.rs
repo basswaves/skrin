@@ -601,6 +601,15 @@ fn profile_for(
     }
 }
 
+/// Off Windows, `//mnt/films` in a file is `/mnt/films` as an older first start
+/// stored it, unless the file is from Windows, where it is a share: `folders`
+/// tell, if another one can only be Windows'. A child is not given a folder on a
+/// guess.
+fn doubtful(folder: &str, folders: &[String]) -> bool {
+    let windows = |f: &String| f.starts_with('\\') || f.as_bytes().get(1) == Some(&b':');
+    !cfg!(windows) && folder.starts_with("//") && folders.iter().any(windows)
+}
+
 /// A new profile for one in the file, with its child rules (and a child's
 /// folders: by the path map when copied, else by the same path, never by a
 /// look-alike: a folder that is not here exactly is granted nothing and goes
@@ -645,11 +654,12 @@ fn make_profile(
                     .get(f)
                     .and_then(|to| here.iter().find(|(_, path)| path == to))
                     .map(|(id, _)| *id),
-                // The library's own idea of one folder (`comparable`: case
+                // The library's own idea of one folder (`comparable_here`: case
                 // follows the kind of path), not a folder of the same name.
+                None if doubtful(f, &p.folders) => None,
                 None => {
-                    let want = crate::library::comparable(f);
-                    here.iter().find(|(_, path)| crate::library::comparable(path) == want).map(|(id, _)| *id)
+                    let want = crate::library::comparable_here(f);
+                    here.iter().find(|(_, path)| crate::library::comparable_here(path) == want).map(|(id, _)| *id)
                 }
             };
             match id {
@@ -1259,6 +1269,37 @@ mod tests {
         assert_eq!(report.folders_missing, vec!["/kids/Movies".to_string()]);
         // A Windows path is the same folder however its case or slashes are written.
         let (conn, report, kid) = child_import(&[r"D:\Kids\Movies"], &[(4, "d:/kids/movies/")]);
+        assert_eq!(crate::profiles::roots(&conn, kid).unwrap(), vec![4]);
+        assert!(report.folders_missing.is_empty(), "{report:?}");
+    }
+
+    /// INBOX 65: `//mnt/films`, as first start stored it on Linux until 0.27.1,
+    /// is `/mnt/films` here, and still never a folder in other letters.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_childs_folder_from_an_older_linux_install_is_recognised() {
+        for (there, here) in [("//mnt/kids", "/mnt/kids"), ("/mnt/kids", "//mnt/kids"), ("//mnt/kids", "//mnt/kids/")] {
+            let (conn, report, kid) = child_import(&[there], &[(9, "/mnt/adult"), (4, here)]);
+            assert_eq!(crate::profiles::roots(&conn, kid).unwrap(), vec![4], "{there} {here}");
+            assert!(report.folders_missing.is_empty(), "{report:?}");
+        }
+        // Two folders on Linux; read as a Windows share they were one.
+        for (there, here) in [("//mnt/kids", "//mnt/Kids"), ("//mnt/kids", "/mnt/Kids"), ("//mnt/kids", "/mnt/kids2")] {
+            let (conn, report, kid) = child_import(&[there], &[(9, here)]);
+            assert!(crate::profiles::roots(&conn, kid).unwrap().is_empty(), "{there} {here}");
+            assert_eq!(visible_files(&conn, kid), 0);
+            assert_eq!(report.folders_missing, vec![there.to_string()]);
+        }
+        // From Windows it is a share on another computer, not this folder.
+        let (conn, report, kid) = child_import(&["//nas/kids", r"D:\Kids"], &[(9, "/nas/kids")]);
+        assert!(crate::profiles::roots(&conn, kid).unwrap().is_empty());
+        assert_eq!(report.folders_missing.len(), 2);
+    }
+
+    /// The same for the separator too many of an older Windows install.
+    #[test]
+    fn a_childs_folder_from_an_older_windows_install_is_recognised() {
+        let (conn, report, kid) = child_import(&[r"D:\/Kids"], &[(9, r"D:\Adult"), (4, r"D:\Kids")]);
         assert_eq!(crate::profiles::roots(&conn, kid).unwrap(), vec![4]);
         assert!(report.folders_missing.is_empty(), "{report:?}");
     }
