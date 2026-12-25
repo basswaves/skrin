@@ -198,7 +198,10 @@ fn open_library(app: &tauri::AppHandle) -> Result<(), String> {
                 startup_dialog::tell(
                     app,
                     "Skrin",
-                    "Your library was put back from the safety copy you chose.",
+                    &format!(
+                        "Your library was put back from the safety copy you chose.\n\n{}",
+                        backup::SIGN_IN_AGAIN
+                    ),
                     startup_dialog::Kind::Info,
                 );
             }
@@ -313,7 +316,11 @@ fn open_from_a_safety_copy(
     startup_dialog::tell(
         app,
         "Skrin",
-        &format!("Your library was put back from the safety copy from {}.", backup::date_of(&copy)),
+        &format!(
+            "Your library was put back from the safety copy from {}.\n\n{}",
+            backup::date_of(&copy),
+            backup::SIGN_IN_AGAIN
+        ),
         startup_dialog::Kind::Info,
     );
     Ok(conn)

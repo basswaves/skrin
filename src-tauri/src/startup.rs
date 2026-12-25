@@ -119,7 +119,8 @@ const COPY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 /// Never before the first picture: whether one is due means reading the whole
 /// newest copy to see that it is sound, at every start, and making one writes a
 /// whole library. On a slow device that was seconds of black screen. On a
-/// connection of its own, so nothing the page asks waits for it either.
+/// connection of its own, so nothing the page asks waits for it either. The
+/// copies that are there are seen to then too (`backup::tidy_copies`).
 pub fn weekly_copy_soon(dir: std::path::PathBuf) {
     let started = std::thread::Builder::new().name("skrin-weekly-copy".into()).spawn(move || {
         std::thread::sleep(COPY_AFTER);
@@ -133,6 +134,7 @@ pub fn weekly_copy_soon(dir: std::path::PathBuf) {
             Ok(None) => {}
             Err(e) => crate::log!("library: could not make the weekly safety copy: {e}"),
         }
+        crate::backup::tidy_copies(&dir, crate::jobs::wait_for_turn);
     });
     if let Err(e) = started {
         crate::log!("library: no weekly safety copy this time: {e}");

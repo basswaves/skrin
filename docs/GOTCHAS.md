@@ -748,6 +748,16 @@ record, and it goes only once every log is back (`finish_interrupted_swap`,
 `rollback_unfinished` is true and `open_library` stops with a message instead of
 opening the library as it is without its log. A requested restore waits behind it.
 
+### A deleted setting is still in the file
+
+`DELETE` in SQLite marks the space as free and leaves the bytes. The safety copies
+had their sign-ins deleted from 0.16.0 on, and a Linux copy still showed the tokens to
+anyone who searched the file (`VACUUM INTO` writes no free space, but the delete came
+after it). **Do:** `PRAGMA secure_delete=ON` before the delete (`leave_secrets_out`),
+and test with the raw bytes of the file, never with a query. A copy that has been
+through it carries an `application_id`, so older ones are found and written anew once
+(`backup::tidy_copies`).
+
 ### A folder that fails to list is not a folder with nothing in it
 
 A walk that carries on after a failed listing, then marks what it did not see as

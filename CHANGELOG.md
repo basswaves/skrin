@@ -45,6 +45,8 @@ makes no stability promises.
 - **Android: Home asks again when the answer with your films is lost.** It waited for good, and only a finished scan or a new start brought the films.
 - **Bringing in what you watched elsewhere no longer loses your place.** A film or episode finished in another player and half watched again in Skrin is ticked as watched and keeps where you were, unless the other player's watch is the later one.
 - **Merging a library folder into the one around it always keeps your places and matches.** A folder added at first start could be stored with one separator too many (`D:\/Movies`, or `//mnt/films` on Linux). After merging such a folder, resume points, watched marks and matches made by hand could be lost if Skrin was closed during the next scan, or for two copies of a film with the same name and size.
+- **No safety copy holds your sign-ins or keys any more.** The copy made of your library before a restore had all of them in it, and in the other copies they were deleted but could still be read from the file with the right tools (on Windows and Android they were sealed there too). New copies are clean, and half a minute after its start Skrin takes them out of the copies you already have. So after undoing a restore you sign in to SIMKL, Trakt and OpenSubtitles again, as after any restore; Settings says so.
+- **A restore always leaves a way back.** If the library it replaces could not be copied properly, Skrin kept a bare file without the newest changes and said nothing. Now it does not restore, and says why. Only a damaged library is kept as the file it is, and Settings calls it that. The last three copies from before a restore are kept; they used to pile up.
 
 ## [0.27.1] — 2026-12-23
 

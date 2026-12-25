@@ -1550,7 +1550,8 @@ fn backup_before_upgrade(conn: &Connection, dir: &Path) -> Result<Option<std::pa
 
 /// Settings that hold a sign-in or a key: a safety copy of the library does
 /// not carry them, so a copy that is passed around or picked up by another
-/// backup tool never carries a way into someone's accounts. Restoring a copy
+/// backup tool never carries a way into someone's accounts. The one exception is
+/// the bare file of a damaged library (backup.rs `set_aside`). Restoring a copy
 /// means connecting SIMKL and Trakt again and typing the OMDb key and the
 /// OpenSubtitles password once more; the watch history is all there.
 pub(crate) const SECRET_SETTINGS: [&str; 9] = [
@@ -1566,53 +1567,136 @@ pub(crate) const SECRET_SETTINGS: [&str; 9] = [
 ];
 
 /// Only the final rename makes a snapshot visible to recovery and retention.
-/// A crash can leave a partial file, so never reuse a staging name.
 fn publish_backup(conn: &Connection, target: &Path) -> Result<(), DbError> {
-    let nonce: String = conn.query_row("SELECT hex(randomblob(16))", [], |r| r.get(0))?;
-    let staged = target.with_extension(format!("{nonce}.part"));
     let publish = || {
-        conn.execute("VACUUM INTO ?1", [staged.to_string_lossy()])
-            .map_err(|e| DbError::Backup(format!("{}: {e}", target.display())))?;
-        leave_secrets_out(&staged)?;
-        crate::backup::check_copy(&staged).map_err(DbError::Backup)?;
-        std::fs::OpenOptions::new().write(true).open(&staged)
-            .and_then(|file| file.sync_all())
-            .and_then(|_| std::fs::rename(&staged, target))
-            .map_err(|e| DbError::Backup(format!("{}: {e}", target.display())))
+        let staged = stage_copy(conn, target)?;
+        crate::backup::check_copy(staged.path()).map_err(DbError::Backup)?;
+        staged.settle(target)
     };
-    let result = publish();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&staged);
-    }
-    result
+    publish().map_err(|e| match e {
+        DbError::Backup(why) => DbError::Backup(why),
+        other => DbError::Backup(format!("{}: {other}", target.display())),
+    })
 }
 
-/// Removes [`SECRET_SETTINGS`] from a fresh copy.
-fn leave_secrets_out(copy: &Path) -> Result<(), DbError> {
-    let clean = || -> rusqlite::Result<()> {
-        let conn = Connection::open(copy)?;
-        // Settings first appeared in v2.
-        if conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 1 {
-            return Ok(());
-        }
-        // A copy made before an upgrade to v42 has no `profile_settings`.
-        let profiled: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'profile_settings')",
-            [],
-            |r| r.get(0),
-        )?;
-        for key in SECRET_SETTINGS {
+/// A copy under a temporary name, which goes with this unless it is settled.
+pub(crate) struct StagedCopy(std::path::PathBuf);
+
+impl StagedCopy {
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// On disk, then under its own name in one step.
+    pub(crate) fn settle(self, target: &Path) -> Result<(), DbError> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&self.0)
+            .and_then(|file| file.sync_all())
+            .and_then(|()| std::fs::rename(&self.0, target))
+            .map_err(|e| DbError::Backup(format!("{}: {e}", target.display())))
+    }
+}
+
+impl Drop for StagedCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The whole library in `conn`, its write-ahead log included and its sign-ins
+/// and keys left out, beside `target`. Nothing reads it before it is settled. A
+/// crash can leave it half made, so a temporary name is never used twice.
+pub(crate) fn stage_copy(conn: &Connection, target: &Path) -> Result<StagedCopy, DbError> {
+    let nonce: String = conn.query_row("SELECT hex(randomblob(16))", [], |r| r.get(0))?;
+    let staged = StagedCopy(target.with_extension(format!("{nonce}.part")));
+    conn.execute("VACUUM INTO ?1", [staged.0.to_string_lossy()])?;
+    leave_secrets_out(&staged.0)?;
+    Ok(staged)
+}
+
+/// The mark (`PRAGMA application_id`) of a copy [`leave_secrets_out`] has been
+/// through. Copies made before 0.28.0 have none: a setting taken out of those is
+/// still to be read in the file's unused space.
+const SECRETS_OUT: i64 = 0x536b_7201;
+
+/// Removes [`SECRET_SETTINGS`] from a fresh copy, and overwrites where they were.
+fn leave_secrets_out(copy: &Path) -> rusqlite::Result<()> {
+    let conn = Connection::open(copy)?;
+    // One file, with no log beside it to be left behind.
+    let _: String = conn.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+    // Without this SQLite only forgets where a deleted value is.
+    let _: i64 = conn.query_row("PRAGMA secure_delete=ON", [], |r| r.get(0))?;
+    for key in SECRET_SETTINGS {
+        // Settings first appeared in v2, a profile's own in v42.
+        if has_table(&conn, "settings")? {
             conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
-            if profiled {
-                conn.execute(
-                    "DELETE FROM profile_settings /* every profile: no copy keeps a sign-in */ WHERE key = ?1",
-                    [key],
-                )?;
+        }
+        if has_table(&conn, "profile_settings")? {
+            conn.execute(
+                "DELETE FROM profile_settings /* every profile: no copy keeps a sign-in */ WHERE key = ?1",
+                [key],
+            )?;
+        }
+    }
+    conn.execute_batch(&format!("PRAGMA application_id={SECRETS_OUT};"))
+}
+
+fn has_table(conn: &Connection, name: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)", [name], |r| r.get(0))
+}
+
+/// Whether a copy may still hold a sign-in: made before copies were marked, or
+/// with one in it all the same.
+pub(crate) fn may_hold_secrets(copy: &Path) -> rusqlite::Result<bool> {
+    let conn = Connection::open_with_flags(copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if conn.query_row("PRAGMA application_id", [], |r| r.get::<_, i64>(0))? != SECRETS_OUT {
+        return Ok(true);
+    }
+    for table in ["settings", "profile_settings"] {
+        if !has_table(&conn, table)? {
+            continue;
+        }
+        let mut held =
+            conn.prepare(&format!("SELECT EXISTS(SELECT 1 FROM {table} /* every profile: any sign-in */ WHERE key = ?1)"))?;
+        for key in SECRET_SETTINGS {
+            if held.query_row([key], |r| r.get::<_, bool>(0))? {
+                return Ok(true);
             }
         }
-        Ok(())
+    }
+    Ok(false)
+}
+
+/// Write a good copy anew without its sign-ins, in its own place and with its
+/// own time (which is what the copies before an upgrade are kept by). Until the
+/// new one is whole and checked the old one is there, untouched.
+pub(crate) fn clean_copy(copy: &Path) -> Result<(), DbError> {
+    let failed = |e: std::io::Error| DbError::Backup(format!("{}: {e}", copy.display()));
+    let made = std::fs::metadata(copy).and_then(|m| m.modified()).map_err(failed)?;
+    let staged = {
+        // Not read-only: what a log beside it holds is part of the copy, and
+        // closing this puts it in.
+        let conn = Connection::open_with_flags(copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        stage_copy(&conn, copy)?
     };
-    clean().map_err(|e| DbError::Backup(format!("{}: {e}", copy.display())))
+    crate::backup::check_copy(staged.path()).map_err(DbError::Backup)?;
+    // A log left beside the new file would be replayed onto it.
+    for end in ["-wal", "-shm", "-journal"] {
+        let beside = std::path::PathBuf::from(format!("{}{end}", copy.display()));
+        if beside.exists() {
+            if end != "-shm" && std::fs::metadata(&beside).map_err(failed)?.len() > 0 {
+                return Err(DbError::Backup(format!("{} is in use", copy.display())));
+            }
+            std::fs::remove_file(&beside).map_err(failed)?;
+        }
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(staged.path())
+        .and_then(|file| file.set_modified(made))
+        .map_err(failed)?;
+    staged.settle(copy)
 }
 
 /// Keep the newest `keep` good copies of one series (`copies`, newest first;
@@ -1706,15 +1790,19 @@ pub fn periodic_backup(conn: &Connection, dir: &Path) -> Result<Option<std::path
     periodic_backup_at(conn, dir, now)
 }
 
-/// Weekly copies Skrin was closed in the middle of. One Skrin at a time makes
-/// them, so none of these is still being written.
+/// Copies Skrin was closed in the middle of, of any kind: the first moments of
+/// one still hold the sign-ins. One Skrin at a time makes them, those before an
+/// upgrade or a restore are done before this runs, so none is still being written.
 fn drop_half_copies(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for path in entries.flatten().map(|e| e.path()) {
         let half = path
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(AUTO_PREFIX) && n.ends_with(".part"));
+            .is_some_and(|n| {
+                n.starts_with("library-")
+                    && n.rsplit_once(".part").is_some_and(|(_, end)| matches!(end, "" | "-wal" | "-shm" | "-journal"))
+            });
         if half {
             let _ = std::fs::remove_file(&path);
         }
@@ -2705,6 +2793,34 @@ mod tests {
     }
 
     /// A library with nothing in it has nothing to protect.
+    /// Skrin closed while a copy of any kind was being made: what is left has the
+    /// sign-ins in it, and goes. Nothing else in the folder does.
+    #[test]
+    fn half_made_copies_of_every_kind_are_removed() {
+        let dir = std::env::temp_dir().join(format!("pn-half-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let stay = ["library-auto-v47-1.db", "library-damaged-1.db-wal", "my.part", "library-notes.particular"];
+        let go = [
+            "library-auto-v47-1.AB.part",
+            "library-v46-1.AB.part",
+            "library-before-restore-1.AB.part",
+            "library-before-restore-1.AB.part-wal",
+            "library-damaged-1.part",
+        ];
+        for name in stay.iter().chain(&go) {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        drop_half_copies(&dir);
+        for name in stay {
+            assert!(dir.join(name).exists(), "{name}");
+        }
+        for name in go {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn an_empty_library_gets_no_weekly_copy() {
         let dir = std::env::temp_dir().join("pn-db-backup-weekly-empty");

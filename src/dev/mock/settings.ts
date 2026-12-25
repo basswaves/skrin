@@ -83,6 +83,7 @@ export const settingsHandlers: Record<string, Handler> = {
       made_at: 1790000000,
       bytes: 327680,
     },
+    { name: 'library-damaged-1789000000.db', kind: 'damaged', made_at: 1789000000, bytes: 4100000 },
   ],
   restore_backup: () => null,
   copy_find: () =>

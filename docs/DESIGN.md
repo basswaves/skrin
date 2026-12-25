@@ -119,8 +119,9 @@ src-tauri/src/
     counting.rs  A place for an episode whose name gives no season (counted
                  through the show's list) or no number (its exact name); in
                  doubt, Needs attention
-  backup.rs      Putting a safety copy of the library back (the copies are
-                 made in db.rs, before an upgrade and weekly)
+  backup.rs      Putting a safety copy of the library back, keeping what it
+                 replaces, and taking sign-ins out of older copies (the
+                 copies are made in db.rs, before an upgrade and weekly)
   updates.rs     Asks GitHub whether a newer release exists; never downloads
   power.rs       Leave: close, sleep, shut down
   jobs.rs        Keeps slow commands off the window's thread

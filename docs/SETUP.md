@@ -112,7 +112,7 @@ back where you stopped elsewhere, so it continues on your other devices; the
 newer position wins. "Continue where you stopped on another device", on Trakt's
 card there, turns both off. SIMKL is only ever sent what you finish.
 
-**Your sign-ins and keys** (SIMKL, Trakt, OpenSubtitles, and any TMDB or OMDb key you typed in) are kept sealed on Windows and Android, so the library file alone does not give them away, and the weekly safety copies leave them out. On Linux the Skrin folder is readable only by you. Restoring a safety copy means connecting SIMKL and Trakt and typing the keys again.
+**Your sign-ins and keys** (SIMKL, Trakt, OpenSubtitles, and any TMDB or OMDb key you typed in) are kept sealed on Windows and Android, so the library file alone does not give them away, and the safety copies leave them out (only the file of a damaged library is kept as it was). On Linux the Skrin folder is readable only by you. Restoring a safety copy means connecting SIMKL and Trakt and typing the keys again.
 
 ## How Skrin reads file names
 

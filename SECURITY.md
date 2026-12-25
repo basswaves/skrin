@@ -53,7 +53,8 @@ Worth stating up front, because it is unusually small:
   key store (`src-tauri/src/secrets.rs`). On Linux they are kept as they are,
   in a folder only your account can read. If the system cannot seal them, they
   are also kept as they are, and `app.log` says so. Skrin's safety copies of the
-  library leave them out. The same goes for SIMKL's and Trakt's sign-ins, when
+  library leave them out, but for the file of a library so damaged that it can
+  only be kept as it was (`library-damaged-*.db`). The same goes for SIMKL's and Trakt's sign-ins, when
   you connect them: the service's own tokens, never your password, which you
   type only on the service's page. Released builds carry keys of Skrin's own —
   for TMDB, and the SIMKL and Trakt app IDs with Trakt's client secret — added

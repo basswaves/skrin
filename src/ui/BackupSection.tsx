@@ -19,6 +19,7 @@ const KIND: Record<BackupCopy['kind'], string> = {
   weekly: 'Weekly copy',
   before_upgrade: 'Before an upgrade',
   before_restore: 'Before a restore',
+  damaged: 'Damaged library, as it was',
 };
 
 const day = (secs: number) =>
@@ -44,7 +45,7 @@ export default function BackupSection() {
   }, []);
 
   const words =
-    'Once a week, and before every upgrade, Skrin keeps a copy of your library: what you have watched, where you stopped and the matches you corrected by hand. Restoring one closes Skrin; start it again and the library is as the copy was. What it replaces is kept here too.';
+    'Once a week, and before every upgrade, Skrin keeps a copy of your library: what you have watched, where you stopped and the matches you corrected by hand. Restoring one closes Skrin; start it again and the library is as the copy was. What it replaces is kept here too, the last three times, so a restore can be undone. No copy holds your sign-ins or keys: after a restore, and after undoing one, connect SIMKL, Trakt and OpenSubtitles again, and type your own TMDB or OMDb key again.';
 
   return (
     <section className="settings-section">
@@ -54,22 +55,32 @@ export default function BackupSection() {
         <p className="settings-hint">No copy has been made yet. The first comes a week after the
           library has something in it.</p>
       )}
+      {copies !== null && copies.length > 0 && (
+        <p className="settings-hint">After a restore, or undoing one, you sign in again: no copy holds
+          your sign-ins or keys.</p>
+      )}
       {copies?.map((copy) => (
         <SetRow
           key={copy.name}
           className="backup-row"
           label={`${KIND[copy.kind] ?? copy.kind} · ${day(copy.made_at)}`}
-          sub={formatBytes(copy.bytes)}
+          sub={
+            copy.kind === 'damaged'
+              ? `${formatBytes(copy.bytes)}. For a rescue only: it cannot be restored, and it may hold your sign-ins.`
+              : formatBytes(copy.bytes)
+          }
           title="Safety copies"
           note={words}
         >
-          <ConfirmButton
-            className="btn-secondary"
-            confirmLabel="Close Skrin and restore this copy"
-            onConfirm={() => void restoreBackup(copy.name).catch((e) => setError(userError(e)))}
-          >
-            Restore
-          </ConfirmButton>
+          {copy.kind !== 'damaged' && (
+            <ConfirmButton
+              className="btn-secondary"
+              confirmLabel="Close Skrin and restore this copy"
+              onConfirm={() => void restoreBackup(copy.name).catch((e) => setError(userError(e)))}
+            >
+              Restore
+            </ConfirmButton>
+          )}
         </SetRow>
       ))}
       {/* Nothing to show a folder in on a TV box (capability `opens_folders`). */}

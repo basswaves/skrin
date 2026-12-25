@@ -134,7 +134,7 @@
   <p class="line"><b>Windows:</b> <code>%APPDATA%\com.kinema.app\</code></p>
   <p class="line"><b>Linux:</b> <code>~/.local/share/com.kinema.app/</code></p>
   <p class="line"><b>Android:</b> the app's private storage, which other apps cannot read.</p>
-  <p>Beside the library are a safety copy made before each database upgrade, and the logs.</p>
+  <p>Beside the library are the logs and its safety copies: one a week, one before each database upgrade and one before a restore. Your keys and sign-ins are not in them; only if the library was damaged is its file kept as it was, with them in it.</p>
 
   <h2>Logs and bug reports</h2>
   <p>Skrin writes two logs on your device (<code>app.log</code> and <code>mpv.log</code>, kept for the last five sessions) so that problems can be found. They are never sent anywhere by Skrin. Send a report, in Settings, packs them with the equipment check (screens, sound devices, graphics card) into one zip in your Downloads folder and says where it is; your home folder's name is replaced by <code>~</code>, film and folder names stay. On Android, Share the log hands the file to the app you choose. Only if you then attach the file to a bug report on GitHub does anyone else see it, and it is public there.</p>

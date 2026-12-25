@@ -74,7 +74,8 @@ export const openBackupFolder = () => invoke<void>('open_backup_folder');
 /** A safety copy of the library (backup.rs). */
 export interface BackupCopy {
   name: string;
-  kind: 'weekly' | 'before_upgrade' | 'before_restore';
+  /** `damaged`: the bare file of a library that was damaged, which cannot be put back. */
+  kind: 'weekly' | 'before_upgrade' | 'before_restore' | 'damaged';
   /** Seconds since the epoch. */
   made_at: number;
   bytes: number;

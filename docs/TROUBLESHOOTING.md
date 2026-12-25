@@ -64,12 +64,20 @@ never part of it, and never touched.
   copy cut short by a crash or a full disk is never offered.
 - **Putting one back:** Settings → Advanced → Safety copies → **Restore**.
   Skrin closes; start it again and the library is as the copy was. The library
-  it replaced is kept among the copies, so a restore can be undone.
+  it replaced is kept among the copies as "Before a restore" (the last three
+  are), so a restore can be undone. If Skrin cannot keep it, because the disk is
+  full for example, it does not restore, and says so.
 - **If Skrin cannot open the library at all** (after a crash, or after going
   back to an older version), it says why when it starts and offers the newest
   good copy, or the one made before the upgrade.
 - **Not in a copy:** the sign-ins to Trakt, SIMKL and OpenSubtitles, and your
-  own TMDB or OMDb key. Sign in again after a restore.
+  own TMDB or OMDb key. Sign in again after a restore, and after undoing one.
+  Copies that Skrin 0.27.1 and older made could still hold them; 0.28.0 takes
+  them out, half a minute after it starts.
+- **"Damaged library, as it was":** if the library a restore replaces is too
+  damaged to be copied properly, Skrin keeps the file itself, for a rescue. It
+  cannot be restored, and it is the one kind of copy that may still hold your
+  sign-ins, so do not pass it on.
 - **Where they are:** the `backups` folder next to the logs
   (`%APPDATA%\com.kinema.app\backups\` on Windows,
   `~/.local/share/com.kinema.app/backups/` on Linux). They are on the same disk

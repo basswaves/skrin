@@ -21,7 +21,7 @@
 use crate::db::{self, BACKUP_DIR, SCHEMA_VERSION};
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The note left for the next start: the name of the copy to put back.
 const MARKER: &str = "restore-pending.txt";
@@ -29,6 +29,17 @@ const MARKER: &str = "restore-pending.txt";
 /// The library as it was just before a restore replaced it, kept so that a
 /// restore is never a one-way door.
 const BEFORE_RESTORE_PREFIX: &str = "library-before-restore-";
+
+/// The same for a library too damaged to be copied properly: the file as it was.
+/// It cannot be put back, and it is the only copy with sign-ins in it.
+const DAMAGED_PREFIX: &str = "library-damaged-";
+
+/// How many of each of those two are kept.
+const SET_ASIDE_KEPT: usize = 3;
+
+/// What anyone who puts a copy back needs to know, an undone restore included.
+pub const SIGN_IN_AGAIN: &str = "A safety copy holds no sign-ins or keys. If you use SIMKL, Trakt \
+     or OpenSubtitles, or a TMDB or OMDb key of your own, connect them again in Settings.";
 
 /// The copy being put back, until it takes the library's name.
 const INCOMING: &str = "library.db.restoring";
@@ -55,7 +66,7 @@ const ROLLBACK_PAUSE: std::time::Duration = std::time::Duration::ZERO;
 pub struct BackupCopy {
     /// The file name, which is also what [`request_restore`] takes.
     pub name: String,
-    /// `weekly`, `before_upgrade` or `before_restore`.
+    /// `weekly`, `before_upgrade`, `before_restore` or `damaged`.
     pub kind: String,
     /// When it was made, seconds since the epoch.
     pub made_at: u64,
@@ -72,6 +83,9 @@ fn read_name(name: &str) -> Option<(&'static str, u64)> {
     };
     if let Some(stamp) = stamp_after(BEFORE_RESTORE_PREFIX) {
         return Some(("before_restore", stamp));
+    }
+    if let Some(stamp) = stamp_after(DAMAGED_PREFIX) {
+        return Some(("damaged", stamp));
     }
     // `library-v9-1790198863.db`: the number after the v is the schema the
     // copy was taken from, which nothing here needs.
@@ -108,8 +122,12 @@ pub fn list(data_dir: &Path) -> Vec<BackupCopy> {
 /// Only a name that [`list`] would show is accepted, so nothing here can be
 /// pointed at a path outside the folder of copies.
 pub fn request_restore(data_dir: &Path, name: &str) -> Result<(), String> {
-    if !list(data_dir).iter().any(|copy| copy.name == name) {
-        return Err(format!("There is no safety copy called {name}."));
+    match list(data_dir).iter().find(|copy| copy.name == name) {
+        None => return Err(format!("There is no safety copy called {name}.")),
+        Some(copy) if copy.kind == "damaged" => {
+            return Err(format!("{name} is a damaged library, kept for a rescue. It cannot be put back."));
+        }
+        Some(_) => {}
     }
     std::fs::write(data_dir.join(MARKER), name)
         .map_err(|e| format!("Skrin could not note the restore: {e}"))
@@ -171,15 +189,20 @@ pub fn put_back(data_dir: &Path, name: &str) -> Result<Restored, String> {
     check_copy(&source).map_err(not_changed)?;
 
     let library = data_dir.join("library.db");
-    let aside = backups.join(format!("{BEFORE_RESTORE_PREFIX}{}.db", crate::util::now_secs()));
-    if library.exists() {
-        set_aside(&library, &aside).map_err(not_changed)?;
-    }
+    let aside = match library.exists() {
+        true => Some(set_aside(&library, &backups).map_err(not_changed)?),
+        false => None,
+    };
     match swap_in(data_dir, &source) {
-        Ok(()) => Ok(Restored { made_at }),
+        Ok(()) => {
+            prune_set_aside(data_dir, Some(name));
+            Ok(Restored { made_at })
+        }
         Err(SwapFailed::Undone(reason)) => {
             // Nothing was replaced, so nothing needs keeping.
-            let _ = std::fs::remove_file(&aside);
+            if let Some(aside) = aside {
+                remove_copy(&aside);
+            }
             Err(not_changed(reason))
         }
         Err(SwapFailed::LogsLeftAside(reason)) => Err(unfinished_message(data_dir, &reason)),
@@ -332,7 +355,10 @@ fn finish_interrupted_swap(data_dir: &Path) -> Result<(), String> {
 /// when the library itself will not open.
 pub fn newest_good_copy(data_dir: &Path) -> Option<BackupCopy> {
     let backups = data_dir.join(BACKUP_DIR);
-    list(data_dir).into_iter().find(|copy| check_copy(&backups.join(&copy.name)).is_ok())
+    list(data_dir)
+        .into_iter()
+        .filter(|copy| copy.kind != "damaged")
+        .find(|copy| check_copy(&backups.join(&copy.name)).is_ok())
 }
 
 /// A copy's date, for saying which one is meant.
@@ -374,7 +400,8 @@ pub fn failed_open_message(
             "the newest good safety copy"
         };
         format!(
-            "{which}, {}, from {}. Anything you watched or changed after that date is not in it.",
+            "{which}, {}, from {}. Anything you watched or changed after that date is not in it, \
+             and neither are your sign-ins.",
             copy.name,
             date_of(copy)
         )
@@ -497,18 +524,172 @@ fn matches_schema(copy: &Connection, version: usize) -> rusqlite::Result<bool> {
     Ok(columns(copy)? == columns(&expected)?)
 }
 
-/// Copy the current library to `aside`, the way the weekly copy is made. If the
-/// library is too damaged for that, the bare file is better than nothing.
-fn set_aside(library: &Path, aside: &Path) -> Result<(), String> {
-    let snapshot = Connection::open(library)
-        .and_then(|conn| conn.execute("VACUUM INTO ?1", [aside.to_string_lossy()]).map(|_| ()));
-    if snapshot.is_ok() {
-        return Ok(());
+/// Keep the library that a restore is about to replace, among the copies, and
+/// return the file.
+///
+/// Made as every other copy is: whole, without the sign-ins, and under its name
+/// only once it is finished. If that fails because something is in the way (a
+/// full disk, another program), the restore is refused: with no copy there would
+/// be no way back. Only a damaged library is kept as the bare file, and called
+/// that, since it may lack the newest changes and still has the sign-ins in it.
+fn set_aside(library: &Path, backups: &Path) -> Result<PathBuf, String> {
+    let refuse =
+        |why: String| format!("Could not keep the current library before replacing it: {why}");
+    let mut stamp = crate::util::now_secs();
+    let names = |stamp: i64| {
+        [BEFORE_RESTORE_PREFIX, DAMAGED_PREFIX].map(|p| backups.join(format!("{p}{stamp}.db")))
+    };
+    // Two restores within a second must not be one copy.
+    while names(stamp).iter().any(|p| p.exists()) {
+        stamp += 1;
     }
-    let _ = std::fs::remove_file(aside);
-    std::fs::copy(library, aside)
-        .map(|_| ())
-        .map_err(|e| format!("Could not keep the current library before replacing it: {e}"))
+    let [whole, damaged] = names(stamp);
+
+    let staged = Connection::open_with_flags(library, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(db::DbError::from)
+        .and_then(|conn| db::stage_copy(&conn, &whole));
+    match staged {
+        Ok(staged) => {
+            // What SQLite could write out and still finds fault with had the
+            // fault already.
+            let target = match has_fault(staged.path(), "quick_check") {
+                Ok(false) => whole,
+                Ok(true) => damaged,
+                Err(e) => return Err(refuse(e.to_string())),
+            };
+            staged.settle(&target).map_err(|e| refuse(db_reason(&e)))?;
+            Ok(target)
+        }
+        // Asked in full: a damaged index shows itself only so.
+        Err(e) if is_damage(&e) || has_fault(library, "integrity_check").unwrap_or(false) => {
+            crate::log!("backup: the library is damaged ({}); keeping the file as it is", db_reason(&e));
+            keep_bare(library, &damaged).map_err(|e| refuse(e.to_string()))?;
+            Ok(damaged)
+        }
+        Err(e) => Err(refuse(db_reason(&e))),
+    }
+}
+
+/// [`db::DbError`]'s own words for a failed copy are about an upgrade.
+fn db_reason(e: &db::DbError) -> String {
+    match e {
+        db::DbError::Backup(why) => why.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn is_damage(e: &db::DbError) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    matches!(e, db::DbError::Sqlite(e)
+        if matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)))
+}
+
+/// Whether SQLite's own `check` finds a fault in a file; an error where it could
+/// not be read for a reason that is not the file's.
+fn has_fault(file: &Path, check: &str) -> Result<bool, rusqlite::Error> {
+    let verdict = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|conn| conn.query_row(&format!("PRAGMA {check}(1)"), [], |r| r.get::<_, String>(0)));
+    match verdict {
+        Ok(verdict) => Ok(verdict != "ok"),
+        Err(e) => {
+            let e = db::DbError::Sqlite(e);
+            if e.may_be_damaged() {
+                return Ok(true);
+            }
+            match e {
+                db::DbError::Sqlite(e) => Err(e),
+                _ => Ok(true),
+            }
+        }
+    }
+}
+
+/// The damaged library's file as it is. SQLite has just looked at it, and so has
+/// put in what it could read of the write-ahead log; a log still there goes along,
+/// since the swap removes it and a rescue may need both.
+fn keep_bare(library: &Path, target: &Path) -> std::io::Result<()> {
+    let log = library.with_file_name(LOGS[0].0);
+    if std::fs::metadata(&log).is_ok_and(|m| m.len() > 0) {
+        std::fs::copy(&log, log_of(target))?;
+    }
+    let part = target.with_extension("part");
+    let kept = std::fs::copy(library, &part)
+        .and_then(|_| std::fs::OpenOptions::new().write(true).open(&part)?.sync_all())
+        .and_then(|()| std::fs::rename(&part, target));
+    if kept.is_err() {
+        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_file(log_of(target));
+    }
+    kept
+}
+
+fn log_of(copy: &Path) -> PathBuf {
+    PathBuf::from(format!("{}-wal", copy.display()))
+}
+
+fn remove_copy(copy: &Path) {
+    let _ = std::fs::remove_file(copy);
+    let _ = std::fs::remove_file(log_of(copy));
+}
+
+/// Keep the newest [`SET_ASIDE_KEPT`] libraries a restore replaced, and as many
+/// damaged ones. `spare` is the copy just put back, which stays whatever its age.
+/// One that cannot be read now, or is from a newer Skrin, is neither counted nor
+/// removed.
+fn prune_set_aside(data_dir: &Path, spare: Option<&str>) {
+    let backups = data_dir.join(BACKUP_DIR);
+    let of = |kind: &str| -> Vec<PathBuf> {
+        list(data_dir)
+            .into_iter()
+            .filter(|c| c.kind == kind && Some(c.name.as_str()) != spare)
+            .map(|c| backups.join(c.name))
+            .collect()
+    };
+    let whole = of("before_restore");
+    if whole.len() > SET_ASIDE_KEPT {
+        for old in whole.iter().filter(|p| copy_is_damaged(p) == Some(false)).skip(SET_ASIDE_KEPT) {
+            remove_copy(old);
+        }
+    }
+    for old in of("damaged").iter().skip(SET_ASIDE_KEPT) {
+        remove_copy(old);
+    }
+}
+
+/// See to the copies that are there, once Home is up: those made before 0.28.0
+/// can hold sign-ins and keys (a library kept before a restore had them all, and
+/// in the others they could still be read from unused space), and nothing
+/// limited how many were kept before a restore. `wait` is called before each.
+///
+/// Each is replaced in one step by a checked one, so being closed half way costs
+/// nothing; one that cannot be seen to now is tried again at the next start. One
+/// that is damaged cannot be cleaned: kept before a restore, it is called what it
+/// is, else the next weekly copy removes it. One from a newer Skrin is left alone.
+pub fn tidy_copies(data_dir: &Path, wait: impl Fn()) {
+    prune_set_aside(data_dir, None);
+    let backups = data_dir.join(BACKUP_DIR);
+    for copy in list(data_dir).into_iter().filter(|c| c.kind != "damaged") {
+        let path = backups.join(&copy.name);
+        // Quick for one that has been seen to: nothing more is read.
+        if matches!(db::may_hold_secrets(&path), Ok(false)) {
+            continue;
+        }
+        wait();
+        match copy_is_damaged(&path) {
+            Some(false) => match db::clean_copy(&path) {
+                Ok(()) => crate::log!("backup: {} written anew without sign-ins", copy.name),
+                Err(e) => crate::log!("backup: could not take the sign-ins out of {}: {}", copy.name, db_reason(&e)),
+            },
+            Some(true) if copy.kind == "before_restore" => {
+                let name = copy.name.replacen(BEFORE_RESTORE_PREFIX, DAMAGED_PREFIX, 1);
+                if !backups.join(&name).exists() && std::fs::rename(&path, backups.join(&name)).is_ok() {
+                    let _ = std::fs::rename(log_of(&path), log_of(&backups.join(&name)));
+                    crate::log!("backup: {} is damaged; now called {name}", copy.name);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 // ---- Tauri commands --------------------------------------------------------
@@ -973,7 +1154,11 @@ mod tests {
         assert_eq!(verdict, "ok");
         drop(conn);
         assert_eq!(position_in(&dir.join("library.db")), 10.0);
-        assert!(list(&dir).iter().any(|copy| copy.kind == "before_restore"), "what was there is kept");
+        let kept: Vec<_> = list(&dir).into_iter().filter(|copy| copy.kind != "weekly").collect();
+        assert_eq!(kept.len(), 1, "what was there is kept");
+        assert_eq!(kept[0].kind, "damaged", "and called what it is");
+        let kept = dir.join(BACKUP_DIR).join(&kept[0].name);
+        assert_eq!(std::fs::read(&kept).unwrap(), vec![9u8; 8192]);
     }
 
     #[test]
@@ -1026,5 +1211,278 @@ mod tests {
 
         assert!(refused.contains("newer Skrin"), "{refused}");
         assert_eq!(position_in(&dir.join("library.db")), 900.0);
+    }
+
+    // ---- no copy holds a sign-in (INBOX 68) ----
+
+    /// Long enough not to be found by chance, and no real token.
+    const TOKEN: &str = "made-up-sign-in-0123456789-abcdefghijklmnopqrstuvwxyz";
+
+    /// `library_at`, signed in: every secret, for the household and a profile.
+    fn signed_in_at(path: &Path, position: f64) {
+        library_at(path, position);
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("PRAGMA synchronous=OFF").unwrap();
+        for key in db::SECRET_SETTINGS {
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, TOKEN]).unwrap();
+            conn.execute(
+                "INSERT OR REPLACE INTO profile_settings (profile_id, key, value) VALUES (1, ?1, ?2)",
+                [key, TOKEN],
+            )
+            .unwrap();
+        }
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('kept', 'this stays')", []).unwrap();
+    }
+
+    fn holds(path: &Path, text: &str) -> bool {
+        std::fs::read(path).unwrap().windows(text.len()).any(|w| w == text.as_bytes())
+    }
+
+    fn of_kind(dir: &Path, kind: &str) -> Vec<PathBuf> {
+        list(dir).into_iter().filter(|c| c.kind == kind).map(|c| dir.join(BACKUP_DIR).join(c.name)).collect()
+    }
+
+    #[test]
+    fn what_a_restore_replaces_is_kept_whole_but_for_the_sign_ins() {
+        let dir = folder("aside-clean");
+        let library = dir.join("library.db");
+        signed_in_at(&library, 900.0);
+        library_at(&dir.join(BACKUP_DIR).join("library-auto-v18-500.db"), 10.0);
+        // As a crash leaves it: the newest change is only in the log.
+        let running = folder("aside-clean-running");
+        std::fs::copy(&library, running.join("library.db")).unwrap();
+        let conn = Connection::open(running.join("library.db")).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+             UPDATE playback_state SET position_secs = 901 WHERE file_id = 1;",
+        )
+        .unwrap();
+        std::fs::copy(running.join("library.db"), &library).unwrap();
+        std::fs::copy(running.join("library.db-wal"), dir.join("library.db-wal")).unwrap();
+        drop(conn);
+
+        put_back(&dir, "library-auto-v18-500.db").unwrap();
+
+        let kept = of_kind(&dir, "before_restore");
+        assert_eq!(kept.len(), 1);
+        assert_eq!(position_in(&kept[0]), 901.0, "the newest change is in it");
+        assert!(holds(&kept[0], "this stays"));
+        assert!(!holds(&kept[0], TOKEN), "not even in the file's unused space");
+
+        // And the way back works, signed out.
+        let name = kept[0].file_name().unwrap().to_string_lossy().into_owned();
+        put_back(&dir, &name).unwrap();
+        assert_eq!(position_in(&library), 901.0);
+        assert!(!holds(&library, TOKEN));
+        db::open(&library).unwrap();
+    }
+
+    /// A full disk or a lock is no damage: with no whole copy of what is there,
+    /// the restore does not happen. It used to go on with a bare file.
+    #[test]
+    fn a_library_that_cannot_be_kept_now_is_not_replaced() {
+        let dir = folder("aside-refused");
+        library_at(&dir.join("library.db"), 900.0);
+        library_at(&dir.join(BACKUP_DIR).join("library-auto-v18-500.db"), 10.0);
+        let other = Connection::open(dir.join("library.db")).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let refused = put_back(&dir, "library-auto-v18-500.db").unwrap_err();
+        drop(other);
+        assert!(refused.starts_with("Your library was not changed."), "{refused}");
+        assert_eq!(position_in(&dir.join("library.db")), 900.0);
+        assert_eq!(std::fs::read_dir(dir.join(BACKUP_DIR)).unwrap().count(), 1, "nothing half made is left");
+    }
+
+    /// Damaged in the middle: SQLite opens it and cannot copy it.
+    #[test]
+    fn a_partly_damaged_library_is_kept_as_the_file_it_is_and_called_damaged() {
+        let dir = folder("aside-damaged");
+        let library = dir.join("library.db");
+        library_at(&library, 900.0);
+        let mut bytes = std::fs::read(&library).unwrap();
+        bytes[8192..].fill(0x5a);
+        std::fs::write(&library, &bytes).unwrap();
+        library_at(&dir.join(BACKUP_DIR).join("library-auto-v18-500.db"), 10.0);
+
+        put_back(&dir, "library-auto-v18-500.db").unwrap();
+
+        assert_eq!(position_in(&library), 10.0);
+        assert!(of_kind(&dir, "before_restore").is_empty());
+        let kept = of_kind(&dir, "damaged");
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), bytes);
+        let name = kept[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(request_restore(&dir, &name).unwrap_err().contains("damaged"));
+        assert!(!dir.join(MARKER).exists());
+        assert_eq!(newest_good_copy(&dir).unwrap().kind, "weekly");
+    }
+
+    #[test]
+    fn a_log_that_is_still_there_goes_with_the_bare_file() {
+        let dir = folder("bare-log");
+        std::fs::write(dir.join("library.db"), b"the file").unwrap();
+        let kept = dir.join(BACKUP_DIR).join("library-damaged-5.db");
+        keep_bare(&dir.join("library.db"), &kept).unwrap();
+        assert!(!log_of(&kept).exists());
+        std::fs::write(dir.join("library.db-wal"), b"the log").unwrap();
+        keep_bare(&dir.join("library.db"), &kept).unwrap();
+        assert_eq!(std::fs::read(&kept).unwrap(), b"the file");
+        assert_eq!(std::fs::read(log_of(&kept)).unwrap(), b"the log");
+        assert_eq!(list(&dir).len(), 1, "the log is not a copy of its own");
+    }
+
+    /// Going back to an older Skrin: what is replaced is too new to be checked
+    /// against this one's tables, and is no less worth keeping.
+    #[test]
+    fn a_library_from_a_newer_skrin_is_kept_without_its_sign_ins() {
+        let dir = folder("aside-newer");
+        let library = dir.join("library.db");
+        signed_in_at(&library, 900.0);
+        Connection::open(&library)
+            .unwrap()
+            .execute_batch(&format!("CREATE TABLE later (x); PRAGMA user_version={};", SCHEMA_VERSION + 1))
+            .unwrap();
+        library_at(&dir.join(BACKUP_DIR).join("library-v36-500.db"), 10.0);
+        put_back(&dir, "library-v36-500.db").unwrap();
+        let kept = of_kind(&dir, "before_restore");
+        assert_eq!(position_in(&kept[0]), 900.0);
+        assert!(!holds(&kept[0], TOKEN));
+    }
+
+    #[test]
+    fn the_newest_three_from_before_a_restore_are_kept_and_the_one_put_back() {
+        let dir = folder("aside-few");
+        let backups = dir.join(BACKUP_DIR);
+        library_at(&dir.join("library.db"), 900.0);
+        for n in 1..=5 {
+            library_at(&backups.join(format!("library-before-restore-{n}.db")), n as f64);
+            std::fs::write(backups.join(format!("library-damaged-{n}.db")), b"bytes").unwrap();
+            std::fs::write(backups.join(format!("library-damaged-{n}.db-wal")), b"log").unwrap();
+        }
+        library_at(&backups.join("library-auto-v18-1.db"), 1.0);
+        put_back(&dir, "library-before-restore-1.db").unwrap();
+        let names: Vec<String> = list(&dir).into_iter().map(|c| c.name).collect();
+        let count = |p: &str| names.iter().filter(|n| n.starts_with(p)).count();
+        assert_eq!(count("library-before-restore-"), 4, "{names:?}");
+        for n in [1, 4, 5] {
+            assert!(names.contains(&format!("library-before-restore-{n}.db")), "{names:?}");
+        }
+        assert_eq!((count("library-damaged-"), count("library-auto-")), (3, 1), "{names:?}");
+        assert!(!backups.join("library-damaged-2.db-wal").exists());
+        assert!(backups.join("library-damaged-3.db-wal").exists());
+    }
+
+    /// Every row of every table, to show that a copy written anew is the same.
+    fn everything(path: &Path) -> Vec<String> {
+        let conn = Connection::open(path).unwrap();
+        let mut tables = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
+            .unwrap();
+        let tables: Vec<String> = tables.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        let mut all = Vec::new();
+        for table in tables {
+            let mut stmt = conn.prepare(&format!("SELECT * FROM \"{table}\" ORDER BY rowid")).unwrap();
+            let n = stmt.column_count();
+            let mut rows = stmt.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                let cells: Vec<String> = (0..n).map(|i| format!("{:?}", row.get_ref(i).unwrap())).collect();
+                if !db::SECRET_SETTINGS.iter().any(|key| cells.concat().contains(&format!("{:?}", rusqlite::types::ValueRef::Text(key.as_bytes())))) {
+                    all.push(format!("{table}: {}", cells.join(" ")));
+                }
+            }
+        }
+        all
+    }
+
+    /// The copies already in people's folders: one kept before a restore, with
+    /// every sign-in; a weekly one, whose sign-ins were deleted but are still in
+    /// the file; one from before an upgrade, of a library with no profiles.
+    #[test]
+    fn copies_made_before_0_28_lose_their_sign_ins_and_nothing_else() {
+        let dir = folder("tidy");
+        let backups = dir.join(BACKUP_DIR);
+        let before = backups.join("library-before-restore-300.db");
+        signed_in_at(&before, 3.0);
+        // The bare file an older Skrin fell back to is in WAL mode.
+        let _: String =
+            Connection::open(&before).unwrap().query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)).unwrap();
+        let weekly = backups.join("library-auto-v47-200.db");
+        signed_in_at(&weekly, 2.0);
+        let conn = Connection::open(&weekly).unwrap();
+        for key in db::SECRET_SETTINGS {
+            conn.execute("DELETE FROM settings WHERE key = ?1", [key]).unwrap();
+            conn.execute("DELETE FROM profile_settings WHERE key = ?1", [key]).unwrap();
+        }
+        drop(conn);
+        assert!(holds(&weekly, TOKEN), "deleted is not gone: that is the trap");
+        let upgrade = backups.join("library-v30-100.db");
+        let conn = Connection::open(&upgrade).unwrap();
+        for sql in &db::MIGRATIONS[..30] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch("PRAGMA user_version=30").unwrap();
+        conn.execute("INSERT INTO settings (key, value) VALUES ('omdb_api_key', ?1)", [TOKEN]).unwrap();
+        drop(conn);
+        let made = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let all = [&before, &weekly, &upgrade];
+        for copy in all {
+            std::fs::File::options().write(true).open(copy).unwrap().set_modified(made).unwrap();
+        }
+        let were: Vec<_> = all.iter().map(|c| everything(c)).collect();
+
+        let waits = std::cell::Cell::new(0);
+        tidy_copies(&dir, || waits.set(waits.get() + 1));
+
+        assert_eq!(waits.get(), 3);
+        for (copy, was) in all.iter().zip(&were) {
+            assert!(!holds(copy, TOKEN), "{}", copy.display());
+            assert_eq!(&everything(copy), was, "{}", copy.display());
+            assert_eq!(check_copy(copy), Ok(()));
+            assert_eq!(std::fs::metadata(copy).unwrap().modified().unwrap(), made, "its time is what it is kept by");
+        }
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 3, "nothing is left beside them");
+
+        // Done once: the next start reads next to nothing.
+        tidy_copies(&dir, || panic!("nothing is left to do"));
+    }
+
+    /// What cannot be cleaned is not harmed: a damaged copy keeps its bytes and,
+    /// from before a restore, gets its true name; one from a newer Skrin is left.
+    #[test]
+    fn copies_that_cannot_be_cleaned_keep_every_byte() {
+        let dir = folder("tidy-not");
+        let backups = dir.join(BACKUP_DIR);
+        std::fs::write(backups.join("library-before-restore-300.db"), vec![9u8; 8192]).unwrap();
+        std::fs::write(backups.join("library-auto-v47-200.db"), vec![8u8; 8192]).unwrap();
+        let newer = backups.join("library-v99-100.db");
+        signed_in_at(&newer, 1.0);
+        Connection::open(&newer)
+            .unwrap()
+            .execute_batch(&format!("PRAGMA user_version={};", SCHEMA_VERSION + 1))
+            .unwrap();
+        let bytes = std::fs::read(&newer).unwrap();
+
+        tidy_copies(&dir, || {});
+
+        assert_eq!(std::fs::read(backups.join("library-damaged-300.db")).unwrap(), vec![9u8; 8192]);
+        assert!(!backups.join("library-before-restore-300.db").exists());
+        assert_eq!(std::fs::read(backups.join("library-auto-v47-200.db")).unwrap(), vec![8u8; 8192]);
+        assert_eq!(std::fs::read(&newer).unwrap(), bytes);
+    }
+
+    /// Another program has the copy open: it stays as it is until the next start.
+    #[test]
+    fn a_copy_in_use_is_left_whole_and_tried_again() {
+        let dir = folder("tidy-busy");
+        let copy = dir.join(BACKUP_DIR).join("library-before-restore-300.db");
+        signed_in_at(&copy, 3.0);
+        let reader = Connection::open(&copy).unwrap();
+        reader.execute_batch("PRAGMA journal_mode=WAL; UPDATE playback_state SET position_secs = 4;").unwrap();
+        tidy_copies(&dir, || {});
+        drop(reader);
+        assert_eq!(position_in(&copy), 4.0);
+        tidy_copies(&dir, || {});
+        assert_eq!(position_in(&copy), 4.0);
+        assert!(!holds(&copy, TOKEN));
     }
 }
