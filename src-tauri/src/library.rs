@@ -4,6 +4,7 @@ use crate::util::{now_secs, to_string_err};
 use crate::scanner::{self, ScanReport};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 pub struct Db(pub Mutex<Connection>);
@@ -279,7 +280,8 @@ fn roots_inside(conn: &rusqlite::Connection, path: &str) -> Result<Vec<LibraryRo
 /// Add `path` as a library folder and take over the folders already inside it.
 ///
 /// Their files move to the new folder **as they are** - same rows, so matches,
-/// watch history and resume points stay. Removing the folders and adding the
+/// watch history and resume points stay - and under the paths its scan writes
+/// (`following::take_in`). Removing the folders and adding the
 /// new one would not do that: a removed folder takes its files, and everything
 /// recorded about them, with it. Only folders of the same kind merge (a movies
 /// folder holding a TV folder is a different question), and the next scan picks
@@ -297,11 +299,75 @@ pub async fn merge_library_roots(
     if !crate::jobs::off_main(move || Ok(crate::files::is_dir(std::path::Path::new(&probe)))).await? {
         return Err(format!("not a directory: {path}"));
     }
+    let inside = {
+        let conn = db.0.lock().map_err(to_string_err)?;
+        roots_inside(&conn, &path)?
+    };
+    let around = path.clone();
+    let on_disk = crate::jobs::off_main(move || {
+        Ok(inside
+            .into_iter()
+            .map(|root| (root.id, spelled_on_disk(&around, names_below(&around, &root.path))))
+            .collect::<HashMap<_, _>>())
+    })
+    .await?;
     let mut conn = db.0.lock().map_err(to_string_err)?;
-    merge_roots(&mut conn, &path, &kind, name.as_deref())
+    merge_roots_spelled(&mut conn, &path, &kind, name.as_deref(), &on_disk)
 }
 
-fn merge_roots(conn: &mut rusqlite::Connection, path: &str, kind: &str, name: Option<&str>) -> Result<i64, String> {
+/// The folder names from `outer` down to `inner`, which is within it, as they
+/// are spelled in `inner`: `Films` and `New` for `D:\` and `D:\/Films/New`.
+fn names_below(outer: &str, inner: &str) -> Vec<String> {
+    let names = |path: &str| -> Vec<String> {
+        let path = if cfg!(windows) { path } else { one_slash(path) };
+        if path.starts_with('/') && !path.starts_with("//") {
+            return path.split('/').filter(|n| !n.is_empty() && *n != ".").map(str::to_string).collect();
+        }
+        let tidy = tidy_windows(path);
+        tidy.as_deref().unwrap_or(path).split(['/', '\\']).filter(|n| !n.is_empty()).map(str::to_string).collect()
+    };
+    names(inner).split_off(names(outer).len().min(names(inner).len()))
+}
+
+/// `names` below `root` with the capitals they have on the disk, which is how a
+/// scan writes them: `d:\films` typed by hand is `D:\Films\...` in a scan of
+/// `D:\`. Only Windows takes the one for the other. A name that cannot be looked
+/// up stays as it was typed.
+fn spelled_on_disk(root: &str, mut names: Vec<String>) -> Vec<String> {
+    if !cfg!(windows) {
+        return names;
+    }
+    let mut folder = std::path::PathBuf::from(root);
+    for name in &mut names {
+        let there: Vec<String> = std::fs::read_dir(&folder)
+            .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        if !there.contains(name) {
+            let lower = name.to_lowercase();
+            if let Some(one) = there.into_iter().find(|n| n.to_lowercase() == lower) {
+                *name = one;
+            }
+        }
+        folder.push(&*name);
+    }
+    names
+}
+
+/// [`merge_roots_spelled`] with every folder's name as it is stored.
+#[cfg(test)]
+pub(crate) fn merge_roots(conn: &mut Connection, path: &str, kind: &str, name: Option<&str>) -> Result<i64, String> {
+    merge_roots_spelled(conn, path, kind, name, &HashMap::new())
+}
+
+/// The merge itself, in one transaction. `on_disk`: the names from `path` down
+/// to each folder inside it ([`spelled_on_disk`]), by the folder's id.
+fn merge_roots_spelled(
+    conn: &mut Connection,
+    path: &str,
+    kind: &str,
+    name: Option<&str>,
+    on_disk: &HashMap<i64, Vec<String>>,
+) -> Result<i64, String> {
     let candidate = comparable_here(path);
     let roots = list_roots(conn)?;
     for root in &roots {
@@ -342,12 +408,19 @@ fn merge_roots(conn: &mut rusqlite::Connection, path: &str, kind: &str, name: Op
     let new_id = tx.last_insert_rowid();
     let sources: Vec<_> = inside.iter().map(|root| root.id).collect();
     crate::profiles::merge_roots(&tx, &sources, new_id)?;
+    let folders: Vec<_> = inside
+        .iter()
+        .map(|root| crate::following::TakenIn {
+            id: root.id,
+            path: root.path.clone(),
+            target: crate::following::beneath(
+                path,
+                &on_disk.get(&root.id).cloned().unwrap_or_else(|| names_below(path, &root.path)),
+            ),
+        })
+        .collect();
+    crate::following::take_in(&tx, &folders, new_id)?;
     for root in &inside {
-        tx.execute(
-            "UPDATE media_files SET root_id = ?1 WHERE root_id = ?2",
-            params![new_id, root.id],
-        )
-        .map_err(to_string_err)?;
         tx.execute("DELETE FROM library_roots WHERE id = ?1", params![root.id])
             .map_err(to_string_err)?;
     }
@@ -745,7 +818,7 @@ pub fn library_stats(db: tauri::State<Db>) -> Result<LibraryStats, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{as_stored, comparable, comparable_here, is_within, list_roots, merge_roots, roots_inside, set_root_kind, tidy_windows};
+    use super::*;
 
     /// An in-memory library with two TV folders and a film folder, one file
     /// each, and a watch position on the first file.
@@ -1038,6 +1111,46 @@ mod tests {
         let refused = merge_roots(&mut conn, plain, "movies", None).unwrap_err();
         assert!(refused.contains("already in a library folder"), "{refused}");
         assert!(merge_roots(&mut conn, around, "movies", None).is_ok());
+    }
+
+    /// Where a merged folder's files go: below the new folder, as its scan
+    /// writes them, however the old one was written.
+    #[test]
+    fn a_merged_folder_is_named_from_the_folder_around_it() {
+        for (outer, inner, names) in [
+            (r"D:\", r"D:\/Films", vec!["Films"]),
+            (r"D:\", r"d:\films\New\", vec!["films", "New"]),
+            (r"D:\Media", r"d:/media//TV Shows/.", vec!["TV Shows"]),
+            (r"\\nas\films", "//NAS/films/Old/", vec!["Old"]),
+            ("/mnt", "/mnt/films/", vec!["films"]),
+            ("/mnt/", "/mnt//films/a b", vec!["films", "a b"]),
+            ("/", r"/mnt/a\b", vec!["mnt", r"a\b"]),
+            ("smb://nas/films", "smb://NAS/films/Old", vec!["Old"]),
+            ("/mnt", "/mnt", vec![]),
+        ] {
+            // `//NAS/films` is a share on Windows only.
+            if cfg!(windows) || !inner.starts_with("//") {
+                assert_eq!(names_below(outer, inner), names, "{outer} {inner}");
+            }
+        }
+        if !cfg!(windows) {
+            assert_eq!(names_below("/mnt", "//mnt/Films"), ["Films"]);
+        }
+    }
+
+    /// A folder typed in other letters than the disk's: a scan of the folder
+    /// around it writes the disk's, so the merge does too.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_typed_in_small_letters_gets_the_disks_own() {
+        let dir = std::env::temp_dir().join(format!("kinema-merge-case-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Films").join("New")).unwrap();
+        let around = dir.to_string_lossy().into_owned();
+        let spelled = |names: &[&str]| spelled_on_disk(&around, names.iter().map(|n| n.to_string()).collect());
+        assert_eq!(spelled(&["films", "NEW"]), ["Films", "New"]);
+        assert_eq!(spelled(&["Films", "New"]), ["Films", "New"]);
+        assert_eq!(spelled(&["films", "gone", "x"]), ["Films", "gone", "x"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

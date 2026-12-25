@@ -44,6 +44,7 @@ makes no stability promises.
 - **Your library shows while a scan names new titles, also where reading it is slow.** Every title the scan named made Home read the library again and drop the reading before it, so where that took longer than the pause between two titles, the films you already had stayed away until the scan was over.
 - **Android: Home asks again when the answer with your films is lost.** It waited for good, and only a finished scan or a new start brought the films.
 - **Bringing in what you watched elsewhere no longer loses your place.** A film or episode finished in another player and half watched again in Skrin is ticked as watched and keeps where you were, unless the other player's watch is the later one.
+- **Merging a library folder into the one around it always keeps your places and matches.** A folder added at first start could be stored with one separator too many (`D:\/Movies`, or `//mnt/films` on Linux). After merging such a folder, resume points, watched marks and matches made by hand could be lost if Skrin was closed during the next scan, or for two copies of a film with the same name and size.
 
 ## [0.27.1] — 2026-12-23
 

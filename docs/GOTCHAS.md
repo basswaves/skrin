@@ -993,6 +993,14 @@ decided by hand stayed on the old one, now missing (review 2026-11, finding 4).
    two candidates either way and the file is new. Loosening this (a "best"
    candidate) hands one film's watch history and hand match to another.
 
+**A row given to another library folder needs the path that folder's scan writes
+(2026-12).** `merge_roots` changed `root_id` only, which is enough for a folder written
+the tidy way. For `D:\/Films`, `//mnt/films` or `d:\films` typed by hand the next scan
+looked for `D:\Films\...`, found no row, and wrote every file again; `follow` paired
+them only if that whole scan finished and no two files were alike. **Do:** rewrite the
+paths in the same transaction (`following::take_in`, `move_root`), names below the new
+folder in the disk's own capitals.
+
 ### A season is not a folder
 
 `analyse.rs` compares every episode of a season against every other, so how the

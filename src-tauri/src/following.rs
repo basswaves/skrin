@@ -424,15 +424,21 @@ pub(crate) fn relocated(old_root: &str, new_root: &str, path: &str) -> Option<St
     } else {
         rest.split(['/', '\\']).filter(|p| !p.is_empty()).collect()
     };
-    if parts.is_empty() {
-        return Some(new_root.to_string());
+    Some(beneath(new_root, &parts))
+}
+
+/// The path `names` lead to from `root`, written as a scan of `root` writes it.
+pub(crate) fn beneath<S: AsRef<str>>(root: &str, names: &[S]) -> String {
+    if names.is_empty() {
+        return root.to_string();
     }
-    if crate::netshare::is_share_path(new_root) {
-        return Some(format!("{}/{}", new_root.trim_end_matches('/'), parts.join("/")));
+    let names = names.iter().map(AsRef::as_ref);
+    if crate::netshare::is_share_path(root) {
+        return format!("{}/{}", root.trim_end_matches('/'), names.collect::<Vec<_>>().join("/"));
     }
-    let mut joined = std::path::PathBuf::from(new_root);
-    joined.extend(parts);
-    Some(joined.to_string_lossy().into_owned())
+    let mut joined = std::path::PathBuf::from(root);
+    joined.extend(names);
+    joined.to_string_lossy().into_owned()
 }
 
 /// Every file of a library folder, where it would be under `new_root`: what
@@ -550,6 +556,97 @@ pub fn move_root(conn: &mut Connection, root_id: i64, new_root: &str) -> Result<
     tx.commit().map_err(to_string_err)?;
     crate::log!("library: folder moved, {} files, {} copies replaced", moved.files, moved.replaced);
     Ok(moved)
+}
+
+/// A library folder taken into the one around it (`library::merge_roots`).
+pub(crate) struct TakenIn {
+    pub id: i64,
+    /// As it is stored, which its files' paths begin with.
+    pub path: String,
+    /// The same folder as a scan of the new one writes it.
+    pub target: String,
+}
+
+/// Give the files of `folders` to the library folder `into`, under the paths
+/// its scan will look for. A folder stored as `D:\/Films` or `//mnt/films` has
+/// files whose paths no later scan writes again: left so, each became a new
+/// file beside its old row, and only a whole scan with no two files alike
+/// brought the history over (review 0.27.1, R271-03).
+///
+/// Most folders are written the way the new one writes them, and then not a
+/// path changes. Two rows for one file (the folder was in the library in both
+/// writings) become one, with what both had: the row a person decided about
+/// stays, else the older. A path held by a file of any other folder stops the
+/// merge. In the caller's transaction.
+pub(crate) fn take_in(tx: &Transaction<'_>, folders: &[TakenIn], into: i64) -> Result<(), String> {
+    use crate::util::to_string_err;
+    let mut dirs = HashMap::new();
+    let mut gone: HashSet<i64> = HashSet::new();
+    let mut rewritten = 0;
+    for folder in folders {
+        let rows: Vec<(i64, String, String)> = {
+            let mut stmt = tx
+                .prepare("SELECT id, path, parent_dir FROM media_files WHERE root_id = ?1 ORDER BY id")
+                .map_err(to_string_err)?;
+            let rows = stmt.query_map([folder.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(to_string_err)?;
+            rows.collect::<rusqlite::Result<_>>().map_err(to_string_err)?
+        };
+        for (id, path, dir) in rows {
+            if gone.contains(&id) {
+                continue;
+            }
+            // Not written under its folder: nothing to go by, so it is left.
+            let Some(new_path) = relocated(&folder.path, &folder.target, &path) else { continue };
+            let new_dir = relocated(&folder.path, &folder.target, &dir).unwrap_or_else(|| folder.target.clone());
+            if new_path == path && new_dir == dir {
+                continue;
+            }
+            let taken: Option<(i64, i64)> = tx
+                .prepare_cached("SELECT id, root_id FROM media_files WHERE path = ?1 AND id <> ?2")
+                .and_then(|mut stmt| stmt.query_row(params![new_path, id], |r| Ok((r.get(0)?, r.get(1)?))).optional())
+                .map_err(to_string_err)?;
+            let mut keep = id;
+            if let Some((other, root)) = taken {
+                if root != into && !folders.iter().any(|f| f.id == root) {
+                    return Err(format!("Another library folder already has this file:\n{new_path}"));
+                }
+                keep = one_of_two(tx, id, other).map_err(to_string_err)?;
+                gone.insert(if keep == id { other } else { id });
+            }
+            tx.prepare_cached("UPDATE media_files SET path = ?2, parent_dir = ?3 WHERE id = ?1")
+                .and_then(|mut stmt| stmt.execute(params![keep, new_path, new_dir]))
+                .map_err(to_string_err)?;
+            carry_file(tx, keep, &path, &new_path).map_err(to_string_err)?;
+            if dir != new_dir {
+                dirs.entry(dir).or_insert(new_dir);
+            }
+            rewritten += 1;
+        }
+        tx.execute("UPDATE media_files SET root_id = ?1 WHERE root_id = ?2", params![into, folder.id])
+            .map_err(to_string_err)?;
+    }
+    carry_dirs(tx, dirs).map_err(to_string_err)?;
+    if rewritten > 0 {
+        crate::log!("library: folders merged, {rewritten} paths written anew, {} copies replaced", gone.len());
+    }
+    Ok(())
+}
+
+/// Two rows for one file become one, which is there if either was. Returns
+/// the one that stays.
+fn one_of_two(tx: &Transaction<'_>, a: i64, b: i64) -> rusqlite::Result<i64> {
+    let decided = |id: i64| -> rusqlite::Result<bool> {
+        tx.query_row(&format!("SELECT {HAND_DECISION} FROM media_files AS m WHERE m.id = ?1"), [id], |r| r.get(0))
+    };
+    let (older, newer) = (a.min(b), a.max(b));
+    let (keep, other) = if decided(newer)? && !decided(older)? { (newer, older) } else { (older, newer) };
+    tx.execute(
+        "UPDATE media_files SET missing = 0
+          WHERE id = ?1 AND EXISTS (SELECT 1 FROM media_files WHERE id = ?2 AND missing = 0)",
+        params![keep, other],
+    )?;
+    absorb_file(tx, keep, other)?;
+    Ok(keep)
 }
 
 #[cfg(test)]
@@ -1168,6 +1265,196 @@ mod tests {
                 .unwrap();
             assert_eq!(kept, 2);
         }
+    }
+
+    /// `Shows` in the library as an older first start stored it, with its files
+    /// scanned so, each with a resume point (its id); `Other` is not there.
+    /// Returns the writing it is stored in.
+    fn stored_oddly(lib: &mut Lib) -> String {
+        let plain = lib.path("Shows");
+        let odd = if cfg!(windows) { format!(r"{}\/Shows", lib.dir.to_string_lossy()) } else { format!("/{plain}") };
+        lib.conn.execute_batch("DELETE FROM media_files; DELETE FROM library_roots WHERE id = 2;").unwrap();
+        lib.conn.execute("UPDATE library_roots SET path = ?1 WHERE id = 1", [&odd]).unwrap();
+        scan_all(&mut lib.conn).unwrap();
+        lib.conn
+            .execute(
+                "INSERT INTO playback_state (file_id, position_secs, completed, updated_at)
+                 SELECT id, id, 0, 1 FROM media_files",
+                [],
+            )
+            .unwrap();
+        odd
+    }
+
+    /// id, path, folder, resume point of every file that is there.
+    fn live(lib: &Lib) -> Vec<(i64, String, String, Option<f64>)> {
+        let mut stmt = lib
+            .conn
+            .prepare(
+                "SELECT m.id, m.path, m.parent_dir, p.position_secs FROM media_files m
+                   LEFT JOIN playback_state p ON p.file_id = m.id WHERE m.missing = 0 ORDER BY m.id",
+            )
+            .unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
+        rows.collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    fn merge(lib: &mut Lib) -> Result<i64, String> {
+        let around = lib.dir.to_string_lossy().into_owned();
+        crate::library::merge_roots(&mut lib.conn, &around, "tv", None)
+    }
+
+    /// Review 0.27.1, R271-03: Skrin closed in the middle of the first scan
+    /// after the merge, which writes its files a batch at a time.
+    #[test]
+    fn a_merge_keeps_every_place_when_the_scan_after_it_is_stopped() {
+        let mut lib = Lib::new("merge-stopped", &[("Shows/A/one.mkv", 41), ("Shows/B/two.mkv", 42), ("Shows/three.mkv", 43)]);
+        stored_oddly(&mut lib);
+        let ids: Vec<i64> = live(&lib).iter().map(|f| f.0).collect();
+        let root = merge(&mut lib).unwrap();
+        for f in ["Shows/A/one.mkv", "Shows/B/two.mkv", "Shows/three.mkv"] {
+            assert!(ids.contains(&lib.id(f)), "{f} has the path the scan writes");
+        }
+
+        let around = lib.dir.to_string_lossy().into_owned();
+        crate::scanner::scan_stopped_after(&mut lib.conn, root, &around, 1).unwrap();
+        let report = scan_all(&mut lib.conn).unwrap();
+
+        assert_eq!((report.files_added, report.files_missing, lib.rows()), (0, 0, 3));
+        let kept = live(&lib);
+        assert_eq!(kept.iter().map(|f| f.0).collect::<Vec<_>>(), ids);
+        assert!(kept.iter().all(|f| f.3 == Some(f.0 as f64)), "{kept:?}");
+    }
+
+    /// The same review: two copies with one name and size are never paired by a
+    /// scan, so only the merge can keep them apart.
+    #[test]
+    fn a_merge_keeps_two_copies_of_one_name_and_size_apart() {
+        let mut lib = Lib::new("merge-twins", &[("Shows/A/film.mkv", 41), ("Shows/B/film.mkv", 41)]);
+        stored_oddly(&mut lib);
+        let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        for f in ["Shows/A/film.mkv", "Shows/B/film.mkv"] {
+            std::fs::File::options().write(true).open(lib.dir.join(f)).unwrap().set_modified(time).unwrap();
+        }
+        scan_all(&mut lib.conn).unwrap();
+        let before = live(&lib);
+        merge(&mut lib).unwrap();
+        scan_all(&mut lib.conn).unwrap();
+        let after = live(&lib);
+        assert_eq!((after.len(), lib.rows()), (2, 2));
+        for (old, new) in before.iter().zip(&after) {
+            assert_eq!((old.0, old.3), (new.0, new.3));
+            assert_eq!(Path::new(&old.1).parent().unwrap().file_name(), Path::new(&new.1).parent().unwrap().file_name());
+        }
+    }
+
+    /// The folder was added in both writings (0.27.0 on Linux let it), so each
+    /// file has two rows: they become one, with the place from the one and the
+    /// decision from the other, whichever is older.
+    #[test]
+    fn a_merge_makes_one_row_of_two_for_one_file() {
+        let mut lib = Lib::new("merge-both", &[("Shows/one.mkv", 41), ("Shows/two.mkv", 42)]);
+        let odd = stored_oddly(&mut lib);
+        lib.conn
+            .execute("INSERT INTO library_roots (id, path, kind, added_at) VALUES (5, ?1, 'tv', 0)", [lib.path("Shows")])
+            .unwrap();
+        scan_all(&mut lib.conn).unwrap();
+        assert_eq!(lib.rows(), 4);
+        let odd_id = |lib: &Lib, name: &str| -> i64 {
+            let sql = "SELECT id FROM media_files WHERE root_id = 1 AND file_name = ?1";
+            lib.conn.query_row(sql, [name], |r| r.get(0)).unwrap()
+        };
+        let (old_one, new_one) = (odd_id(&lib, "one.mkv"), lib.id("Shows/one.mkv"));
+        let (old_two, new_two) = (odd_id(&lib, "two.mkv"), lib.id("Shows/two.mkv"));
+        assert!(old_one < new_one && old_two < new_two);
+        // One: decided on the newer row. Two: on neither, and the older is hidden.
+        crate::lifecycle::matched(&mut lib.conn, &[new_one], 7, Some(1.0), Some("manual: picked")).unwrap();
+        lib.conn.execute("UPDATE media_files SET missing = 1 WHERE id = ?1", [old_two]).unwrap();
+        lib.conn
+            .execute(
+                "INSERT INTO version_choice (kind, provider, provider_id, path, key, updated_at) VALUES ('series', 'tmdb', '46296', ?1, '', 0)",
+                [std::path::Path::new(&odd).join("one.mkv").to_string_lossy()],
+            )
+            .unwrap();
+
+        merge(&mut lib).unwrap();
+
+        assert_eq!(live(&lib).iter().map(|f| (f.0, f.3)).collect::<Vec<_>>(), vec![(old_two, Some(old_two as f64)), (new_one, Some(old_one as f64))]);
+        assert_eq!(state(&lib, new_one).1, Some(7), "the match made by hand");
+        assert_eq!((lib.id("Shows/one.mkv"), lib.id("Shows/two.mkv")), (new_one, old_two));
+        let chosen: String = lib.conn.query_row("SELECT path FROM version_choice", [], |r| r.get(0)).unwrap();
+        assert_eq!(chosen, lib.path("Shows/one.mkv"));
+        let report = scan_all(&mut lib.conn).unwrap();
+        assert_eq!((report.files_added, report.files_missing, lib.rows()), (0, 0, 2));
+    }
+
+    /// A path held by a file of a folder that is not part of the merge: nothing
+    /// is guessed and nothing changes.
+    #[test]
+    fn a_merge_onto_another_folders_file_changes_nothing() {
+        let mut lib = Lib::new("merge-taken", &[("Shows/one.mkv", 41), ("Shows/two.mkv", 42)]);
+        stored_oddly(&mut lib);
+        lib.conn.execute("INSERT INTO library_roots (id, path, kind, added_at) VALUES (9, '/elsewhere', 'tv', 0)", []).unwrap();
+        lib.conn
+            .execute(
+                "INSERT INTO media_files (root_id, path, parent_dir, file_name, extension, size_bytes,
+                     modified_at, first_seen_at, last_seen_at) VALUES (9, ?1, ?2, 'two.mkv', 'mkv', 42, 1, 1, 1)",
+                [lib.path("Shows/two.mkv"), lib.path("Shows")],
+            )
+            .unwrap();
+        let before = live(&lib);
+        let refused = merge(&mut lib).unwrap_err();
+        assert!(refused.contains("two.mkv"), "{refused}");
+        assert_eq!(live(&lib), before);
+        let roots: i64 = lib.conn.query_row("SELECT COUNT(*) FROM library_roots", [], |r| r.get(0)).unwrap();
+        assert_eq!(roots, 2);
+    }
+
+    /// Everything else kept by a file's path or folder goes along: a playlist's
+    /// entry, a Videos folder's sound choice for each person.
+    #[test]
+    fn a_merge_takes_playlists_and_folder_choices_along() {
+        let mut lib = Lib::new("merge-choices", &[("Shows/A/one.mkv", 41), ("Shows/B/two.mkv", 42)]);
+        stored_oddly(&mut lib);
+        let (id, path, dir, _) = live(&lib).into_iter().find(|f| f.1.ends_with("one.mkv")).unwrap();
+        lib.conn
+            .execute_batch(
+                "INSERT INTO profiles (id, name) VALUES (2, 'Other');
+                 INSERT INTO playlists (id, name, created_at, updated_at) VALUES (1, 'P', 0, 0);",
+            )
+            .unwrap();
+        lib.conn
+            .execute("INSERT INTO playlist_items (playlist_id, position, file_id, path) VALUES (1, 0, ?1, ?2)", params![id, path])
+            .unwrap();
+        lib.conn.execute("INSERT INTO video_prefs (profile_id, dir, audio_lang, updated_at) VALUES (2, ?1, 'fra', 0)", [&dir]).unwrap();
+        lib.conn.execute("INSERT INTO video_dismissed (profile_id, dir, dismissed_at) VALUES (1, ?1, 5)", [&dir]).unwrap();
+        merge(&mut lib).unwrap();
+        let one = |sql: &str| -> String { lib.conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(one("SELECT path FROM playlist_items"), lib.path("Shows/A/one.mkv"));
+        assert_eq!(one("SELECT dir FROM video_prefs WHERE profile_id = 2"), lib.path("Shows/A"));
+        assert_eq!(one("SELECT dir FROM video_dismissed WHERE profile_id = 1"), lib.path("Shows/A"));
+    }
+
+    /// An ordinary folder is written as the one around it writes it: not a byte
+    /// of its files' rows changes but which folder they belong to.
+    #[test]
+    fn an_ordinary_folder_merges_with_nothing_rewritten() {
+        let mut lib = Lib::new("merge-plain", &[("Shows/A/one.mkv", 41), ("Shows/two.mkv", 42)]);
+        lib.conn.execute("DELETE FROM library_roots WHERE id = 2", []).unwrap();
+        lib.conn
+            .execute_batch(
+                "CREATE TEMP TABLE touched (id INTEGER);
+                 CREATE TEMP TRIGGER t AFTER UPDATE OF path, parent_dir ON media_files
+                 BEGIN INSERT INTO touched VALUES (new.id); END;",
+            )
+            .unwrap();
+        let before = live(&lib);
+        merge(&mut lib).unwrap();
+        assert_eq!(live(&lib), before);
+        let touched: i64 = lib.conn.query_row("SELECT COUNT(*) FROM touched", [], |r| r.get(0)).unwrap();
+        assert_eq!(touched, 0);
+        let report = scan_all(&mut lib.conn).unwrap();
+        assert_eq!((report.files_added, report.files_missing, report.files_unchanged), (0, 0, 2));
     }
 
     /// A folder renamed while another goes: only the one really gone is said.

@@ -270,6 +270,15 @@ fn after_roots_read() {
     }
 }
 
+/// A scan of one folder that ended after the first `files` files were written,
+/// as when Skrin is closed between two batches.
+#[cfg(test)]
+pub(crate) fn scan_stopped_after(conn: &mut Connection, root_id: i64, root_path: &str, files: usize) -> rusqlite::Result<()> {
+    let mut seen = videos_under(root_path);
+    seen.truncate(files);
+    write_batch(conn, root_id, root_path, crate::util::now_secs(), &seen, &mut ScanReport::default())
+}
+
 /// Scan every configured root, updating `media_files` in place.
 pub fn scan_all(conn: &mut Connection) -> rusqlite::Result<ScanReport> {
     let started = std::time::Instant::now();
