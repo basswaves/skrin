@@ -76,7 +76,8 @@ export interface FilmStartPlayer {
     path: string | null;
     timePos: number | null;
     duration: number | null;
-    resumedFrom: number | null;
+    /** Where it was asked to open. Whether it stands there, only playing shows (playedPlace.ts). */
+    resumeAt: number | null;
   }): void;
   addSubtitlesBeside(path: string): Promise<void>;
   /** The title's remembered languages (useTracks). */
@@ -103,8 +104,8 @@ export type FilmToStart = Pick<
 >;
 
 /**
- * The resume point handed to the player with the load, kept for the toast
- * once the file opens. One per player; `startFilm` fills it, `fileOpened`
+ * The resume point handed to the player with the load, kept until the file
+ * opens. One per player; `startFilm` fills it, `fileOpened`
  * reads and empties it.
  */
 export interface PendingResume {
@@ -247,19 +248,17 @@ export async function fileOpened(
   }
   const open = now?.path ?? null;
   const pos = now?.position ?? null;
-  // The resume point went with the load; say so on screen. Opened at a share
-  // of the file: where that came to is the position.
-  // Unless the file has nothing there and the player stands at its end (playedPlace.ts).
+  // The resume point went with the load, by the second or as a share of the
+  // file. Not taken from the position: Media3 says the place it was asked for
+  // before it has been there, and mpv the end of a file that stops before it.
   const shareAt = pending.share !== null && now?.duration ? pending.share * now.duration : null;
-  const resumedFrom =
-    pending.seek ??
-    (pending.share === null ? null : pos !== null && shareAt !== null && pos > shareAt + 30 ? shareAt : pos);
+  const resumeAt = pending.seek ?? shareAt;
   pending.seek = null;
   pending.share = null;
   // Open *before* the rest, not after. Everything below is per-file polish —
   // track languages, frame timing, chapters — and any one of them throwing
   // must not leave the file unable to offer a Skip button.
-  player.opened({ path: open, timePos: pos, duration: now?.duration ?? null, resumedFrom });
+  player.opened({ path: open, timePos: pos, duration: now?.duration ?? null, resumeAt });
 
   // Before the remembered languages choose: they choose among these too.
   if (open) await player.addSubtitlesBeside(open);

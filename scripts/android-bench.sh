@@ -888,21 +888,26 @@ check_keepon() {
 
 # The stored position, by file id: the `play` call ignores resumeAt, and below about a
 # third of a very short clip it opens at 0, which reads as a fast resume.
+# What the notice in the corner says now: "Resumed from ...", or nothing.
+resume_said() { page eval "document.querySelector('.resume-toast span')?.textContent ?? 'nothing'" 2>/dev/null | tr -d '"'; }
+
 check_resume() {
-  local row at low high pos line
+  local row at low high pos line said
   copy_ready
   row="$(kit_file "Kit Clip")"; [ -n "$row" ] || { fail "resume: no clip in the library"; return; }
   for at in 59.9 59.9 60.0 60.0; do
     page eval "window.__TAURI_INTERNALS__.invoke('save_progress',{fileId:${row%%|*},positionSecs:$at,durationSecs:120,creditsStart:null,leaving:false}).then(()=>'ok')" >/dev/null
     open_film "$row" || { fail "resume at $at: no first frame"; leave_film; continue; }
     line="$(first_frame_line)"
-    sleep 2
+    sleep 1
+    said="$(resume_said)"
+    sleep 1
     pos="$(position)"
     low=$(python3 -I -c "print(int($at//10*10))"); high=$(( low + 12 ))
-    if [ "${pos:-0}" -ge "$low" ] && [ "${pos:-0}" -le "$high" ]; then
-      pass "resume at $at: playing at ${pos} s (keyframe $low), first frame: $line"
+    if [ "${pos:-0}" -ge "$low" ] && [ "${pos:-0}" -le "$high" ] && [ "${said#Resumed from }" != "$said" ]; then
+      pass "resume at $at: playing at ${pos} s (keyframe $low), said \"$said\", first frame: $line"
     else
-      fail "resume at $at: playing at ${pos:-?} s, wanted $low to $high; first frame: $line"
+      fail "resume at $at: playing at ${pos:-?} s, wanted $low to $high; said \"$said\"; first frame: $line"
     fi
     leave_film
   done
@@ -1047,8 +1052,10 @@ reconfig_undo() { # also at the end of a check that was stopped half way
 
 # Films that are not whole: one that stops at a fifth of its size, index and all, and one with
 # 300 KB of nothing at about 15 s. What is there must play, and the second go on after it.
+# The first, with a place kept beyond what it can be opened at, starts over: it must not say
+# that it resumed, and must keep the place.
 check_broken() {
-  local row a b
+  local row a b said kept
   lib_prepare clips >/dev/null
   # A library that already has the older clips answers before the scan has reached these.
   for _ in $(seq 1 45); do
@@ -1063,6 +1070,17 @@ check_broken() {
     else fail "broken: the film with its end missing stands at ${a:-?} s, then ${b:-?}"; fi
   else fail "broken: the film with its end missing shows no picture; $(dev_q logcat -d -s Kinema:W | tail -1)"; fi
   leave_film
+  page eval "window.__TAURI_INTERNALS__.invoke('save_progress',{fileId:${row%%|*},positionSecs:60,durationSecs:120,creditsStart:null,leaving:false}).then(()=>'ok')" >/dev/null
+  if open_film "$row"; then
+    said=""
+    for _ in 1 2 3 4 5 6; do said="$said$(resume_said) "; sleep 0.5; done
+    b="$(position)"
+    leave_film; sleep 1
+    kept="$(page eval "window.__TAURI_INTERNALS__.invoke('get_progress',{fileId:${row%%|*}}).then(p=>Math.round(p.position_secs))")"
+    if [ "${b:-99}" -lt 30 ] && [ "${said#*Resumed}" = "$said" ] && [ "$kept" = 60 ]; then
+      pass "broken: with no index it starts over ($b s), does not say it resumed, and keeps the place ($kept s)"
+    else fail "broken: resumed with no index: at ${b:-?} s, said \"$said\", kept ${kept:-?} s of 60"; fi
+  else fail "broken: the film with its end missing did not open at its place"; leave_film; fi
   row="$(kit_file "Kit Damaged")"; [ -n "$row" ] || { fail "broken: no damaged clip in the library"; return; }
   if open_film "$row"; then
     sleep 27; a="$(position)"; sleep 4; b="$(position)"

@@ -6043,3 +6043,14 @@ be reported missing, and a file kept as unreadable. Decided:
 - A scan reads one file at a time and waits between two while a film plays, so
   a film meets at most the one read that was already going, normally a fraction
   of a second.
+
+### "Resumed from" waits until the film plays (2026-12-26)
+
+It was said from the place asked for, which no engine confirms: Media3 repeats
+that place before it has been there, then starts a film without an index over,
+and mpv stands at the whole length of a cut MP4. So "not yet known" and "not
+there" are told apart by playing: two positions in a row that move on
+(`playedPlace.ts`). From the place, or up to 15 s before it (a keyframe) or 30 s
+after it (a share of the length), it resumed; anywhere else nothing is said and
+the place is kept, as before. The price is that a film opened paused says it
+when it is played.

@@ -37,7 +37,7 @@ describe('what stops the Up next count', () => {
 
   it('going back reopens the file, so its next end is handled again', () => {
     let s = reduce(initialSession('a.mkv'), { type: 'file-loaded' });
-    s = reduce(s, { type: 'opened', path: 'a.mkv', timePos: 0, duration: 100, resumedFrom: null });
+    s = reduce(s, { type: 'opened', path: 'a.mkv', timePos: 0, duration: 100 });
     s = reduce(s, { type: 'eof' });
     expect(s.ended).toBe(true);
     s = reduce(s, { type: 'reopen' });

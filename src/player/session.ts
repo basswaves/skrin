@@ -92,7 +92,9 @@ export type Event =
    * is what mpv says it has open; a mismatch means the event belonged to the
    * outgoing file.
    */
-  | { type: 'opened'; path: string | null; timePos: number | null; duration: number | null; resumedFrom: number | null }
+  | { type: 'opened'; path: string | null; timePos: number | null; duration: number | null }
+  /** The film plays from the place it was asked to resume at (playedPlace.ts). */
+  | { type: 'resumed'; from: number }
   | { type: 'playback-restart'; at?: number }
   /** No first frame in time — a file with no video, or an event that never came. */
   | { type: 'cover-timeout' }
@@ -239,8 +241,10 @@ export function reduce(state: Session, event: Event): Session {
         open: true,
         timePos: event.timePos ?? 0,
         duration: event.duration,
-        resumedFrom: event.resumedFrom,
       };
+
+    case 'resumed':
+      return state.open && !state.ended ? { ...state, resumedFrom: event.from } : state;
 
     case 'playback-restart':
       // Only after `file-loaded`: a restart belonging to the outgoing file

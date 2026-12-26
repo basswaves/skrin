@@ -25,7 +25,7 @@ function openOn(path = A): Session {
   return run(
     initialSession(path),
     { type: 'file-loaded' },
-    { type: 'opened', path, timePos: 100, duration: 1400, resumedFrom: null }
+    { type: 'opened', path, timePos: 100, duration: 1400 }
   );
 }
 
@@ -56,13 +56,13 @@ describe('opening a file', () => {
     const s = run(
       initialSession(B),
       { type: 'file-loaded' },
-      { type: 'opened', path: A, timePos: 1390, duration: 1400, resumedFrom: null }
+      { type: 'opened', path: A, timePos: 1390, duration: 1400 }
     );
     expect(s.open).toBe(false);
     expect(s.timePos).toBeNull();
 
     // B's own events still open it.
-    const t = run(s, { type: 'opened', path: B, timePos: 0, duration: 1500, resumedFrom: null });
+    const t = run(s, { type: 'opened', path: B, timePos: 0, duration: 1500 });
     expect(t.open).toBe(true);
     expect(t.duration).toBe(1500);
   });
@@ -73,17 +73,19 @@ describe('opening a file', () => {
       path: A,
       timePos: 0,
       duration: 1400,
-      resumedFrom: null,
     });
     expect(s.open).toBe(false);
   });
 
-  it('records where it resumed from, until the toast has shown', () => {
-    const s = run(
+  it('says where it resumed from once it plays from there, until the toast has shown', () => {
+    expect(run(initialSession(A), { type: 'resumed', from: 311 }).resumedFrom).toBeNull();
+    const opened = run(
       initialSession(A),
       { type: 'file-loaded' },
-      { type: 'opened', path: A, timePos: 311, duration: 1400, resumedFrom: 311 }
+      { type: 'opened', path: A, timePos: 311, duration: 1400 }
     );
+    expect(opened.resumedFrom).toBeNull();
+    const s = run(opened, { type: 'resumed', from: 311 });
     expect(s.resumedFrom).toBe(311);
     expect(run(s, { type: 'resume-shown' }).resumedFrom).toBeNull();
   });
@@ -182,7 +184,7 @@ describe('samePath', () => {
     (path) => {
       const wanted = '/Films/a.mkv';
       const pending = run(initialSession(wanted), { type: 'file-loaded' });
-      const late = { type: 'opened', path, timePos: 123, duration: 900, resumedFrom: null } as const;
+      const late = { type: 'opened', path, timePos: 123, duration: 900 } as const;
       expect(reduce(pending, late)).toBe(pending);
       expect(reduce(pending, { ...late, path: wanted }).open).toBe(true);
     }

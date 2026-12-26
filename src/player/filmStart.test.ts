@@ -313,18 +313,31 @@ describe('the file is open', () => {
       'setChapters',
     ]);
     expect(s.opened).toEqual([
-      { path: 'C:\\films\\a.mkv', timePos: 311, duration: 1400, resumedFrom: 311 },
+      { path: 'C:\\films\\a.mkv', timePos: 311, duration: 1400, resumeAt: 311 },
     ]);
     expect(pending).toEqual({ seek: null, share: null });
     expect(s.chapters).toEqual([[{ time: 0, title: 'One' }]]);
   });
 
-  it('opened at a share: the resume point is where that came to', async () => {
+  it('opened at a share: the resume point is that share of its length', async () => {
     const s = standIn({ open: { path: 'C:/films/A.MKV', position: 560, duration: 1400 } });
     await fileOpened('C:\\films\\a.mkv', s.player, { seek: null, share: 0.4 });
     expect(s.opened).toEqual([
-      { path: 'C:/films/A.MKV', timePos: 560, duration: 1400, resumedFrom: 560 },
+      { path: 'C:/films/A.MKV', timePos: 560, duration: 1400, resumeAt: 560 },
     ]);
+  });
+
+  it('a share is a place in the film, wherever the player says it stands', async () => {
+    const share = { seek: null, share: 0.4 };
+    for (const position of [0, 1400, null]) {
+      const s = standIn({ open: { path: 'C:\\films\\a.mkv', position, duration: 1400 } });
+      await fileOpened('C:\\films\\a.mkv', s.player, { ...share });
+      expect(s.opened).toMatchObject([{ resumeAt: 560 }]);
+    }
+    // No length, no place.
+    const s = standIn({ open: { path: 'C:\\films\\a.mkv', position: 0, duration: null } });
+    await fileOpened('C:\\films\\a.mkv', s.player, { ...share });
+    expect(s.opened).toMatchObject([{ resumeAt: null }]);
   });
 
   it("the last episode's file-loaded is left alone", async () => {
@@ -358,7 +371,7 @@ describe('the file is open', () => {
     const warn = quiet();
     const s = standIn({ fails: { nowPlaying: new Error('no') } });
     await fileOpened('C:\\films\\a.mkv', s.player, noPendingResume());
-    expect(s.opened).toEqual([{ path: null, timePos: null, duration: null, resumedFrom: null }]);
+    expect(s.opened).toEqual([{ path: null, timePos: null, duration: null, resumeAt: null }]);
     warn.mockRestore();
   });
 });

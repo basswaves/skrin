@@ -83,10 +83,42 @@ describe('whether the end is the film’s', () => {
   });
 });
 
+describe('whether it resumed', () => {
+  it('is said once, when the film plays from its place or a keyframe before it', () => {
+    for (const first of [600, 588]) {
+      const watch = playing(600, first);
+      // The place it was asked for is not yet the place it plays from.
+      expect(watch.resumed()).toBeNull();
+      watch.position(first + 0.25);
+      expect(watch.resumed()).toBe(600);
+      watch.position(first + 0.5);
+      expect(watch.resumed()).toBeNull();
+    }
+  });
+
+  it('is never said of a film that started over, not even when it gets there', () => {
+    const watch = playing(600, 600, 0, 0.25, 0.5);
+    for (let at = 1; at <= 602; at += 1) watch.position(at);
+    expect(watch.resumed()).toBeNull();
+    // A place near the start is not the start.
+    expect(playing(10, 0, 0.25).resumed()).toBeNull();
+    expect(playing(null, 0, 0.25).resumed()).toBeNull();
+  });
+
+  it('is not said of a place the person jumped to first, or of the end of a cut file', () => {
+    const watch = playing(600, 600);
+    watch.asked();
+    watch.position(900);
+    watch.position(900.25);
+    expect(watch.resumed()).toBeNull();
+    expect(playing(600, 1500, 1500).resumed()).toBeNull();
+  });
+});
+
 describe('the session of a file that stopped early', () => {
   const open = (): Session => {
     let s = reduce(initialSession('a.mkv'), { type: 'file-loaded' });
-    s = reduce(s, { type: 'opened', path: 'a.mkv', timePos: 0, duration: 120, resumedFrom: null });
+    s = reduce(s, { type: 'opened', path: 'a.mkv', timePos: 0, duration: 120 });
     return s;
   };
   const early = { from: 41.8, at: 41.8, place: 10 };

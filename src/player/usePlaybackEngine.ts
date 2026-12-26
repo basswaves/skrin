@@ -187,7 +187,7 @@ export function usePlaybackEngine({
 }) {
   /** How many of FALLBACKS have been tried for the file that is open. */
   const audioFallback = useRef(0);
-  /** The resume point handed to mpv with the load, for the toast once it opens. */
+  /** The resume point handed to the player with the load, until it opens. */
   const pending = useRef<PendingResume>(noPendingResume());
   /** The library file being opened, for what its probe knows when mpv has let the file go. */
   const openingFileId = useRef<number | null>(null);
@@ -268,8 +268,8 @@ export function usePlaybackEngine({
       openFile,
       matchScreen: () => canMatch() ? matchScreen() : Promise.resolve(),
       nowPlaying,
-      opened: (info) => {
-        playedPlace.opened(info.resumedFrom);
+      opened: ({ resumeAt, ...info }) => {
+        playedPlace.opened(resumeAt);
         dispatch({ type: 'opened', ...info });
       },
       addSubtitlesBeside,
@@ -486,8 +486,11 @@ export function usePlaybackEngine({
       if (event.type === 'paused') dispatch({ type: 'pause', value: event.value });
       if (event.type === 'waiting') dispatch({ type: 'waiting', value: event.value });
       if (event.type === 'position') {
-        if (event.value !== null) playedPlace.position(event.value);
-        dispatch({ type: 'time-pos', value: event.value });
+        const { value } = event;
+        if (value !== null) playedPlace.position(value);
+        dispatch({ type: 'time-pos', value });
+        const from = playedPlace.resumed();
+        if (from !== null) dispatch({ type: 'resumed', from });
       }
       if (event.type === 'duration') dispatch({ type: 'duration', value: event.value });
       // The real end-of-playback signal while keep-open holds the last frame.

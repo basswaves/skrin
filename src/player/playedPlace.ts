@@ -22,6 +22,8 @@ const NEAR_END_SECS = 5;
 const PLAYED_STEP_SECS = 5;
 /** A film opened at its place plays from there, or a keyframe before it; further back, it did not take the place. */
 const RESUMED_NEAR_SECS = 15;
+/** Or a little past it, where the place was a share of a length; further on, it stands at the end. */
+const RESUMED_PAST_SECS = 30;
 
 export interface PlayedPlace {
   /** A film opened, at a resume point or from the start. */
@@ -35,6 +37,11 @@ export interface PlayedPlace {
   hasPlayed(): boolean;
   /** What to keep as the place, for the position on screen. */
   toKeep(shown: number): number;
+  /**
+   * The resume point, once: when the film is found to play from there. Null
+   * while that is not known, and for good when it plays from elsewhere.
+   */
+  resumed(): number | null;
 }
 
 export function createPlayedPlace(): PlayedPlace {
@@ -45,6 +52,8 @@ export function createPlayedPlace(): PlayedPlace {
   let unproven = false;
   /** It started over by itself instead: the resume point stays until it is reached. */
   let behind = false;
+  /** The resume point it plays from, until it has been said. */
+  let from: number | null = null;
   return {
     opened(start) {
       place = start ?? 0;
@@ -52,6 +61,7 @@ export function createPlayedPlace(): PlayedPlace {
       played = false;
       unproven = start !== null && start > 0;
       behind = false;
+      from = null;
     },
     asked() {
       unproven = false;
@@ -59,7 +69,12 @@ export function createPlayedPlace(): PlayedPlace {
     },
     position(value) {
       if (last !== null && value > last && value - last < PLAYED_STEP_SECS) {
-        if (unproven && !played) behind = value < place - RESUMED_NEAR_SECS;
+        if (unproven && !played) {
+          behind = value < place - RESUMED_NEAR_SECS;
+          // Half of a place near the start: the start itself is not near it.
+          const near = value >= place - Math.min(RESUMED_NEAR_SECS, place / 2);
+          if (near && value <= place + RESUMED_PAST_SECS) from = place;
+        }
         played = true;
         if (!unproven || !behind || value >= place) {
           place = value;
@@ -71,6 +86,11 @@ export function createPlayedPlace(): PlayedPlace {
     place: () => place,
     hasPlayed: () => played,
     toKeep: (shown) => (unproven ? place : shown),
+    resumed() {
+      const said = from;
+      from = null;
+      return said;
+    },
   };
 }
 
