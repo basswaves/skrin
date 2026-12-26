@@ -1021,7 +1021,7 @@ check_start() {
 # nothing. Only Android sees the blank window. One OK must get a new process
 # and a real picture, with the failed start in the log of the new one.
 check_blankstart() {
-  local before after="" reason="restart offered: page answered" colours
+  local before after="" reason="restart offered: page answered" colours first steps
   is_real_device && die "blankstart is for an emulator only"
   start_real
   before="$(pid_of_app "$PKG")"
@@ -1031,14 +1031,19 @@ check_blankstart() {
     dev_q shell run-as "$PKG" cat start-steps.txt | grep -q "$reason" && break
     sleep 1
   done
-  dev_q shell run-as "$PKG" cat start-steps.txt | grep -q "$reason" ||
+  steps="$(dev_q shell run-as "$PKG" cat start-steps.txt)"
+  [[ "$steps" == *"$reason"* ]] ||
     { fail "blankstart: Android did not offer a restart"; return; }
+  first="${steps%% *}"
   sleep 2
   adb_dev shell input keyevent 23
   for _ in $(seq 1 60); do
     after="$(pid_of_app "$PKG")"
     if [ -n "$after" ] && [ "$after" != "$before" ]; then
-      if dev_q shell run-as "$PKG" cat start-steps.txt | grep -q ' drawn$'; then
+      # Android announces the new process before onCreate replaces the old
+      # "drawn" file. A previous run can even have the same reason in its log.
+      steps="$(dev_q shell run-as "$PKG" cat start-steps.txt)"
+      if [[ "${steps%% *}" != "$first" && "$steps" == *" drawn"* ]]; then
         dev_q shell run-as "$PKG" cat logs/app.log | grep -q "$reason" ||
           { fail "blankstart: the new log lost the reason"; return; }
         sleep 5
@@ -1051,7 +1056,7 @@ check_blankstart() {
     fi
     sleep 1
   done
-  fail "blankstart: no picture after OK (process $before to $after)"
+  fail "blankstart: no new draw with the reason kept after OK (process $before to $after)"
 }
 
 # Android changes something about the screen mid-film (a phone unfolded, another resolution):
