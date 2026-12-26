@@ -53,10 +53,11 @@ main{padding-top:44px}.lead a{color:var(--text)}.stage{display:grid;grid-templat
   <section class="wrap stage">
     <div><h2>Next.</h2><p class="lead">Roughly in this order.</p></div>
     <div class="faq">
-      <details><summary>Right every evening</summary><div class="a"><p>First, what is wrong today: a film that plays without its times and its seek bar, a skip that lands in the wrong place, a half-copied film that counts as watched, a line in the playback details that says more than Skrin knows. What is already repaired is in the <a href="https://github.com/basswaves/skrin/blob/master/CHANGELOG.md">changelog</a> under <em>Unreleased</em>.</p></div></details>
+      <details><summary>Right every evening</summary><div class="a"><p>First, what is wrong today: a film that plays without its times and its seek bar, a skip that lands in the wrong place, a half-copied film that counts as watched, a line in the playback details that says more than Skrin knows. What is already repaired is in the <a href="https://github.com/basswaves/skrin/blob/master/CHANGELOG.md">changelog</a> under <em>Unreleased</em>. After that, a film will pause by itself when the computer is locked or goes to sleep, instead of playing on with nobody watching.</p></div></details>
       <details><summary>Your own subtitle files</summary><div class="a"><p>Subtitles in a <code>Subs</code> folder beside the film will be found, as Kodi and VLC find them, and a film will no longer be able to take the subtitles of another film in the same folder with a similar name. And for the file no rule can place: open a subtitle file yourself, or drop it on the player, on Windows and Linux.</p></div></details>
       <details><summary>Ready for newcomers</summary><div class="a"><p>Today Windows asks whether to run Skrin, because the download is not code-signed. <b>The Microsoft Store</b> should have a copy that installs without that question and is kept up to date by the Store; a trial of it comes first, to see what works there. The free signing service for open-source projects has been asked as well, for the direct download, which stays.</p></div></details>
       <details><summary>New films appear by themselves</summary><div class="a"><p>Today Skrin looks through your folders when it starts and when you press Scan now. A film copied to the computer while Skrin is open should be there almost at once. On a network drive that can depend on the drive: at the latest it is there when you come back to Skrin. A sleeping drive is left asleep, and a film that plays is never disturbed. A folder dropped on the window will be offered to the library.</p></div></details>
+      <details><summary>Your languages, in your order</summary><div class="a"><p>Today you choose one language for the sound and one for the subtitles. You will be able to name several, in the order you want them: Spanish, else Portuguese, else English. What you pick for one film or show still comes first.</p></div></details>
       <details><summary>Translations</summary><div class="a"><p>The interface's text gathered in one place, then translated by people who speak the language.</p></div></details>
       <details><summary>No spoilers</summary><div class="a"><p>A choice, for each profile, to hide the pictures and descriptions of episodes you have not seen yet, and their names too if you like. The next episode to watch keeps its name.</p></div></details>
       <details><summary>The living room</summary><div class="a"><p>Small things for the sofa: wake a sleeping network drive when you press Play, a sleep timer, a quiet screen of your own films when nobody is choosing, starting with the PC straight into the TV view, long lists that speed up while a button is held, a row of your shows' coming episodes, and old Windows Media Center recordings.</p></div></details>
@@ -99,12 +100,12 @@ main{padding-top:44px}.lead a{color:var(--text)}.stage{display:grid;grid-templat
       <p>Finished, not out yet</p>
       <ul>
         <li>Up next can be turned off</li>
+        <li>Playback details no longer says &quot;Playing smoothly.&quot; while the film judders</li>
+        <li>Playback details no longer cuts off what it says about the picture's size</li>
+        <li>An ordinary film is no longer taken for 3D because of a word in its name</li>
         <li>A film that stops early is no longer marked as watched</li>
         <li>A 10-second skip is about 10 seconds</li>
-        <li>A video file that lists a second picture track with nothing in it is no longer read from end to end</li>
-        <li>Linux: a film no longer stands still for good after a change of sound track</li>
-        <li>Reading a file's details gives up on time when the drive has dropped out</li>
-        <li><a href="https://github.com/basswaves/skrin/blob/master/CHANGELOG.md">and 23 more</a></li>
+        <li><a href="https://github.com/basswaves/skrin/blob/master/CHANGELOG.md">and 32 more</a></li>
       </ul>
     </div>
     <div class="rel">

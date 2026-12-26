@@ -19,7 +19,8 @@ equipment allows is what Skrin is, so that work follows close behind.
 its times and its seek bar, a skip that lands in the wrong place, a half-copied
 film that counts as watched, a line in the playback details that says more than
 Skrin knows. What is already repaired is in the [changelog](../CHANGELOG.md)
-under *Unreleased*.
+under *Unreleased*. After that, a film will pause by itself when the computer is
+locked or goes to sleep, instead of playing on with nobody watching.
 
 **Your own subtitle files.** Subtitles in a `Subs` folder beside the film will be
 found, as Kodi and VLC find them, and a film will no longer be able to take the
@@ -38,6 +39,11 @@ it starts and when you press Scan now. A film copied to the computer while Skrin
 is open should be there almost at once. On a network drive that can depend on the
 drive: at the latest it is there when you come back to Skrin. A sleeping drive is
 left asleep, and a film that plays is never disturbed. A folder dropped on the window will be offered to the library.
+
+**Your languages, in your order.** Today you choose one language for the sound and
+one for the subtitles. You will be able to name several, in the order you want
+them: Spanish, else Portuguese, else English. What you pick for one film or show
+still comes first.
 
 **Translations.** The interface's text gathered in one place, then translated by
 people who speak the language.
