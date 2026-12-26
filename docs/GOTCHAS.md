@@ -574,6 +574,21 @@ for a slow drive, so it cannot tell the two apart. **Do:** set `aid` through `ch
 each change whether the film stands still and seeks to where it is (stuckSwitch.ts). And read a report's timeline before
 calling a low position slow.
 
+### After a change of sound track the film can play on in silence, for minutes (mpv 0.42; 2026-12-26)
+
+Only in films with two Dolby Vision layers (profile 7). mpv cannot go back in the file for the new track there ("can't
+issue refresh seek" in mpv.log, mpv issue 18869) and takes it from where it had read to: silence until everything read
+ahead has played. The track list says the new track is chosen, so it looks right; only `audio-pts` (nothing) tells.
+Not seen with mpv 0.37 and 0.40 on Linux. The sign is in `demuxer-cache-state`: the audio stream's `reader-pts` far
+ahead of `time-pos`. With the film read to its end the stream is missing instead, just as for a sound track that is
+over. `stuckSwitch.ts` lines the sound up again, and every part of how has bitten:
+
+- `demuxer-seekable-cache=no`, then `seek <place> absolute+exact`. A **relative** seek, or `drop-buffers` first, jumps
+  elsewhere in the film.
+- **The first seek can do nothing.** With nothing left to read mpv's reader sleeps and has not heard of the setting; the
+  seek is answered from the read-ahead and only wakes it. The second one works. So look, and seek again if need be.
+- Put the setting back to `auto` whatever happens, or the next film loses its quick skips back.
+
 ## Tauri
 
 ### The asset protocol needs a **Cargo feature**, not just config

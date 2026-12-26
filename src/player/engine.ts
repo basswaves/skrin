@@ -64,7 +64,7 @@ import * as media3 from './media3';
 import { VOLUME_MAX, VOLUME_NORMAL } from './volume';
 import type { Film } from './displayMode';
 import type { FileState } from './session';
-import { freeStuckSwitch } from './stuckSwitch';
+import { bringSoundBack, freeStuckSwitch, LINE_UP_MS, soundAstray } from './stuckSwitch';
 
 /** Whether this system plays through Media3 rather than mpv. */
 export const isMedia3 = () => capabilitiesNow()?.engine === 'media3';
@@ -512,6 +512,7 @@ export async function openFile(
 ): Promise<void> {
   if (isMedia3()) return media3.open(path, start, share);
   const wanted = newWish();
+  soundTurn += 1;
   // The one error Skrin answers with is a drive that does not answer
   // (disc.rs): said as it is, rather than opening a file mpv cannot read.
   const source = await invoke<DiscSource>('disc_source', { path, size: kept?.size ?? null }).catch(
@@ -612,6 +613,7 @@ export async function stopPlayback(): Promise<void> {
   if (isMedia3()) return media3.stop();
   // A film still waiting for its drive is not wanted any more either.
   newWish();
+  soundTurn += 1;
   await command('stop');
 }
 
@@ -975,19 +977,78 @@ export async function readTracks(): Promise<Track[]> {
  */
 export async function chooseTrack(kind: 'audio' | 'sub', id: number): Promise<void> {
   if (isMedia3()) return media3.selectTrack(kind, id);
-  await setText(kind === 'audio' ? 'aid' : 'sid', String(id));
-  if (kind === 'audio') void watchSwitch();
+  if (kind === 'sub') return setText('sid', String(id));
+  const mine = ++soundTurn;
+  // Silent already because the last change went wrong counts as sound.
+  soundRan = (watchingSound > 0 && soundRan) || (await readProperty('audio-pts')) !== null;
+  await setText('aid', String(id));
+  void watchSwitch();
+  void watchSound(() => mine === soundTurn);
 }
+
+/** Films opened or closed and sound tracks chosen so far: a watch of the sound ends at the next. */
+let soundTurn = 0;
+/** There was sound before the track was changed: a track that had ended is no fault. */
+let soundRan = false;
+let watchingSound = 0;
+/**
+ * While the sound is lined up, and a while after, a film that stands still is
+ * on its way and not stuck: `freeStuckSwitch`'s relative seek would jump back,
+ * also when the next track is chosen meanwhile.
+ */
+let liningUpUntil = 0;
+const pause = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms));
 
 /** mpv can stand still for good after a change of sound track (stuckSwitch.ts). */
 async function watchSwitch(): Promise<void> {
   const freed = await freeStuckSwitch({
-    held: () => readProperty('paused-for-cache'),
+    held: async () => (performance.now() < liningUpUntil ? null : readProperty('paused-for-cache')),
     position: () => readProperty('time-pos'),
     nudge: () => command('seek', [0, 'relative+exact']),
-    wait: (ms) => new Promise((done) => window.setTimeout(done, ms)),
+    wait: pause,
   }).catch(() => false);
   if (freed) console.warn('audio: the film stood still after the change of track; sought to where it was');
+}
+
+/** Or play on without sound until the read-ahead is used up (stuckSwitch.ts). */
+async function watchSound(still: () => boolean): Promise<void> {
+  watchingSound += 1;
+  const linedUp = await bringSoundBack({
+    still,
+    jumps: () => seeks,
+    look: async () => {
+      const [paused, held, position, sound, cache, output, profile] = await Promise.all([
+        readProperty('pause'),
+        readProperty('paused-for-cache'),
+        readProperty('time-pos'),
+        readProperty('audio-pts'),
+        readProperty('demuxer-cache-state'),
+        readProperty('current-ao'),
+        readProperty('current-tracks/video/dolby-vision-profile'),
+      ]);
+      return {
+        running: paused === false && held === false,
+        position,
+        sound,
+        // Two layers are what the fault needs (profile 7).
+        astray: soundAstray(cache, position, soundRan && profile === 7),
+        output: output !== null,
+      };
+    },
+    canLineUp: async () => (await readProperty('demuxer-seekable-cache')) === 'auto',
+    setReadAhead: async (use) => {
+      liningUpUntil = performance.now() + LINE_UP_MS;
+      await setText('demuxer-seekable-cache', use ? 'auto' : 'no');
+    },
+    seekTo: (seconds) => command('seek', [seconds, 'absolute+exact']),
+    wait: pause,
+    now: () => performance.now(),
+  }).catch((e) => {
+    console.warn('audio: the sound could not be lined up after the change of track', e);
+    return false;
+  });
+  watchingSound -= 1;
+  if (linedUp) console.warn('audio: no sound after the change of track; read again from where the film was');
 }
 
 /**

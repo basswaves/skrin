@@ -92,6 +92,8 @@ export const MPV_PROPERTIES = {
   },
   'demuxer-cache-duration': { read: 'double' },
   'demuxer-cache-state': { read: 'string' },
+  /** no / yes / auto; off for the moment it takes to line up the sound (stuckSwitch.ts). */
+  'demuxer-seekable-cache': { read: 'string', set: true },
   'display-fps': { read: 'double' },
   'display-fps-override': { read: 'double', set: true },
   'display-height': { read: 'int64' },
