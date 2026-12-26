@@ -6054,3 +6054,8 @@ there" are told apart by playing: two positions in a row that move on
 after it (a share of the length), it resumed; anywhere else nothing is said and
 the place is kept, as before. The price is that a film opened paused says it
 when it is played.
+
+A title's page can still say "Resume from" for a file replaced since the last
+scan, where Play starts over. Only the drive knows, and a look at it from the
+page once made Play itself be refused on a sleeping drive, or lose the place.
+A wrong word until the next scan is the smaller fault.

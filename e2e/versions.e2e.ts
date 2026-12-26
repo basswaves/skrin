@@ -141,6 +141,29 @@ test('Version by mouse, and the list in Settings → Library', async ({ page }) 
   await expect(page.locator('.duplicates')).toContainText('1080p · 9.0 GB');
 });
 
+test('another version: the old one\'s "Resume from" is gone at once, not when the answer comes', async ({ page }) => {
+  await open(page);
+  // The 4K file was left at 40:00, the 1080p one never opened.
+  await page.evaluate(async () => {
+    const [mock, player] = await Promise.all([
+      import(/* @vite-ignore */ '/src/dev/mock/state.ts' as string),
+      import(/* @vite-ignore */ '/src/player/api.ts' as string),
+    ]);
+    const file = mock.files.find((f: { path: string }) => f.path.includes('Example.Film.2017'));
+    await player.saveProgress(file.id, 2400, 6000);
+  });
+  await page.getByRole('button', { name: 'Movies' }).first().click();
+  await page.locator('.search .card', { hasText: 'Example Film' }).first().click();
+  await expect(page.getByRole('button', { name: 'Resume from 40:00' })).toBeVisible();
+  await version(page);
+  await page.evaluate(() => localStorage.setItem('kinemaMockSlowProgress', '60000'));
+  await fromMore(page, 'Version');
+  await page.getByRole('dialog', { name: 'Version' }).getByRole('button', { name: /^1080p/ }).click();
+  expect(await version(page)).toContain('1080p');
+  await expect(page.getByRole('button', { name: /Resume from/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});
+
 test('a film in one file has no Version button and Settings no list', async ({ page }) => {
   await open(page, false);
   await filmPage(page);

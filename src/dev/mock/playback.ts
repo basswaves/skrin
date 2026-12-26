@@ -20,27 +20,34 @@ import {
 } from './state';
 import type { Handler } from './state';
 
+function progressOf(fileId: number): Progress | null {
+  const row = playback.get(fileId);
+  if (!row) {
+    // As playback.rs `kept_by_path`: the place kept by its path, no drive asked.
+    const path = files.find((f) => f.id === fileId)?.path ?? '';
+    const at = [...looseProgress.keys()].find((kept) => samePlace(kept, path));
+    const kept = at === undefined ? undefined : looseProgress.get(at);
+    return kept
+      ? { position_secs: kept.position, duration_secs: kept.duration, completed: false, kept_size: 1 }
+      : null;
+  }
+  return row
+    ? {
+        position_secs: row.position,
+        duration_secs: row.duration,
+        completed: row.completed,
+        fraction: row.fraction ?? null,
+      }
+    : null;
+}
+
 export const playbackHandlers: Record<string, Handler> = {
   // playback
-  get_progress: (a): Progress | null => {
-    const row = playback.get(num(a, 'fileId'));
-    if (!row) {
-      // As playback.rs `kept_by_path`: the place kept by its path, no drive asked.
-      const path = files.find((f) => f.id === num(a, 'fileId'))?.path ?? '';
-      const at = [...looseProgress.keys()].find((kept) => samePlace(kept, path));
-      const kept = at === undefined ? undefined : looseProgress.get(at);
-      return kept
-        ? { position_secs: kept.position, duration_secs: kept.duration, completed: false, kept_size: 1 }
-        : null;
-    }
-    return row
-      ? {
-          position_secs: row.position,
-          duration_secs: row.duration,
-          completed: row.completed,
-          fraction: row.fraction ?? null,
-        }
-      : null;
+  // `kinemaMockSlowProgress` (ms) answers late, as a busy database does.
+  get_progress: (a) => {
+    const answer = progressOf(num(a, 'fileId'));
+    const slow = Number(flag('kinemaMockSlowProgress') ?? 0) || 0;
+    return slow ? new Promise((resolve) => window.setTimeout(() => resolve(answer), slow)) : answer;
   },
   short_recording: () => null,
   trakt_resume_sync: () => traktResumeSync(),

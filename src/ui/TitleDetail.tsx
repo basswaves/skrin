@@ -420,10 +420,17 @@ export default function TitleDetailView({
    * is what the player then does, and "Play from start" is only offered when
    * there is something to start over from.
    */
-  const [resumeAt, setResumeAt] = useState<number | null>(null);
-  /** Or the share of the file, when only Trakt's percentage is known here. */
-  const [resumeAtShare, setResumeAtShare] = useState<number | null>(null);
+  const [resume, setResume] = useState<{
+    /** The file it was asked for: the button may be another's by now. */
+    fileId: number;
+    at: number | null;
+    share: number | null;
+  } | null>(null);
   const primaryFileId = primary?.fileId ?? null;
+  const known = resume !== null && resume.fileId === primaryFileId ? resume : null;
+  const resumeAt = known?.at ?? null;
+  /** Or the share of the file, when only Trakt's percentage is known here. */
+  const resumeAtShare = known?.share ?? null;
   useEffect(() => {
     if (primaryFileId === null) return;
     let cancelled = false;
@@ -431,8 +438,11 @@ export default function TitleDetailView({
       getProgress(primaryFileId)
         .then((progress) => {
           if (cancelled) return;
-          setResumeAt(resumePoint(progress));
-          setResumeAtShare(resumeShare(progress));
+          setResume({
+            fileId: primaryFileId,
+            at: resumePoint(progress),
+            share: resumeShare(progress),
+          });
         })
         .catch((e) => console.warn('resume lookup failed', e));
     void read();
