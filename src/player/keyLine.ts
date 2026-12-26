@@ -19,6 +19,11 @@ const NAMED: Record<string, string> = {
   '-': '−',
   '=': '+',
   '\\': '\\',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Home: 'Home',
   MediaPlayPause: 'Play/Pause',
   MediaPlay: 'Play',
   MediaPause: 'Pause',
@@ -48,8 +53,10 @@ export function keyLabel(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | '
     if (key !== key.toLowerCase()) name = `Shift ${name}`;
   }
   // AltGr is Ctrl+Alt on Windows: `[` on a Nordic keyboard is AltGr 8, and
-  // is named by what it typed, not as "Ctrl".
-  return e.ctrlKey && !e.altKey ? `Ctrl ${name}` : name;
+  // is named by what it typed, not as "Ctrl" or "Alt".
+  if (e.ctrlKey && !e.altKey) return `Ctrl ${name}`;
+  if (e.altKey && !e.ctrlKey) return `Alt ${name}`;
+  return name;
 }
 
 /**

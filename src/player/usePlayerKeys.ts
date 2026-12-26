@@ -7,6 +7,7 @@
  */
 import { DELAY_STEP_MS } from './audioDelay';
 import { SUB_BIG_STEP_MS, SUB_STEP_MS } from './subDelay';
+import { SUB_POSITION_STEP } from './subtitlePosition';
 import { useEffect } from 'react';
 import type { EpisodeRef } from './api';
 import type { Steps } from './useNeighbours';
@@ -61,6 +62,7 @@ export function usePlayerKeys({
   playNow,
   changeDelay,
   changeTiming,
+  changePosition,
   mini,
   restore,
   sayKey,
@@ -119,6 +121,8 @@ export function usePlayerKeys({
   changeDelay: (delta: number, reset?: boolean, report?: Report) => void;
   /** z / x, as mpv has them, and Shift for a bigger step: subtitle timing (subDelay.ts). */
   changeTiming: (delta: number, reset?: boolean, report?: Report) => void;
+  /** Alt + Up/Down/Home: subtitle position (subtitlePosition.ts). */
+  changePosition: (delta: number, reset?: boolean, report?: Report) => void;
   /** The window is the mini-player (useMiniPlayer.ts): its own few keys. */
   mini: boolean;
   /** Out of the mini-player, the window as it was. */
@@ -181,6 +185,20 @@ export function usePlayerKeys({
             break;
         }
         return;
+      }
+      // Alt and the vertical arrows (and Home) move the subtitles, as in
+      // PotPlayer: Alt + Left/Right stay with the focus store's Back/Forward,
+      // and AltGr (Ctrl+Alt) is typing, not a shortcut.
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home') {
+          e.preventDefault();
+          changePosition(
+            e.key === 'ArrowUp' ? SUB_POSITION_STEP : e.key === 'ArrowDown' ? -SUB_POSITION_STEP : 0,
+            e.key === 'Home',
+            report
+          );
+          return;
+        }
       }
       if (e.ctrlKey && !e.altKey && !e.metaKey) {
         const delta =
@@ -384,6 +402,12 @@ export function usePlayerKeys({
             void togglePauseByKey();
           }
           break;
+        // Modifier keys on their own are not commands: Alt belongs to the
+        // subtitle position keys, AltGr to typing, and neither should bring
+        // the controls back over the film.
+        case 'Alt':
+        case 'AltGraph':
+          break;
         default:
           showOsd();
       }
@@ -426,6 +450,7 @@ export function usePlayerKeys({
     playNow,
     changeDelay,
     changeTiming,
+    changePosition,
     mini,
     restore,
     sayKey,

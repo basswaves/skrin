@@ -22,6 +22,7 @@ import { LEVELLINGS, type NotApplied, type SoundLevel } from './soundLevel';
 import { SUB_BIG_STEP_MS, SUB_STEP_MS, subDelayLabel } from './subDelay';
 import type { AutoTiming } from './useSubDelay';
 import { nextSize, sizeLabel, type SubStyle } from './subtitleStyle';
+import { positionLabel, SUB_POSITION_STEP } from './subtitlePosition';
 import { atNormal, speedLabel, spdifHeldForSpeed, stepSpeed } from './speed';
 import { useLeaveMovement } from '../ui/movement';
 
@@ -191,6 +192,7 @@ export default function TrackPanel({
   subStyle,
   onSubStyle,
   subSizes = true,
+  position,
   delay,
   device,
   level,
@@ -225,6 +227,14 @@ export default function TrackPanel({
   subStyle?: SubStyle | null;
   subSizes?: boolean;
   onSubStyle?: (style: SubStyle) => void;
+  /**
+   * Vertical subtitle position, relative to mpv's own place (subtitlePosition.ts):
+   * positive is higher. None where Media3 draws the subtitles (Android).
+   */
+  position?: {
+    offset: number;
+    onChange: (delta: number, reset?: boolean) => void;
+  } | null;
   /**
    * The sound delay kept for the device the sound goes to (audioDelay.ts),
    * and a step of it. None where Media3 plays the sound (Android).
@@ -508,6 +518,37 @@ export default function TrackPanel({
                 : pictureShown
                   ? 'No box on picture subtitles: they are drawn as made, and only change size.'
                   : 'For this screen. Picture subtitles (Blu-ray, DVD) only change size.'}
+            </p>
+          </>
+        )}
+        {position && (
+          <>
+            <FocusGroup kind="row" className="track-delay track-level-steps">
+              <span className="track-delay-label">Position: {positionLabel(position.offset)}</span>
+              <FocusButton
+                className="track-option"
+                label={`Subtitles ${SUB_POSITION_STEP}% down`}
+                onSelect={() => position.onChange(-SUB_POSITION_STEP)}
+              >
+                Down {SUB_POSITION_STEP}%
+              </FocusButton>
+              <FocusButton
+                className="track-option"
+                label={`Subtitles ${SUB_POSITION_STEP}% up`}
+                onSelect={() => position.onChange(SUB_POSITION_STEP)}
+              >
+                Up {SUB_POSITION_STEP}%
+              </FocusButton>
+              <FocusButton
+                className="track-option"
+                label="Subtitles at their default position"
+                onSelect={() => position.onChange(0, true)}
+              >
+                Reset
+              </FocusButton>
+            </FocusGroup>
+            <p className="track-note">
+              For every film on this computer. Subtitles a film places itself stay where the film put them.
             </p>
           </>
         )}

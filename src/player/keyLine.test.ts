@@ -17,9 +17,14 @@ describe('keyLabel', () => {
     expect(key('0')).toBe('0');
   });
 
-  it('puts Ctrl in front, but not for AltGr (Ctrl+Alt on Windows)', () => {
+  it('puts Ctrl or Alt in front, but not for AltGr (Ctrl+Alt on Windows)', () => {
     expect(key('-', { ctrlKey: true })).toBe('Ctrl −');
     expect(key('[', { ctrlKey: true, altKey: true })).toBe('[');
+    expect(key('ArrowUp', { altKey: true })).toBe('Alt Up');
+    expect(key('ArrowDown', { altKey: true })).toBe('Alt Down');
+    expect(key('Home', { altKey: true })).toBe('Alt Home');
+    expect(key('ArrowUp')).toBe('Up');
+    expect(key('Home')).toBe('Home');
   });
 
   it("names a remote's buttons by their own names", () => {
