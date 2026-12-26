@@ -6,8 +6,10 @@
 //! `$env:SKRIN_CASES=100000; $env:SKRIN_SEED=7; cargo test damaged`
 
 use fastrand::Rng;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 /// A single case takes milliseconds; one still going after this hangs.
@@ -72,15 +74,31 @@ pub fn damaged(bytes: &[u8], rng: &mut Rng) -> Vec<u8> {
     v
 }
 
-/// A file in the temp folder, gone when dropped. A case that takes the whole
-/// process down (memory) leaves it there, to be looked at.
-pub struct TempFile(PathBuf);
+/// What [`MemoryFile`]s hold, by path.
+static IN_MEMORY: Mutex<BTreeMap<PathBuf, Vec<u8>>> = Mutex::new(BTreeMap::new());
 
-impl TempFile {
-    pub fn new(name: &str, bytes: &[u8]) -> TempFile {
-        let p = std::env::temp_dir().join(format!("skrin-damage-{}-{name}", std::process::id()));
-        std::fs::write(&p, bytes).unwrap();
-        TempFile(p)
+fn held() -> MutexGuard<'static, BTreeMap<PathBuf, Vec<u8>>> {
+    IN_MEMORY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The bytes of the [`MemoryFile`] at `path`, if there is one.
+pub fn in_memory(path: &Path) -> Option<Vec<u8>> {
+    held().get(path).cloned()
+}
+
+/// A file that is only in memory, gone when dropped: `files::Film::open` finds
+/// it by its path, nothing else does. Three thousand real files a test took
+/// most of the time these tests ran (antivirus reads each one). A case that
+/// takes the whole process down (memory) leaves nothing to look at: find it
+/// with `SKRIN_SEED` and `SKRIN_CASES`, the cases are the same on every run.
+pub struct MemoryFile(PathBuf);
+
+impl MemoryFile {
+    /// `name` must be the test's own: tests run side by side.
+    pub fn new(name: &str, bytes: &[u8]) -> MemoryFile {
+        let path = Path::new("in-memory").join(name);
+        held().insert(path.clone(), bytes.to_vec());
+        MemoryFile(path)
     }
 
     pub fn path(&self) -> &Path {
@@ -88,8 +106,8 @@ impl TempFile {
     }
 }
 
-impl Drop for TempFile {
+impl Drop for MemoryFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        held().remove(&self.0);
     }
 }

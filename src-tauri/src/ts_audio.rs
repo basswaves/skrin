@@ -557,7 +557,7 @@ pub(crate) mod tests {
                 sounds.push((pts, data));
                 pts += rng.u64(90..90_000);
             }
-            let file = crate::damage::TempFile::new("good.m2ts", &stream(&sounds));
+            let file = crate::damage::MemoryFile::new("good.m2ts", &stream(&sounds));
             let (from, to) = (rng.u64(first..=pts), rng.u64(first..=pts));
             let secs = |p: u64| (p - first) as f64 / CLOCK;
             let mut got = Vec::new();
@@ -584,7 +584,7 @@ pub(crate) mod tests {
             } else {
                 bytes = crate::damage::damaged(&bytes, rng);
             }
-            let file = crate::damage::TempFile::new("bad.m2ts", &bytes);
+            let file = crate::damage::MemoryFile::new("bad.m2ts", &bytes);
             let Ok(mut ts) = Ts::open(file.path()) else { return };
             let (from, to) = (rng.f64() * 3.0, rng.f64() * 4.0);
             let _ = ts.blocks(0x1100, from, to, &mut |t, _| assert!(t >= from && t < to));
@@ -604,7 +604,7 @@ pub(crate) mod tests {
             p[3] = 0x30;
             p[4] = (183 - left) as u8;
             p[188 - left..].copy_from_slice(&table);
-            let file = crate::damage::TempFile::new("cut.m2ts", &bytes);
+            let file = crate::damage::MemoryFile::new("cut.m2ts", &bytes);
             let _ = Ts::open(file.path());
         }
     }

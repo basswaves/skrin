@@ -836,7 +836,7 @@ pub(crate) mod tests {
             if rng.bool() {
                 seg.extend(el(CUES, &cues));
             }
-            let file = crate::damage::TempFile::new("good.mkv", &[el(EBML, &[]), el(SEGMENT, &seg)].concat());
+            let file = crate::damage::MemoryFile::new("good.mkv", &[el(EBML, &[]), el(SEGMENT, &seg)].concat());
             let from = rng.u64(0..=ms);
             let to = from + rng.u64(0..=ms);
             want.retain(|(t, _)| (from..to).contains(t));
@@ -855,7 +855,7 @@ pub(crate) mod tests {
     fn a_damaged_file_never_panics_or_hangs() {
         crate::damage::cases(3000, |rng| {
             let bytes = crate::damage::damaged(&small(rng.bool()), rng);
-            let file = crate::damage::TempFile::new("bad.mkv", &bytes);
+            let file = crate::damage::MemoryFile::new("bad.mkv", &bytes);
             let Ok(mut m) = Mkv::open(file.path()) else { return };
             assert!(m.duration.is_none_or(|d| d.is_finite() && d >= 0.0), "{:?}", m.duration);
             let (from, to) = (rng.f64() * 3.0, rng.f64() * 4.0);
@@ -909,7 +909,7 @@ pub(crate) mod tests {
         let mut bytes = [el(EBML, &[]), el(SEGMENT, &seg)].concat();
         let size_at = el(EBML, &[]).len() + 5;
         bytes[size_at..size_at + 7].copy_from_slice(&said.to_be_bytes()[1..]);
-        let file = crate::damage::TempFile::new("short.mkv", &bytes);
+        let file = crate::damage::MemoryFile::new("short.mkv", &bytes);
         let mut m = Mkv::open(file.path()).unwrap();
         m.blocks(2, 5.0, 6.0, |_, _| {}).unwrap();
         let mut got = Vec::new();
@@ -922,7 +922,7 @@ pub(crate) mod tests {
         for id in [INFO, TRACKS, SEEK_HEAD, CUES] {
             let mut seg = id.to_be_bytes().to_vec();
             seg.push(0xFF);
-            let file = crate::damage::TempFile::new("unknown.mkv", &[el(EBML, &[]), el(SEGMENT, &seg)].concat());
+            let file = crate::damage::MemoryFile::new("unknown.mkv", &[el(EBML, &[]), el(SEGMENT, &seg)].concat());
             assert!(Mkv::open(file.path()).is_err());
         }
     }

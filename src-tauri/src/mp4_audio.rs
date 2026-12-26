@@ -434,7 +434,7 @@ mod tests {
             ];
             let mdia = [full(b"mdhd", &u32s(&[0, 0, 1000, ticks, 0])), bx(b"minf", &bx(b"stbl", &stbl.concat()))];
             let file = [bx(b"mdat", &mdat), bx(b"moov", &bx(b"trak", &bx(b"mdia", &mdia.concat())))].concat();
-            let file = crate::damage::TempFile::new("good.mp4", &file);
+            let file = crate::damage::MemoryFile::new("good.mp4", &file);
             let (from, to) = (rng.u32(0..=ticks), rng.u32(0..=ticks));
             want.retain(|(t, _)| (from..to).contains(t));
             let mut got = Vec::new();
@@ -450,7 +450,7 @@ mod tests {
     fn a_damaged_file_never_panics_or_hangs() {
         crate::damage::cases(3000, |rng| {
             let bytes = small(rng);
-            let file = crate::damage::TempFile::new("bad.mp4", &crate::damage::damaged(&bytes, rng));
+            let file = crate::damage::MemoryFile::new("bad.mp4", &crate::damage::damaged(&bytes, rng));
             let Ok(mut m) = Mp4::open(file.path()) else { return };
             let (from, to) = (rng.f64() * 6.0 - 1.0, rng.f64() * 8.0);
             let _ = m.blocks(0, from, to, &mut |t, _| assert!(t >= from && t < to));
@@ -474,7 +474,7 @@ mod tests {
                     .find_map(|f| f.windows(4).position(|w| w == kind).map(|i| (f, i)))
                     .unwrap();
                 file[i + at..i + at + 4].fill(0xFF);
-                let file = crate::damage::TempFile::new("count.mp4", &file);
+                let file = crate::damage::MemoryFile::new("count.mp4", &file);
                 let mut m = Mp4::open(file.path()).unwrap();
                 m.sample_ends(0, 0.0, 9.0, 3, 3, &mut |_, _, _| {}).unwrap();
             }
@@ -488,7 +488,7 @@ mod tests {
             let ftyp = bx(b"ftyp", b"isom");
             for back in [ftyp.len() as u64, 1] {
                 let wrap = [&u32s(&[1])[..], b"free", &0u64.wrapping_sub(back).to_be_bytes()].concat();
-                let file = crate::damage::TempFile::new("wrap.mp4", &[ftyp.clone(), wrap.clone()].concat());
+                let file = crate::damage::MemoryFile::new("wrap.mp4", &[ftyp.clone(), wrap.clone()].concat());
                 assert!(Mp4::open(file.path()).is_err());
                 assert!(boxes(&[ftyp.clone(), wrap].concat()).len() == 1);
             }

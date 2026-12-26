@@ -119,10 +119,17 @@ pub fn read_dir(path: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
 pub enum Film {
     Local(std::fs::File),
     Share { file: netshare::RemoteFile, pos: u64 },
+    /// A test's made-up film (`damage::MemoryFile`).
+    #[cfg(test)]
+    Memory(io::Cursor<Vec<u8>>),
 }
 
 impl Film {
     pub fn open(path: &Path) -> io::Result<Film> {
+        #[cfg(test)]
+        if let Some(bytes) = crate::damage::in_memory(path) {
+            return Ok(Film::Memory(io::Cursor::new(bytes)));
+        }
         Ok(match share(path) {
             Some(p) => Film::Share { file: netshare::open(p)?, pos: 0 },
             None => Film::Local(std::fs::File::open(path)?),
@@ -133,6 +140,8 @@ impl Film {
         match self {
             Film::Local(f) => Ok(f.metadata()?.len()),
             Film::Share { file, .. } => Ok(file.len()),
+            #[cfg(test)]
+            Film::Memory(c) => Ok(c.get_ref().len() as u64),
         }
     }
 }
@@ -141,6 +150,8 @@ impl io::Read for Film {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
             Film::Local(f) => f.read(buf),
+            #[cfg(test)]
+            Film::Memory(c) => c.read(buf),
             Film::Share { file, pos } => {
                 let n = file.read_at(buf, *pos)?;
                 *pos += n as u64;
@@ -154,6 +165,8 @@ impl io::Seek for Film {
     fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
         match self {
             Film::Local(f) => f.seek(to),
+            #[cfg(test)]
+            Film::Memory(c) => c.seek(to),
             Film::Share { file, pos } => {
                 let new = match to {
                     io::SeekFrom::Start(n) => Some(n),

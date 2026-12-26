@@ -543,6 +543,9 @@ mod tests {
     /// A real library file holding one resume point at `position`.
     fn library_at(path: &Path, position: f64) {
         let conn = Connection::open(path).unwrap();
+        // One transaction: each statement on its own is a wait for the disk,
+        // and these tests were most of the time all of them took.
+        conn.execute_batch("BEGIN").unwrap();
         for (index, sql) in db::MIGRATIONS.iter().enumerate() {
             conn.execute_batch(sql).unwrap();
             conn.execute_batch(&format!("PRAGMA user_version={};", index + 1)).unwrap();
@@ -556,6 +559,7 @@ mod tests {
                  VALUES (1, {position}, 0, 1);"
         ))
         .unwrap();
+        conn.execute_batch("COMMIT").unwrap();
     }
 
     fn position_in(path: &Path) -> f64 {
