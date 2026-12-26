@@ -115,6 +115,22 @@ describe('whether it resumed', () => {
   });
 });
 
+describe('the position to show', () => {
+  it('is the place while the engine stands at an end with nothing played', () => {
+    expect(playing(600).toShow(1500)).toBe(600);
+    expect(playing(600, 1500).toShow(1500)).toBe(600);
+  });
+
+  it('is what the engine says in every other case', () => {
+    expect(playing(600).toShow(600)).toBe(600);
+    expect(playing(600, 0, 0.25).toShow(0.25)).toBe(0.25);
+    expect(playing(null).toShow(1500)).toBe(1500);
+    const jumped = playing(600);
+    jumped.asked();
+    expect(jumped.toShow(1500)).toBe(1500);
+  });
+});
+
 describe('the session of a file that stopped early', () => {
   const open = (): Session => {
     let s = reduce(initialSession('a.mkv'), { type: 'file-loaded' });

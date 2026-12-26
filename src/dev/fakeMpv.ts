@@ -339,9 +339,20 @@ function loadfile(args: unknown[]): void {
     change('eof-reached', false);
     send({ event: 'playback-restart' });
     if (state.cutAt !== null && state.position > state.cutAt) {
-      state.position = state.duration;
-      change('time-pos', state.position);
-      reachEnd();
+      // It says so once the film is open, and the end itself later still: up to
+      // half a second, in the real one.
+      window.clearInterval(ticker);
+      const later = (ms: number, then: () => void) =>
+        window.setTimeout(() => playingLoad === load && then(), ms);
+      later(50, () => {
+        state.position = state.duration ?? state.position;
+        change('time-pos', state.position);
+      });
+      later(450, () => {
+        reachEnd();
+        startTicking();
+      });
+      return;
     }
     startTicking();
   }, state.loadDelayMs);

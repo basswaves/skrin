@@ -42,6 +42,8 @@ export interface PlayedPlace {
    * while that is not known, and for good when it plays from elsewhere.
    */
   resumed(): number | null;
+  /** The position to show: an end the engine stands at with nothing played is not one. */
+  toShow(value: number): number;
 }
 
 export function createPlayedPlace(): PlayedPlace {
@@ -91,6 +93,7 @@ export function createPlayedPlace(): PlayedPlace {
       from = null;
       return said;
     },
+    toShow: (value) => (unproven && !played && value > place + RESUMED_PAST_SECS ? place : value),
   };
 }
 

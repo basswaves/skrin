@@ -87,9 +87,19 @@ test('a half-copied file: said so, not watched, not on to the next, and the plac
 });
 
 test('resumed beyond the cut: the player stands at the whole length, and none of it is believed', async ({ page }) => {
+  // Anything offered on the way to the card, however briefly.
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __offered: string[] }).__offered = seen;
+    new MutationObserver(() => {
+      const offer = document.querySelector('.skip-button, .up-next:not(.stopped-card), .resume-toast');
+      if (offer) seen.push(offer.textContent ?? '');
+    }).observe(document, { childList: true, subtree: true });
+  });
   // Nothing plays, so no sound opens either: not a fault to report.
   await play(page, { cutAt: 700, from: 1000, file: 'readable', silent: true });
   await expect(card(page)).toContainText('Nothing could be played from 16:40 of 25:00');
+  expect(await page.evaluate(() => (window as unknown as { __offered: string[] }).__offered)).toEqual([]);
   const notices: string[] = [];
   for (let i = 0; i < 11; i++) {
     await pause(page, 500, 'time on purpose: past the save every five seconds');

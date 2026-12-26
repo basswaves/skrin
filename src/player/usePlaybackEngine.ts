@@ -268,9 +268,13 @@ export function usePlaybackEngine({
       openFile,
       matchScreen: () => canMatch() ? matchScreen() : Promise.resolve(),
       nowPlaying,
-      opened: ({ resumeAt, ...info }) => {
+      opened: ({ resumeAt, timePos, ...info }) => {
         playedPlace.opened(resumeAt);
-        dispatch({ type: 'opened', ...info });
+        dispatch({
+          type: 'opened',
+          ...info,
+          timePos: timePos === null ? null : playedPlace.toShow(timePos),
+        });
       },
       addSubtitlesBeside,
       applyTitleLanguages: () => latestHandlers.current.applyPrefs(),
@@ -488,7 +492,7 @@ export function usePlaybackEngine({
       if (event.type === 'position') {
         const { value } = event;
         if (value !== null) playedPlace.position(value);
-        dispatch({ type: 'time-pos', value });
+        dispatch({ type: 'time-pos', value: value === null ? null : playedPlace.toShow(value) });
         const from = playedPlace.resumed();
         if (from !== null) dispatch({ type: 'resumed', from });
       }
