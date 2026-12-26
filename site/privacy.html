@@ -35,7 +35,7 @@
 <div class="wrap page">
   <h1>What Skrin sends.</h1>
   <p>Skrin is a free, open-source media library and video player, made by one maintainer (<a href="https://github.com/basswaves">basswaves on GitHub</a>). It has no account, no server of its own and no telemetry: it collects no usage statistics, crash reports or anything else about you, and nobody behind Skrin receives your data. This page covers the apps for Windows, Linux and Android, and this website.</p>
-  <p class="line"><b>Last updated:</b> 22 December 2026. Every change to this page is in its <a href="https://github.com/basswaves/skrin/commits/master/site/privacy.html">history on GitHub</a>.</p>
+  <p class="line"><b>Last updated:</b> 26 December 2026. Every change to this page is in its <a href="https://github.com/basswaves/skrin/commits/master/site/privacy.html">history on GitHub</a>.</p>
 
   <!--whatLeaves: written by scripts/privacy-page.mjs-->
   <h2 id="title">What leaves your computer</h2>
@@ -134,7 +134,7 @@
   <p class="line"><b>Windows:</b> <code>%APPDATA%\com.kinema.app\</code></p>
   <p class="line"><b>Linux:</b> <code>~/.local/share/com.kinema.app/</code></p>
   <p class="line"><b>Android:</b> the app's private storage, which other apps cannot read.</p>
-  <p>Beside the library are the logs and its safety copies: one a week, one before each database upgrade and one before a restore. Your keys and sign-ins are not in them; only if the library was damaged is its file kept as it was, with them in it.</p>
+  <p>Beside the library are the logs and its safety copies: one a week, one before each database upgrade and one before a restore. From version 0.28.0 your keys and sign-ins are not in them; in earlier versions, the copy made before a restore still has them. Only if the library was damaged is its file kept as it was, with them in it.</p>
 
   <h2>Logs and bug reports</h2>
   <p>Skrin writes two logs on your device (<code>app.log</code> and <code>mpv.log</code>, kept for the last five sessions) so that problems can be found. They are never sent anywhere by Skrin. Send a report, in Settings, packs them with the equipment check (screens, sound devices, graphics card) into one zip in your Downloads folder and says where it is; your home folder's name is replaced by <code>~</code>, film and folder names stay. On Android, Share the log hands the file to the app you choose. Only if you then attach the file to a bug report on GitHub does anyone else see it, and it is public there.</p>
