@@ -6019,3 +6019,27 @@ the wrong way or over 20 s past it (`quickSkip.ts`; Media3 is given the same
 limits). Not "always exact": that is what made skips slow on weak decoders.
 Not mpv's own relative keyframe seek either, which the on-screen buttons and
 the remote's keys used: it always goes past the target, up to a whole gap.
+
+### A helper program with a time limit runs at normal priority (2026-12-26)
+
+Below-normal priority was meant for the intro analysis (see "ffmpeg also dropped
+to below-normal priority here"), but every ffmpeg and ffprobe got it. On Windows,
+a processor kept full by other programs gives such a program next to nothing,
+while its time limit runs on: with one core busy, reading a 4K file's details was
+not done after 30 s, and `ffprobe -version` took a minute. A working ffmpeg could
+be reported missing, and a file kept as unreadable. Decided:
+
+- What has a time limit runs at normal priority. `limited::output` sets it
+  itself, so no caller can get it wrong. The limits stay as they were.
+- Other short questions too: the length of a file, the list of decoders.
+- Late is not unreadable. Such a file was never read again until it changed;
+  now it is tried three times in all, at least an hour apart and after all other
+  files, so one that hangs every time costs three times its limit and no more.
+  Details read before stay. A file ffprobe says it cannot read is still
+  remembered at once.
+- What decodes or reads for long stays below normal, and has no limit: the
+  sound and black pictures of the analysis, the picture's shape, the samples of
+  Dolby Vision and HDR10+ metadata, a video's own picture.
+- A scan reads one file at a time and waits between two while a film plays, so
+  a film meets at most the one read that was already going, normally a fraction
+  of a second.

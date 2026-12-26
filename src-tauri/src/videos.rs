@@ -504,7 +504,7 @@ fn ffmpeg_frame(video: &Path, target: &Path, configured: Option<&str>, width: u3
         .map(|d| d * f64::from(FRAME_AT_PERCENT) / 100.0)
         .unwrap_or(0.0);
     let mut command = std::process::Command::new(ffmpeg);
-    crate::ffmpeg::no_window(&mut command);
+    crate::ffmpeg::long_work(&mut command);
     command
         .args(["-v", "error", "-ss", &format!("{at:.1}"), "-i"])
         .arg(video)

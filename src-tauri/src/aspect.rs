@@ -202,7 +202,7 @@ pub fn measure(ffmpeg: &Path, video: &Path, details: &MediaDetails) -> Result<Op
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    crate::ffmpeg::no_window(&mut command);
+    crate::ffmpeg::long_work(&mut command);
 
     let mut child = command.spawn().map_err(|_| Failed)?;
     let mut out = child.stdout.take().ok_or(Failed)?;

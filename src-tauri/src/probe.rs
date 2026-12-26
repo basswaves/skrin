@@ -27,14 +27,14 @@
 //!    half a second to two seconds on a 4K film; nothing for other files.
 //!
 //! Everything is read once and kept in `media_probe`; a file is read again only
-//! when its size or modification time changes, or when [`PROBE_VERSION`] is
-//! raised.
+//! when its size or modification time changes, when [`PROBE_VERSION`] is
+//! raised, or when ffprobe was given up at its limit ([`LATE`]).
 
 use crate::dynamic_hdr::{DvMetadata, Hdr10PlusMetadata};
 use crate::library::Db;
 use crate::limited::{self, Failed};
 use crate::util::{now_secs, to_string_err};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -100,6 +100,10 @@ pub struct MediaDetails {
     pub video: Option<Video>,
     pub audio: Vec<Audio>,
     pub subtitles: Vec<Subtitle>,
+    /// A read of the first frames was given up at its limit, so HDR10+ or an
+    /// enhancement layer may be missing here ([`save`] has it read again).
+    #[serde(skip)]
+    pub late: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
@@ -766,12 +770,8 @@ fn details_from(probe: ProbeOutput, frames: Option<FramesOutput>) -> MediaDetail
         video,
         audio,
         subtitles,
+        late: false,
     }
-}
-
-/// Run ffprobe with `args`, then the file, and return what it printed.
-fn run_ffprobe(ffmpeg: &Path, args: &[&str], video: &Path) -> Result<String, String> {
-    run_ffprobe_within(ffmpeg, args, video, HEADER_TIMEOUT)
 }
 
 /// A header read that has not ended by now is a stalled share.
@@ -779,6 +779,28 @@ const HEADER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// A read of the first frames that has not ended by now is a stalled share.
 const FRAMES_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// ffprobe was given up at its limit. That says something about the moment (a
+/// share that stalled, a full processor) and not about the file, so it is not
+/// kept as a file that cannot be read: it is tried again, [`LATE_TRIES`] times
+/// in all. The text is what 0.27 kept too, so its rows are read again.
+const LATE: &str = "ffprobe took too long reading the file";
+
+/// A file that hangs every time costs its limit this often and no more, until
+/// it changes. [`LATE_PAUSE`] apart, so that one bad hour is one try.
+const LATE_TRIES: i64 = 3;
+const LATE_PAUSE: i64 = 60 * 60;
+
+/// What is kept for a file that was late for the `tries`th time.
+fn late_note(tries: i64) -> String {
+    if tries <= 1 { LATE.to_string() } else { format!("{LATE} (try {tries})") }
+}
+
+/// How often a file has been late, by what is kept for it.
+fn late_tries(note: &str) -> i64 {
+    (1..=LATE_TRIES).find(|n| late_note(*n) == note).unwrap_or(0)
+}
+
+/// Run ffprobe with `args`, then the file, and return what it printed.
 fn run_ffprobe_within(
     ffmpeg: &Path,
     args: &[&str],
@@ -790,10 +812,9 @@ fn run_ffprobe_within(
         .args(["-v", "error", "-of", "json"])
         .args(args)
         .arg(video);
-    crate::ffmpeg::no_window(&mut command);
     let output = limited::output(&mut command, limit).map_err(|failed| match failed {
         Failed::Run(e) => format!("could not run ffprobe: {e}"),
-        Failed::Late => "ffprobe took too long reading the file".to_string(),
+        Failed::Late => LATE.to_string(),
     })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -808,12 +829,23 @@ fn run_ffprobe_within(
 
 /// Read one file.
 pub fn probe(ffmpeg: &Path, video: &Path) -> Result<MediaDetails, String> {
-    let streams = run_ffprobe(ffmpeg, &["-show_format", "-show_streams"], video)?;
+    probe_within(ffmpeg, video, FRAMES_TIMEOUT)
+}
+
+fn probe_within(ffmpeg: &Path, video: &Path, frames_limit: std::time::Duration) -> Result<MediaDetails, String> {
+    let streams = run_ffprobe_within(ffmpeg, &["-show_format", "-show_streams"], video, HEADER_TIMEOUT)?;
     let probe: ProbeOutput =
         serde_json::from_str(&streams).map_err(|e| format!("unreadable ffprobe output: {e}"))?;
 
     // The frames are a bonus: HDR10+ and FEL/MEL. A file whose first frames
     // will not decode still has everything the headers said.
+    let mut late = false;
+    let mut read_frames = |args: &[&str]| {
+        run_ffprobe_within(ffmpeg, args, video, frames_limit)
+            .inspect_err(|e| late |= e == LATE)
+            .ok()
+            .and_then(|text| serde_json::from_str::<FramesOutput>(&text).ok())
+    };
     let frames = main_video(&probe.streams).and_then(|stream| {
         let index = stream.index.to_string();
         let args = [
@@ -825,9 +857,7 @@ pub fn probe(ffmpeg: &Path, video: &Path) -> Result<MediaDetails, String> {
             "-show_entries",
             "frame=side_data_list",
         ];
-        run_ffprobe_within(ffmpeg, &args, video, FRAMES_TIMEOUT)
-            .ok()
-            .and_then(|text| serde_json::from_str::<FramesOutput>(&text).ok())
+        read_frames(&args)
     });
 
     // A Blu-ray-style file keeps its RPU in the enhancement-layer stream:
@@ -846,10 +876,7 @@ pub fn probe(ffmpeg: &Path, video: &Path) -> Result<MediaDetails, String> {
         Some(index) => {
             let args = enhancement_read_args();
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            let el_frames = run_ffprobe_within(ffmpeg, &args, video, FRAMES_TIMEOUT)
-                .ok()
-                .and_then(|text| serde_json::from_str::<FramesOutput>(&text).ok())
-                .and_then(|read| frames_of_stream(read, index));
+            let el_frames = read_frames(&args).and_then(|read| frames_of_stream(read, index));
             // A candidate without an RPU is not an enhancement layer.
             let el_frames = el_frames.filter(|f| recorded.is_some() || frames_carry_rpu(f));
             let (joined, split) = join_layers(frames, el_frames);
@@ -861,6 +888,7 @@ pub fn probe(ffmpeg: &Path, video: &Path) -> Result<MediaDetails, String> {
     let el_index = el_index.filter(|_| el_is_split);
 
     let mut details = details_from(probe, frames);
+    details.late = late;
     let duration = details.duration_secs;
     if let Some(v) = details.video.as_mut() {
         if v.codec == "hevc" && (v.dolby_vision.is_some() || v.hdr10_plus) {
@@ -917,7 +945,7 @@ fn available(ffmpeg: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::ffmpeg::no_window(&mut command);
+    crate::ffmpeg::short_question(&mut command);
     command.status().map(|s| s.success()).unwrap_or(false)
 }
 
@@ -930,10 +958,13 @@ pub(crate) struct Pending {
     pub(crate) modified: i64,
 }
 
-/// Files never read, changed since they were read, or read by an older
-/// version of this module. Matched files first: they are the ones with a
-/// detail page to show them on.
+/// Files never read, changed since they were read, read by an older version of
+/// this module, or late last time and due another try ([`LATE`]). Matched files
+/// first: they are the ones with a detail page to show them on. A late one comes
+/// after all others, which it may hold up again.
 pub(crate) fn pending(conn: &Connection) -> rusqlite::Result<Vec<Pending>> {
+    let again: Vec<String> = (1..LATE_TRIES).map(|n| format!("'{}'", late_note(n))).collect();
+    let again = again.join(", ");
     let mut statement = conn.prepare(&format!(
         "SELECT m.id, m.path, m.size_bytes, m.modified_at
            FROM media_files m
@@ -952,10 +983,11 @@ pub(crate) fn pending(conn: &Connection) -> rusqlite::Result<Vec<Pending>> {
                  OR (p.probe_version < ?3
                      AND json_extract(p.details, '$.video.codec') = 'hevc'
                      AND json_extract(p.details, '$.video.dolby_vision') IS NULL
-                     AND json_extract(p.details, '$.container') = 'mpegts'))
-          ORDER BY (m.match_status = 'matched') DESC, m.id"
+                     AND json_extract(p.details, '$.container') = 'mpegts')
+                 OR (p.error IN ({again}) AND p.probed_at NOT BETWEEN ?4 - {LATE_PAUSE} AND ?4))
+          ORDER BY COALESCE(p.error IN ({again}), 0), (m.match_status = 'matched') DESC, m.id"
     ))?;
-    let rows = statement.query_map(params![MIN_VERSION, PROBE_VERSION, EL_RPU_VERSION], |r| {
+    let rows = statement.query_map(params![MIN_VERSION, PROBE_VERSION, EL_RPU_VERSION, now_secs()], |r| {
         Ok(Pending {
             id: r.get(0)?,
             path: r.get(1)?,
@@ -971,10 +1003,26 @@ pub(crate) fn save(
     file: &Pending,
     result: &Result<MediaDetails, String>,
 ) -> rusqlite::Result<()> {
-    let (details, error) = match result {
-        Ok(details) => (serde_json::to_string(details).ok(), None),
-        Err(e) => (None, Some(e.as_str())),
+    let (mut details, mut error) = match result {
+        Ok(details) => (serde_json::to_string(details).ok(), details.late.then(|| LATE.to_string())),
+        Err(e) => (None, Some(e.clone())),
     };
+    if error.as_deref() == Some(LATE) {
+        // What was kept for these same bytes: how often they were late, and
+        // details, which a late read does not take away.
+        let before: Option<(Option<String>, Option<String>)> = conn
+            .query_row(
+                "SELECT details, error FROM media_probe
+                  WHERE file_id = ?1 AND size_bytes = ?2 AND modified_at = ?3",
+                params![file.id, file.size, file.modified],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (known, note) = before.unwrap_or_default();
+        let tries = note.map_or(0, |note| late_tries(&note)) + 1;
+        error = Some(late_note(tries.min(LATE_TRIES)));
+        details = details.or(known);
+    }
     conn.execute(
         "INSERT INTO media_probe
              (file_id, size_bytes, modified_at, probe_version, probed_at, details, error)
@@ -1181,8 +1229,8 @@ impl ProbeReport {
 /// Tauri command: read every file that needs it. The scan's last step before
 /// intro detection.
 ///
-/// One file at a time, below normal priority (`ffmpeg::no_window`), so it
-/// never competes with a film that is playing. The first run over a library is
+/// One file at a time, and none while a film plays: short reads, at normal
+/// priority (`ffmpeg::short_question`). The first run over a library is
 /// a fraction of a second per file; later scans read only what changed.
 #[tauri::command]
 pub async fn probe_library(app: tauri::AppHandle) -> Result<ProbeReport, String> {
@@ -1821,6 +1869,86 @@ mod tests {
         save(&conn, &files[0], &Err("Invalid data found when processing input".into())).unwrap();
         assert_eq!(pending_ids(&conn), vec![2]);
         assert_eq!(details_for_file(&conn, 1), None);
+    }
+
+    /// An hour and more goes by, as far as the kept rows know.
+    fn later(conn: &Connection) {
+        conn.execute("UPDATE media_probe SET probed_at = probed_at - ?1", [LATE_PAUSE + 1]).unwrap();
+    }
+
+    /// Late is not unreadable: such a file is read again, after the others and
+    /// not at once, and a row that 0.27 kept with the same words is too.
+    #[test]
+    fn a_file_that_was_late_is_read_again() {
+        let conn = library();
+        let files = pending(&conn).unwrap();
+        save(&conn, &files[0], &Err("ffprobe took too long reading the file".into())).unwrap();
+        assert_eq!(pending_ids(&conn), vec![2], "not in the same hour");
+        later(&conn);
+        assert_eq!(pending_ids(&conn), vec![2, 1], "after the one never read");
+        save(&conn, &files[0], &Ok(parse(HDR10_FILM, None))).unwrap();
+        later(&conn);
+        assert_eq!(pending_ids(&conn), vec![2]);
+        let error: Option<String> =
+            conn.query_row("SELECT error FROM media_probe WHERE file_id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(error, None);
+    }
+
+    /// One that hangs every time costs its limit three times, then no more
+    /// until the file changes.
+    #[test]
+    fn a_file_that_is_always_late_is_given_up_after_three_tries() {
+        let conn = library();
+        let mut file = pending(&conn).unwrap().remove(0);
+        let mut tries = 0;
+        while pending_ids(&conn).contains(&1) && tries < 10 {
+            save(&conn, &file, &Err(LATE.into())).unwrap();
+            tries += 1;
+            later(&conn);
+        }
+        assert_eq!(tries, 3);
+
+        conn.execute("UPDATE media_files SET size_bytes = 300 WHERE id = 1", []).unwrap();
+        file.size = 300;
+        save(&conn, &file, &Err(LATE.into())).unwrap();
+        later(&conn);
+        assert!(pending_ids(&conn).contains(&1), "a changed file starts over");
+    }
+
+    /// An ffprobe that answers for the header and hangs on the first frames.
+    #[test]
+    fn a_read_that_hangs_on_the_frames_says_so() {
+        let dir = crate::ffmpeg::tests::test_dir("late-frames");
+        let ffmpeg = crate::ffmpeg::tests::fake_program(&dir, "ffmpeg", "", 0);
+        let ffprobe = crate::ffmpeg::tests::fake_program(&dir, "ffprobe", "", 0);
+        std::fs::write(dir.join("head.json"), HDR10_FILM).unwrap();
+        let head = dir.join("head.json").display().to_string();
+        let script = if cfg!(windows) {
+            format!("@echo off\r\nif \"%5\"==\"-show_format\" (type \"{head}\") else (ping -n 10 127.0.0.1 >nul)\r\n")
+        } else {
+            format!("#!/bin/sh\nif [ \"$5\" = -show_format ]; then cat '{head}'; else sleep 10; fi\n")
+        };
+        std::fs::write(&ffprobe, script).unwrap();
+        let read = probe_within(&ffmpeg, Path::new("film.mkv"), std::time::Duration::from_millis(300)).unwrap();
+        assert_eq!(read, MediaDetails { late: true, ..parse(HDR10_FILM, None) });
+    }
+
+    /// Late in the first frames only: what the header said is shown, and the
+    /// rest is asked for again. A later read that is late takes nothing away.
+    #[test]
+    fn details_without_their_frames_are_kept_and_completed_later() {
+        let conn = library();
+        let file = pending(&conn).unwrap().remove(0);
+        let header = MediaDetails { late: true, ..parse(HDR10_FILM, None) };
+        save(&conn, &file, &Ok(header)).unwrap();
+        assert_eq!(details_for_file(&conn, 1).unwrap(), parse(HDR10_FILM, None));
+        later(&conn);
+        assert!(pending_ids(&conn).contains(&1));
+
+        save(&conn, &file, &Err(LATE.into())).unwrap();
+        assert_eq!(details_for_file(&conn, 1).unwrap(), parse(HDR10_FILM, None));
+        later(&conn);
+        assert!(pending_ids(&conn).contains(&1), "two of three");
     }
 
     #[test]

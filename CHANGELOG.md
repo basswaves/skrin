@@ -49,6 +49,7 @@ makes no stability promises.
 - **A restore always leaves a way back.** If the library it replaces could not be copied properly, Skrin kept a bare file without the newest changes and said nothing. Now it does not restore, and says why. Only a damaged library is kept as the file it is, and Settings calls it that. The last three copies from before a restore are kept; they used to pile up.
 - **A playlist file (.m3u) finds your library's films also in a folder stored with one separator too many** (`D:\/Movies`, `//mnt/films`). They came in as files from outside the library, without title or history.
 - **Linux: a child's folders come along when you move a library from an older install.** A folder stored as `//mnt/films` was not recognised as `/mnt/films`, so the child was given none. And two folders whose names differ only in capitals are never taken for one another there.
+- **Windows: a busy computer no longer makes ffmpeg look missing or a file unreadable.** Skrin gave its short questions to ffmpeg and ffprobe so low a priority that, with the processor full, they got no time to answer before Skrin gave up on them. A file that was given up on (also because a network drive stalled) is now read again at a later scan, three times at most; before, it stayed without details until the file changed. Reading for intros and credits still gives way to everything else.
 
 ## [0.27.1] — 2026-12-23
 

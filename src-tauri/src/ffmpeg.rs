@@ -27,18 +27,6 @@ use std::time::Duration;
 /// answered after this is not going to, and must not hold anything up (R26-05).
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// [`CHECK_TIMEOUT`], except in a test run: a full run starts hundreds of
-/// processes at below-normal priority (`no_window`) on a busy machine, where
-/// starting a `.cmd` has taken over a minute; a test that wants the timeout
-/// asks for its own (`*_within`).
-fn check_timeout() -> Duration {
-    if cfg!(test) {
-        Duration::from_secs(900)
-    } else {
-        CHECK_TIMEOUT
-    }
-}
-
 /// Run `command` for at most `timeout`: whether it succeeded and what it wrote
 /// to stdout; `None` when it could not be started or did not finish.
 fn run_within(command: &mut Command, timeout: Duration) -> Option<(bool, Vec<u8>)> {
@@ -56,27 +44,48 @@ pub const PATH_KEY: &str = "ffmpeg_path";
 /// a fourth of the bytes crossing the pipe compared to 44.1 kHz.
 pub const SAMPLE_RATE: u32 = 11_025;
 
-/// Suppress the console window that would otherwise flash over the app for
-/// every one of these — and there is one per window per episode — and keep the
-/// decode off the back of whatever is playing.
+/// For a program that answers a short question (`-version`, a file's header,
+/// its first frames): no console window flashing over the app, and **normal
+/// priority**.
 ///
-/// **The priority half matters more than it used to.** Analysis was once
-/// something a user chose to start, from Settings, while not watching anything.
-/// It now runs by itself at the end of a scan, so it can overlap with playback
-/// of an episode from the season *before* the one being analysed — and a
-/// dropped frame during an intro is a far worse trade than an analysis that
-/// finishes a minute later. Below-normal only yields when something else wants
-/// the CPU; on an idle machine it still runs flat out.
+/// On a processor that is full, a program below normal priority hardly runs at
+/// all: with one busy core `ffprobe -version` took a second at normal priority
+/// and a minute below it, while the time it was given ran out. A working
+/// ffmpeg was then "missing" and a file "unreadable". So nothing with a time
+/// limit may be [`long_work`]; `limited::output` sees to that by itself.
+///
+/// A film that plays loses nothing by it: a scan waits between two files while
+/// one does (`jobs::wait_for_turn`), so at most the file at hand is finished.
 #[cfg(windows)]
-pub(crate) fn no_window(command: &mut Command) {
+pub(crate) fn short_question(command: &mut Command) {
     use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
-    command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    use windows::Win32::System::Threading::{CREATE_NO_WINDOW, NORMAL_PRIORITY_CLASS};
+    // Said outright: a program started without a class takes ours, if ours is low.
+    command.creation_flags((CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS).0);
 }
 
 #[cfg(not(windows))]
-pub(crate) fn no_window(_command: &mut Command) {}
+pub(crate) fn short_question(_command: &mut Command) {}
+
+/// For a program that decodes or reads for long: no console window, and
+/// **below normal priority**, off the back of whatever is playing.
+///
+/// Analysis was once something a user chose to start, from Settings, while not
+/// watching anything. It now runs by itself at the end of a scan, so it can
+/// overlap with playback of an episode from the season *before* the one being
+/// analysed — and a dropped frame during an intro is a far worse trade than an
+/// analysis that finishes a minute later. Below-normal only yields when
+/// something else wants the CPU; on an idle machine it still runs flat out.
+/// Never with a time limit: see [`short_question`].
+#[cfg(windows)]
+pub(crate) fn long_work(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
+    command.creation_flags((CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS).0);
+}
+
+#[cfg(not(windows))]
+pub(crate) fn long_work(_command: &mut Command) {}
 
 /// Which ffmpeg to run: the path set in Settings, as given, found or not (it
 /// is what the person said); else the one shipped with Skrin; else plain
@@ -144,13 +153,12 @@ fn pick(own: Option<PathBuf>, system: PathBuf) -> PathBuf {
 /// Whether the ffprobe beside this ffmpeg runs. Without it no duration is
 /// known, so no credits are looked for and a Library picture is taken at 0 s.
 pub fn has_probe(ffmpeg: &Path) -> bool {
-    has_probe_within(ffmpeg, check_timeout())
+    has_probe_within(ffmpeg, CHECK_TIMEOUT)
 }
 
 fn has_probe_within(ffmpeg: &Path, timeout: Duration) -> bool {
     let mut command = Command::new(probe_binary(ffmpeg));
     command.arg("-version");
-    no_window(&mut command);
     run_within(&mut command, timeout).is_some_and(|(ok, _)| ok)
 }
 
@@ -213,13 +221,12 @@ pub(crate) fn probe_binary(ffmpeg: &Path) -> PathBuf {
 /// "ffmpeg not found" is one clear message instead of two hundred identical
 /// failures.
 pub fn is_available(ffmpeg: &Path) -> bool {
-    is_available_within(ffmpeg, check_timeout())
+    is_available_within(ffmpeg, CHECK_TIMEOUT)
 }
 
 fn is_available_within(ffmpeg: &Path, timeout: Duration) -> bool {
     let mut command = Command::new(ffmpeg);
     command.arg("-version");
-    no_window(&mut command);
     run_within(&mut command, timeout).is_some_and(|(ok, _)| ok)
 }
 
@@ -242,8 +249,7 @@ pub fn parse_version(text: &str) -> Option<(u32, u32)> {
 pub fn version(ffmpeg: &Path) -> Option<(u32, u32)> {
     let mut command = Command::new(ffmpeg);
     command.arg("-version");
-    no_window(&mut command);
-    let (ok, stdout) = run_within(&mut command, check_timeout())?;
+    let (ok, stdout) = run_within(&mut command, CHECK_TIMEOUT)?;
     if !ok {
         return None;
     }
@@ -338,7 +344,7 @@ pub fn lacking_decoders(ffmpeg: &Path) -> Vec<&'static str> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    no_window(&mut command);
+    short_question(&mut command);
     let Ok(output) = command.output() else {
         return Vec::new();
     };
@@ -400,7 +406,7 @@ pub fn duration_secs(ffmpeg: &Path, video: &Path) -> Option<f64> {
         .arg(video)
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    no_window(&mut command);
+    short_question(&mut command);
 
     let output = command.output().ok()?;
     if !output.status.success() {
@@ -439,7 +445,7 @@ pub fn decode_window(
         .args(["-f", "s16le", "-"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    no_window(&mut command);
+    long_work(&mut command);
 
     let output = command
         .output()
@@ -499,7 +505,7 @@ pub fn black_periods(
         .args(["-f", "null", "-"])
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    no_window(&mut command);
+    long_work(&mut command);
 
     let Ok(output) = command.output() else {
         return Vec::new();

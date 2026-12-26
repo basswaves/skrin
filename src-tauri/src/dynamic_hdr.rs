@@ -410,7 +410,7 @@ fn run_ffmpeg(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::ffmpeg::no_window(&mut command);
+    crate::ffmpeg::long_work(&mut command);
     // A point near the end may fail on its own; whatever was written counts.
     command.status().ok()?;
 

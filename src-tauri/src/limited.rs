@@ -11,6 +11,10 @@
 //!   the pipes open.
 //!
 //! Both are left to threads of their own.
+//!
+//! The limit is not for a processor that is full. A program held back by a low
+//! priority is given no time while its own runs out, so one with a limit always
+//! runs at normal priority, whatever its caller chose ([`start`]).
 
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
@@ -32,13 +36,13 @@ pub enum Failed {
 
 /// `Command::output`, given up at `limit`.
 pub fn output(command: &mut Command, limit: Duration) -> Result<Output, Failed> {
-    let child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(Failed::Run)?;
-    finish(child, limit)
+    finish(start(command).map_err(Failed::Run)?, limit)
+}
+
+/// Started with nothing to read, its words kept, and at normal priority.
+fn start(command: &mut Command) -> std::io::Result<Child> {
+    crate::ffmpeg::short_question(command);
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
 }
 
 /// The rest of [`output`], for a program that has started: never takes longer
@@ -105,14 +109,38 @@ mod tests {
         };
         let mut command = Command::new(line[0]);
         command.args(&line[1..]);
-        crate::ffmpeg::no_window(&mut command);
         command
     }
 
     /// Started, with its clock not yet running: how long the system takes to
     /// start a program is not what the limit is about.
     fn started(mut command: Command) -> Child {
-        command.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null()).spawn().unwrap()
+        start(&mut command).unwrap()
+    }
+
+    /// Below normal priority a program gets next to no time on a full
+    /// processor, and its limit passes with nothing wrong. Read from the program
+    /// itself, so it does not depend on how busy this computer is.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_with_a_limit_runs_at_normal_priority() {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{
+            GetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+        };
+        let class = |mut child: Child| {
+            // SAFETY: the child is held, so its handle is open.
+            let class = unsafe { GetPriorityClass(HANDLE(child.as_raw_handle())) };
+            let _ = child.kill();
+            let _ = child.wait();
+            class
+        };
+        let mut low = sleeper(false);
+        crate::ffmpeg::long_work(&mut low);
+        assert_eq!(class(low.stdout(Stdio::null()).spawn().unwrap()), BELOW_NORMAL_PRIORITY_CLASS.0);
+        assert_eq!(class(started(low)), NORMAL_PRIORITY_CLASS.0);
+        assert_eq!(class(started(sleeper(false))), NORMAL_PRIORITY_CLASS.0);
     }
 
     /// R27-04: a read that never ends is given up at the limit.
@@ -139,23 +167,24 @@ mod tests {
         assert!(clock.elapsed() < Duration::from_secs(10), "{:?}", clock.elapsed());
     }
 
+    /// The text comes from a file, in a few large writes. Printed line by line
+    /// by a shell, each line waited for its turn on a full processor (a tenth of
+    /// a second), and 3000 of them outlasted the limit.
     #[test]
     fn what_a_program_says_is_all_there() {
-        let mut command = if cfg!(windows) {
-            let mut c = Command::new("cmd");
-            c.args(["/c", "for /L %i in (1,1,3000) do @echo a line of forty characters or thereabouts %i"]);
-            c
-        } else {
-            let mut c = Command::new("sh");
-            c.args(["-c", "i=0; while [ $i -lt 3000 ]; do i=$((i+1)); echo a line of forty characters or thereabouts $i; done"]);
-            c
-        };
-        crate::ffmpeg::no_window(&mut command);
+        let dir = crate::ffmpeg::tests::test_dir("all-there");
+        std::fs::create_dir_all(&dir).unwrap();
+        let said: String =
+            (1..=3000).map(|i| format!("a line of forty characters or thereabouts {i}\n")).collect();
+        std::fs::write(dir.join("said.txt"), &said).unwrap();
+        let line: &[&str] =
+            if cfg!(windows) { &["cmd", "/c", "type said.txt"] } else { &["cat", "said.txt"] };
+        let mut command = Command::new(line[0]);
+        command.args(&line[1..]).current_dir(&dir);
         let output = output(&mut command, Duration::from_secs(120)).unwrap();
         assert!(output.status.success());
         // More than a pipe holds: read while it ran.
-        let text = String::from_utf8(output.stdout).unwrap();
-        assert_eq!(text.lines().count(), 3000);
-        assert!(text.trim_end().ends_with("3000"));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), said);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

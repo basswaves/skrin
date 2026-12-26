@@ -1309,6 +1309,9 @@ install it, dies alone: the real one lives on with the pipes open (a 1.5 s limit
 had ended by itself). A program stuck inside a read of a dead drive ends only when that read does. **Do:** run a program
 with a limit through `limited::output` (limited.rs), which after the limit waits for nothing. In a test, start the clock when
 the program has started: starting one on a busy machine takes as long as it takes, and is not what the limit is about.
+A limit and a low priority do not go together either: on Windows a below-normal program gets next to no time on a full
+processor, so it is late with nothing wrong (`limited::output` sets normal priority itself). To measure that without
+loading the computer, pin the program and two busy loops to one core.
 
 ## Spatial navigation (D-pad)
 

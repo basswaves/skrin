@@ -135,6 +135,7 @@ pub(crate) fn details_from(raw: &RawFacts, size: Option<u64>) -> MediaDetails {
         video,
         audio: raw.tracks.iter().filter(|t| t.mime.starts_with("audio/")).map(audio_from).collect(),
         subtitles: raw.tracks.iter().filter_map(subtitle_from).collect(),
+        late: false,
     }
 }
 
