@@ -546,6 +546,9 @@ export async function openFile(
       // Through `set`, a plain string: a path in the per-file options would
       // need quoting for every comma a folder name can hold.
       await setText('bluray-device', path);
+      // Closed, or another film chosen, meanwhile: its stop has gone before
+      // this, and the disc would play behind Home.
+      if (!wanted()) return;
       await loadfile(run, 'bd://', at);
     } else {
       await loadfile(run, path, at);
