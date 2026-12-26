@@ -10,6 +10,18 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ProcessLifecycleOwner
 
 class MainActivity : TauriActivity() {
+  private var opening: OpeningPage? = null
+
+  fun pageShown() {
+    opening?.stop()
+    opening = null
+  }
+
+  override fun onDestroy() {
+    pageShown()
+    super.onDestroy()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     StartNote.begin(this)
@@ -46,8 +58,10 @@ class MainActivity : TauriActivity() {
   // WebView focus only once an arrow key has gone looking for something to
   // focus, so until then OK did nothing at all.
   override fun onWebViewCreate(webView: WebView) {
-    StartNote.step(this, "web engine ready; loading the page")
+    StartNote.webReady(this)
     StartNote.behindPage(this)
+    pageShown()
+    opening = OpeningPage(this, webView)
     // Android takes touches inside a system bar before the page sees them.
     // Follow the visible bars as the phone turns or unfolds. Only the page
     // moves: the film's surface and subtitle layer still fill the window.

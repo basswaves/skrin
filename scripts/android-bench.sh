@@ -26,6 +26,7 @@
 #   android-bench.sh check NAME               a whole check in one call, with its build:
 #                                             play subtitles sublift keepon resume seeks walk scan webview
 #                                             start [N] (N cold starts, timed; 5)
+#                                             blankstart (unpainted page, restart by remote; emulator only)
 #                                             reconfig (screen density and text size change mid-film)
 #                                             broken (a film cut short, and one damaged in the middle)
 #                                             netdrop (a network drive gone 15 s mid-film; needs `share`)
@@ -1016,6 +1017,43 @@ check_start() {
   [ -z "$times" ] || pass "start: drawn after$times ms; longest step of the last run: $slow"
 }
 
+# #86: leave the page running (even its "drawn" arrives), but make it paint
+# nothing. Only Android sees the blank window. One OK must get a new process
+# and a real picture, with the failed start in the log of the new one.
+check_blankstart() {
+  local before after="" reason="restart offered: page answered" colours
+  is_real_device && die "blankstart is for an emulator only"
+  start_real
+  before="$(pid_of_app "$PKG")"
+  wait_page "window.__kinemaRan" || { fail "blankstart: the scripts did not run"; return; }
+  page eval "document.documentElement.style.visibility = 'hidden'" >/dev/null
+  for _ in $(seq 1 60); do
+    dev_q shell run-as "$PKG" cat start-steps.txt | grep -q "$reason" && break
+    sleep 1
+  done
+  dev_q shell run-as "$PKG" cat start-steps.txt | grep -q "$reason" ||
+    { fail "blankstart: Android did not offer a restart"; return; }
+  sleep 2
+  adb_dev shell input keyevent 23
+  for _ in $(seq 1 60); do
+    after="$(pid_of_app "$PKG")"
+    if [ -n "$after" ] && [ "$after" != "$before" ]; then
+      if dev_q shell run-as "$PKG" cat start-steps.txt | grep -q ' drawn$'; then
+        dev_q shell run-as "$PKG" cat logs/app.log | grep -q "$reason" ||
+          { fail "blankstart: the new log lost the reason"; return; }
+        sleep 5
+        colours="$(adb_dev exec-out screencap -p | ffmpeg -loglevel error -i - -vf 'scale=96:54,format=gray' -f rawvideo - |
+          python3 -I -c 'import sys; print(len(set(sys.stdin.buffer.read())))')"
+        in_front && [ "$colours" -gt 1 ] || { fail "blankstart: still blank or closed"; return; }
+        pass "blankstart: one OK brought the picture back; reason kept"
+        return
+      fi
+    fi
+    sleep 1
+  done
+  fail "blankstart: no picture after OK (process $before to $after)"
+}
+
 # Android changes something about the screen mid-film (a phone unfolded, another resolution):
 # the same page and the same film must still be there. Where the manifest's configChanges does
 # not name the change, Android makes a new window: back on Home, the sound going on behind it.
@@ -1200,7 +1238,7 @@ check_webview() {
 
 kit_check() {
   local name="${1:-}" started; started="$(date +%s)"
-  [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|deaddrive|reconfig|netdrop|broken|all"
+  [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|blankstart|deaddrive|reconfig|netdrop|broken|all"
   need_tv_free "a check runs: films, keys, and the screen going dark"
   is_debug || die "the check needs a debug build (ready; status says what is installed)"
   [ "$NO_BUILD" = 1 ] || case "$scripts_dir" in /mnt/*) ;; *) ready ;; esac
@@ -1211,7 +1249,7 @@ kit_check() {
   trap 'screen_restore >/dev/null 2>&1 || true; reconfig_undo >/dev/null 2>&1 || true; [ -n "$kit_vol" ] && adb_dev shell media volume --stream 3 --set "$kit_vol" >/dev/null 2>&1; end_of_app_test' EXIT
   case "$name" in
     all) check_play; check_subtitles; check_resume; check_seeks; check_walk; check_scan; check_slowstart; check_reconfig; check_broken ;;
-    slowstart|deaddrive) "check_$name" ;;
+    slowstart|blankstart|deaddrive) "check_$name" ;;
     broken) check_broken ;;
     start) check_start "${2:-5}" ;;
     scan) check_scan "${2:-8000}" ;;

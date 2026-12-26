@@ -391,7 +391,10 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun onScreen(invoke: Invoke) {
     main.post {
-      StartNote.picture(activity) { invoke.resolve(JSObject().apply { put("shows", it) }) }
+      StartNote.picture(activity) { shows ->
+        if (shows == "a picture") (activity as? MainActivity)?.pageShown()
+        invoke.resolve(JSObject().apply { put("shows", shows) })
+      }
     }
   }
 
@@ -497,6 +500,8 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private fun ensurePlayer(): ExoPlayer {
+    // A film uses a separate surface. The window behind it can be completely black.
+    (activity as? MainActivity)?.pageShown()
     player?.let { return it }
     val view = webView ?: throw IllegalStateException("the page is not there yet")
     val parent = view.parent as ViewGroup
