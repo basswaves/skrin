@@ -886,23 +886,23 @@ check_keepon() {
   screen_restore
 }
 
-# The stored position, by file id: the `play` call ignores resumeAt, and below about a
-# third of a very short clip it opens at 0, which reads as a fast resume.
 # What the notice in the corner says now: "Resumed from ...", or nothing.
 resume_said() { page eval "document.querySelector('.resume-toast span')?.textContent ?? 'nothing'" 2>/dev/null | tr -d '"'; }
 
+# The stored position, by file id: the `play` call ignores resumeAt, and below about a
+# third of a very short clip it opens at 0, which reads as a fast resume.
 check_resume() {
   local row at low high pos line said
   copy_ready
   row="$(kit_file "Kit Clip")"; [ -n "$row" ] || { fail "resume: no clip in the library"; return; }
   for at in 59.9 59.9 60.0 60.0; do
     page eval "window.__TAURI_INTERNALS__.invoke('save_progress',{fileId:${row%%|*},positionSecs:$at,durationSecs:120,creditsStart:null,leaving:false}).then(()=>'ok')" >/dev/null
-    open_film "$row" || { fail "resume at $at: no first frame"; leave_film; continue; }
+    open_film "$row" || { fail "resume at $at: no first frame; on screen: $(hooks 'screen()' 2>&1 | head -c 300)"; leave_film; continue; }
     line="$(first_frame_line)"
-    sleep 1
-    said="$(resume_said)"
-    sleep 1
+    sleep 2
     pos="$(position)"
+    # Said once it has played on from there, which a busy computer takes longer over.
+    for _ in 1 2 3 4 5 6 7 8; do said="$(resume_said)"; [ "$said" = nothing ] || break; sleep 0.5; done
     low=$(python3 -I -c "print(int($at//10*10))"); high=$(( low + 12 ))
     if [ "${pos:-0}" -ge "$low" ] && [ "${pos:-0}" -le "$high" ] && [ "${said#Resumed from }" != "$said" ]; then
       pass "resume at $at: playing at ${pos} s (keyframe $low), said \"$said\", first frame: $line"
