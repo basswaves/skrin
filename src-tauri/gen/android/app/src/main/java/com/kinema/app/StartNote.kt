@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebView
 import android.widget.TextView
 import java.io.File
 import kotlin.concurrent.thread
@@ -50,12 +51,46 @@ object StartNote {
     val dir = activity.dataDir
     runCatching {
       val note = File(dir, NOTE)
-      if (note.exists() && note.readLines().none { it.endsWith(" drawn") }) note.renameTo(File(dir, UNFINISHED))
+      // A page can report "drawn" and still leave Android a single colour.
+      if (note.exists()) {
+        val lines = note.readLines()
+        if (lines.none { it.endsWith(" drawn") } || lines.any { it.contains(" restart offered: ") }) {
+          note.renameTo(File(dir, UNFINISHED))
+        }
+      }
       val age = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
       note.writeText("${System.currentTimeMillis() - age} process started\n")
     }
-    step(activity, "window being made")
+    val bits = if (Process.is64Bit()) 64 else 32
+    step(activity, "window being made (Android API ${Build.VERSION.SDK_INT}, build ${Build.ID}, " +
+      "${Build.MODEL}, ${Build.DEVICE}, ${Build.HARDWARE}, $bits-bit)")
     thread(name = "skrin-exits", priority = Thread.MIN_PRIORITY) { runCatching { noteExits(activity) } }
+  }
+
+  /** Asking for the WebView package before the WebView exists can itself start it. */
+  fun webReady(activity: Activity) {
+    val version = if (Build.VERSION.SDK_INT >= 26) {
+      runCatching { WebView.getCurrentWebViewPackage()?.versionName }.getOrNull()
+    } else null
+    val size = activity.resources.displayMetrics
+    step(activity, "web engine ready; loading the page (WebView ${version ?: "unknown"}, " +
+      "${size.widthPixels}x${size.heightPixels}, window accelerated: ${activity.window.decorView.isHardwareAccelerated})")
+  }
+
+  /** Save even a page that said "drawn" if its window stayed blank. */
+  fun trouble(activity: Activity, why: String) {
+    step(activity, "restart offered: $why")
+    // Binder can itself be slow under pressure. Never delay the restart button for it.
+    thread(name = "skrin-start-memory") {
+      runCatching {
+        val manager = activity.getSystemService(ActivityManager::class.java) ?: return@runCatching
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        val mb = 1024 * 1024
+        val fact = "available ${info.availMem / mb} MiB, low at ${info.threshold / mb} MiB, low: ${info.lowMemory}"
+        step(activity, fact)
+      }
+    }
   }
 
   fun step(context: Context, what: String) {
@@ -80,7 +115,7 @@ object StartNote {
     activity.addContentView(view, full())
     main.postDelayed({ words?.visibility = View.VISIBLE }, WORDS_AFTER_MS)
     main.postDelayed({
-      words?.text = "Skrin is starting…\n\nStill waiting for Android to open Skrin's page.\nIt goes on by itself as soon as it can."
+      words?.text = "Skrin is starting…\n\nStill waiting for Android to open Skrin's page."
     }, LONG_AFTER_MS)
   }
 

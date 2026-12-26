@@ -26,8 +26,8 @@ object PageGone {
     val note = File(context.dataDir, "page-ended.txt")
     val first = !note.exists()
     Log.e("Kinema", "the page's process ended (crashed: $crashed)")
-    runCatching { note.writeText("ended") }
-    if (first && onScreen()) restart(context)
+    runCatching { note.writeText(if (crashed) "renderer crashed" else "renderer killed") }
+    if (first && onScreen()) launch(context)
     Process.killProcess(Process.myPid())
     return true
   }
@@ -35,12 +35,18 @@ object PageGone {
   private fun onScreen() =
     ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
-  private fun restart(context: Context) {
+  /** Also used by the native start dialog, only on an explicit press. */
+  fun restart(context: Context) {
+    if (launch(context)) Process.killProcess(Process.myPid())
+  }
+
+  private fun launch(context: Context): Boolean {
     val packages = context.packageManager
     val intent = packages.getLeanbackLaunchIntentForPackage(context.packageName)
       ?: packages.getLaunchIntentForPackage(context.packageName)
-      ?: return
+      ?: return false
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     context.startActivity(intent)
+    return true
   }
 }
