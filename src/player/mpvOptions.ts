@@ -152,8 +152,10 @@ export const BASE_MPV_OPTIONS: Record<string, string | boolean | number> = {
   'force-window': 'yes',
   terminal: 'no',
 
-  // Subtitles: pick up sidecar files with fuzzy name matching
-  'sub-auto': 'fuzzy',
+  // Subtitle files beside the film: Skrin finds them (subtitle_files.rs) and
+  // hands them over. mpv's own search takes any file whose name holds the
+  // film's, another film's too ("Show 1" got "Show 10.en.srt").
+  'sub-auto': 'no',
   'sub-visibility': 'yes',
 
   // ---- Nothing is fetched that the file only points to -------------------

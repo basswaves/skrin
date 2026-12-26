@@ -108,7 +108,7 @@ export const pluginsHandlers: Record<string, Handler> = {
   'plugin:media3|facts': () => fakeMedia3.facts(),
   'plugin:media3|decoder_limits': () => fakeMedia3.decoderLimits(),
   // A Dutch subtitle file beside every film (subtitle_files.rs), named as
-  // the film is: Media3 is handed it, mpv finds it itself.
+  // the film is: both players are handed it.
   subtitle_files: (a) => {
     const path = String(a.path);
     return [
@@ -117,7 +117,8 @@ export const pluginsHandlers: Record<string, Handler> = {
         language: 'nl',
         forced: false,
         hearing_impaired: false,
-        exact_name: true,
+        lines: null,
+        inside: [],
       },
     ];
   },

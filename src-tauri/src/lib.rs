@@ -108,6 +108,7 @@ mod sound_server;
 mod srvsvc;
 mod stream;
 mod subtitle_files;
+mod subtitle_names;
 mod tracking;
 mod trakt;
 mod trakt_resume;

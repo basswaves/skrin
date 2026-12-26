@@ -10,9 +10,13 @@ makes no stability promises.
 ### New
 
 - **Up next can be turned off** (GitHub #84): Settings → Playback → Up next. Off, the end credits play with nothing over them and are never skipped, and when the episode ends the player closes. The next episode button and key still work, and a playlist still goes on to its next item.
+- **Subtitles in a `Subs` folder are found.** Skrin now also looks in a folder called Subs, Sub, Subtitles, Subtitle, VobSub or VobSubs beside the film: for files named after the film, a folder with the film's name in it, files for the same episode, and, where the folder holds one film only, files called just "English" or "2_English". Two in the same language say how many lines each has. "Find subtitles" for a season counts them too, so it no longer spends a download on an episode that has its own.
 
 ### Fixed
 
+- **A film no longer gets another film's subtitles.** With both in one folder, "Show 1" could be given "Show 10.en.srt", and "Film" the subtitles of "Film II". The file's name must now begin with the film's, and not go on to a sequel's number. A file with something in front of the film's name (`en_Film.srt`) is no longer taken.
+- **A subtitle file's name is read better.** "Film.English.srt" counts as English everywhere, "forced" and "SDH" also on Linux with an older mpv, and a word that only looks like a language no longer passes for one.
+- **Android: a subtitle file with no language in its name shows by itself**, as on a computer, when there are no subtitles in your language and the sound is in another.
 - **Playback details no longer says "Playing smoothly." while the film judders.** It said so whenever no frame had been dropped. Now it says it only when the film's motion fits the screen, and otherwise "No frames dropped.", with what differs.
 - **Playback details no longer cuts off what it says about the picture's size.** A film shrunk or scaled up put a whole sentence in a box made for a word or two, and its end was lost. The box now says "Shrunk ×0.50" or "Scaled up ×2.00"; the line under it gives both sizes, as before.
 - **An ordinary film is no longer taken for 3D because of a word in its name.** "SBS", "HOU" or "FOU" alone (a channel, a team, "Pierrot le Fou") made Skrin show only half the picture. Those, and "OU", "TAB", "Half-OU" and their like, now count only with "3D" in the name of the file or its folder; HSBS, H-SBS, FSBS, H-OU, HTAB and the other unmistakable marks count as before, and so does what the file itself says.

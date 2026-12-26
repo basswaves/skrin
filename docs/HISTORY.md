@@ -6059,3 +6059,29 @@ A title's page can still say "Resume from" for a file replaced since the last
 scan, where Play starts over. Only the drive knows, and a look at it from the
 page once made Play itself be refused on a sleeping drive, or lose the place.
 A wrong word until the next scan is the smaller fault.
+
+### Skrin looks for subtitle files, mpv does not (2026-12-26)
+
+mpv looked for a film's subtitle files and Skrin for those it missed. Between
+them a `Subs` folder was never searched, and a film could be given another's.
+Decided:
+
+- One place looks, for both players and for "Find subtitles for season N"
+  (`subtitle_files.rs`), and mpv's own search is off.
+- Four rules and nothing else: the name begins with the film's; the file is in
+  `Subs/<the film's name>/`; it says the same episode, in a folder with one show;
+  or it says only a language, in a folder with one film. The first is MPC-HC's
+  rule. The others are strict in another way than the name, since in a `Subs`
+  folder the files are as often called `2_English.srt`.
+- When unsure, refuse: a number after the film's name is another film, also
+  when that film is gone. Lost on purpose: `en_Film.srt`, and a renamed film
+  whose `Subs/<old name>/` no longer fits.
+- Of two files in one language with nothing else in their names, the one with
+  fewer lines goes first, and both say how many: the longer is as a rule for the
+  hard of hearing. Under a quarter of the other it goes last, as probably only
+  the forced lines, but it is not called forced on a guess.
+- A file in no known language shows by itself when no language decides, as mpv
+  had it. On Android too, where nothing did that before.
+
+Over a library of 576 files nothing that was found before was lost: 123 pairs
+of film and file became 233, all the new ones in `Subs` folders.

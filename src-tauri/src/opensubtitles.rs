@@ -939,32 +939,34 @@ fn file_subtitles(conn: &Connection, file_id: i64) -> Option<(String, FileSubtit
 /// once (a season usually shares one), never the network.
 #[tauri::command]
 pub async fn subtitles_here(app: tauri::AppHandle, file_ids: Vec<i64>) -> Result<Vec<FileSubtitles>, String> {
-    let found: Vec<(String, FileSubtitles)> = {
+    let (found, tops): (Vec<(String, FileSubtitles)>, _) = {
         let db = app.state::<Db>();
         let conn = db.0.lock().map_err(to_string_err)?;
-        file_ids.iter().filter_map(|&id| file_subtitles(&conn, id)).collect()
+        (file_ids.iter().filter_map(|&id| file_subtitles(&conn, id)).collect(), crate::subtitle_files::top_folders(&conn))
     };
     crate::jobs::off_main(move || {
-        let mut folders: std::collections::HashMap<PathBuf, Vec<(PathBuf, bool)>> = Default::default();
+        let mut read = crate::subtitle_files::patient_reader(true);
         Ok(found
             .into_iter()
             .map(|(path, mut here)| {
-                let film = PathBuf::from(&path);
-                if let Some(dir) = film.parent() {
-                    let entries = folders
-                        .entry(dir.to_path_buf())
-                        .or_insert_with(|| crate::files::read_dir(dir).unwrap_or_default());
-                    here.beside = crate::subtitle_files::beside(&film, entries.clone())
-                        .into_iter()
-                        .filter(|f| !f.forced)
-                        .filter_map(|f| f.language)
-                        .collect();
-                }
+                here.beside = languages_beside(&path, &tops, &mut read);
                 here
             })
             .collect())
     })
     .await
+}
+
+/// The languages of the subtitle files the player would load with the film at
+/// `path`: one rule for both, or a season's fetch spends downloads on episodes
+/// that have subtitles.
+fn languages_beside(
+    path: &str,
+    tops: &[String],
+    read: &mut dyn FnMut(&std::path::Path) -> Vec<(PathBuf, bool)>,
+) -> Vec<String> {
+    let found = crate::subtitle_files::find(std::path::Path::new(path), tops, read);
+    crate::subtitle_files::with_inside(found).iter().flat_map(|f| f.languages()).collect()
 }
 
 /// How one episode of a season's fetch went.
@@ -1020,6 +1022,26 @@ pub async fn season_subtitle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_episode_with_subtitles_in_a_folder_has_them() {
+        let dir = PathBuf::from("/tv/Show/S1");
+        let mut read = |asked: &std::path::Path| {
+            let subs = dir.join("Subs");
+            if asked == dir {
+                vec![(dir.join("Show.S01E01.mkv"), false), (dir.join("Show.S01E02.mkv"), false), (subs, true)]
+            } else if asked == subs {
+                vec![(subs.join("Show.S01E01"), true)]
+            } else if asked == subs.join("Show.S01E01") {
+                vec![(asked.join("2_English.srt"), false), (asked.join("Norwegian.forced.srt"), false)]
+            } else {
+                Vec::new()
+            }
+        };
+        let mut of = |name: &str| languages_beside(&dir.join(name).to_string_lossy(), &[], &mut read);
+        assert_eq!(of("Show.S01E01.mkv"), ["en"]);
+        assert!(of("Show.S01E02.mkv").is_empty());
+    }
 
     /// The hash, worked by hand on a file of known bytes: the size plus the
     /// sum of every 8-byte word in the first and last 64 KiB.

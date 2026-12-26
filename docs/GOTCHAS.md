@@ -459,24 +459,55 @@ deliberately **off** in `src/main.tsx` for this reason.
 
 ### Subtitle file names are not always the film's, exactly
 
-mpv's `sub-auto=fuzzy` takes a subtitle file whose name contains the
-film's. A release's own subtitle file said `7. 1` where the film said
-`7.1`, and was never offered — on Android, which took the same rule
-(`subtitle_files.rs`), or on the desktop. **Do:** compare the names with
-spaces, marks and capitals left out, and hand mpv the files its own search
-misses (`addSubtitlesBeside` in engine.ts) — not the others: a file handed
-over that mpv also finds itself is listed twice, and loses its language.
+mpv's own search (`sub-auto=fuzzy`) takes a subtitle file whose name holds the
+film's, anywhere and to the letter. Both ways wrong: a release's own file said
+`7. 1` where the film said `7.1` and was never offered, and "Show 1" was given
+"Show 10.en.srt", another film's. It cannot be told either, and never looks in a
+`Subs` folder. **Do:** let Skrin decide alone (`sub-auto=no`; the rules are at
+the top of `subtitle_files.rs`): names compared by letters and digits, beginning
+with the film's, with something other than a letter, a digit or a sequel's
+number next. Never run two searches: mpv does not notice a file it is handed
+twice, and lists it twice.
+
+### With mpv's search off, four things it did silently are Skrin's
+
+None of them gives an error (measured on 0.42 and 0.37, 2026-12-26):
+
+- **A plain `Film.srt` no longer shows.** A file mpv found itself it also chose,
+  even over a track the film marks as default; one added with `sub-add … auto`
+  is never chosen. `besideFilm` (subtitlesBeside.ts) chooses it.
+- **"Forced" and "SDH" are lost.** mpv 0.42 reads them only from the names of
+  files it found itself. For `sub-add` it takes `auto+forced` without a word
+  and the track still says `forced=no`; 0.37 refuses the command. `withMarks`
+  puts them on the tracks again, by path.
+- **A language is made up.** Without one, 0.42 takes the last part of the name:
+  `No.Way.Out.srt` became "Out". Hand over `und`, which both versions keep and
+  Skrin reads as none.
+- **The languages in an `.idx` or `.mks` are lost.** Such a file can hold several
+  subtitles and names each one's language. 0.42 forgets them all for a file it is
+  handed, whatever the command says (0.37 keeps them). `with_inside`
+  (subtitle_files.rs) reads them and `withMarks` puts them back, in order.
+
+A file is also added to whatever is open, so ask before each one that it is
+still the film the files were looked up for: a slow drive answers late.
+
+### A language code in a file name is often a word
+
+`Film.vi.srt` is Vietnamese and `Film VI.srt` the sixth film; `Do.It`, `No.Way`
+and `Tin.Can` end in the codes for Italian, Norwegian (at the start) and
+Catalan; and any three letters (`dts`, `web`) passed for a code. **Do:** read
+the languages there are, spelled-out names first and codes only at the end, and
+say nothing where it can be read two ways (`subtitle_names.rs`).
 
 ### A subtitle file mpv finds itself is titled by the end of its name
 
-For `Film.en.srt` beside `Film.mkv`, mpv's `track-list/N/title` is `en.srt`
-— the part after the film's name, not the whole name — and `lang` is `en`.
-The mock gave the whole name, so a check for "title equals the file name"
-passed every test and the real app still printed "English · en.srt ·
-separate file" (cost a rebuild, 2026-10-30). Only short codes reach `lang`:
-`Film.English.srt` comes with none. **Do:** read `external-filename`, drop
-a title the file name ends with, and read a spelled-out tag yourself
-(`trackLanguage` in tracks.ts).
+True of mpv's own search, which Skrin no longer uses (above); a title Skrin
+gives with `sub-add` is kept as given. For `Film.en.srt` beside `Film.mkv`,
+mpv's `track-list/N/title` was `en.srt`, the part after the film's name, and
+`lang` was `en`. The mock gave the whole name, so a check for "title equals the
+file name" passed every test and the real app still printed "English · en.srt ·
+separate file" (cost a rebuild, 2026-10-30). **Do:** read `external-filename`
+for the file's name, and drop a title the file name ends with.
 
 ### A track mpv cannot decode is dropped, and only the log says so
 

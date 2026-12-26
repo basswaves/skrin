@@ -21,8 +21,9 @@
  */
 import { getSetting } from '../metadata/api';
 import type { TitlePrefs } from './api';
-import { languageName, sameLanguage, systemLanguage } from './language';
+import { canonicalLang, languageName, sameLanguage, systemLanguage } from './language';
 import type { Track } from './engine';
+import { besideFilm } from './subtitlesBeside';
 import { findTrackByLang, isAudioDescription, isHearingImpaired } from './tracks';
 
 export const AUDIO_DEFAULT_KEY = 'lang_audio';
@@ -196,13 +197,18 @@ export function chooseTracks(
       );
     }
     const sub = findTrackByLang(tracks, 'sub', prefs.sub_lang, wantSub);
+    const beside = sub ? null : besideFilm(tracks, wantSub);
     return {
       aid: audio?.id ?? null,
-      sid: sub?.id ?? null,
+      sid: (sub ?? beside)?.id ?? null,
       subVisible: true,
       why: {
         audio: audioWhy,
-        sub: sub
+        sub: beside
+          ? canonicalLang(prefs.sub_lang)
+            ? `a file beside the film: your choice for this title (${lang(prefs.sub_lang)}) is not here`
+            : 'a file beside the film; subtitles on is your choice for this title'
+          : sub
           ? `your choice for this title, made while watching it${needs(sub, defaults)}`
           : `the file's own: your choice for this title (${lang(prefs.sub_lang)}) is not in this file`,
       },
@@ -246,7 +252,17 @@ export function chooseTracks(
         : `${lang(subLang)}, your language: the sound is in ${
             playing?.lang ? lang(playing.lang) : 'a language the file does not name'
           }`;
-    // No track in that language: leave whatever the file chose.
+    // No track in that language: a file beside the film, else whatever the
+    // film itself chose.
+    const beside = sub ? null : besideFilm(tracks, wantSub);
+    if (beside) {
+      return {
+        aid: audio?.id ?? null,
+        sid: beside.id,
+        subVisible: true,
+        why: { audio: audioWhy, sub: `a file beside the film: there are no ${lang(subLang)} subtitles` },
+      };
+    }
     if (!sub) {
       return {
         aid: audio?.id ?? null,

@@ -399,9 +399,9 @@ export function command(name: string, args: unknown[]): null {
     case 'sub-add': {
       // A subtitle file loaded from outside the video, as OpenSubtitles'
       // are: a new track, selected when asked to be.
-      const [, flags, title, lang] = args as [string, string?, string?, string?];
+      const [path, flags, title, lang] = args as [string, string?, string?, string?];
       const id = Math.max(0, ...tracks().filter((t) => t.type === 'sub').map((t) => t.id)) + 1;
-      added.push({ type: 'sub', id, lang: lang ?? null, codec: 'subrip', title: title ?? null, external: true });
+      added.push({ type: 'sub', id, lang: lang ?? null, codec: 'subrip', title: title ?? null, external: true, 'external-filename': path });
       if (flags === 'select') selectedTrack.sid = id;
       break;
     }

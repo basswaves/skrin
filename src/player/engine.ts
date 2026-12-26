@@ -48,6 +48,8 @@ import { loadfile } from './loadfile';
 import { newWish, openedFile, sendLoad } from './openedFile';
 import { playedPlace } from './playedPlace';
 import { quickSkip } from './quickSkip';
+import { samePath } from './session';
+import { subAdd, withMarks, type SubtitleFile } from './subtitlesBeside';
 import { noteChosen, noteChosenAll } from './chosenOptions';
 import {
   asMpvText,
@@ -968,7 +970,7 @@ export async function readTracks(): Promise<Track[]> {
   };
 
   const tracks = await Promise.all(Array.from({ length: count }, (_, i) => read(i)));
-  return tracks.filter((t): t is Track => t !== null);
+  return withMarks(tracks.filter((t): t is Track => t !== null), filesBeside);
 }
 
 /**
@@ -1093,26 +1095,35 @@ export async function subtitlesShown(): Promise<boolean> {
   return (await readProperty('sub-visibility')) ?? true;
 }
 
+/** The files beside the open film, for the marks mpv does not read (subtitlesBeside.ts). */
+let filesBeside: SubtitleFile[] = [];
+
 /**
- * Hand mpv the subtitle files beside the open film that its own search
- * (`sub-auto=fuzzy`) misses — named a little off the film, `7. 1` for `7.1`
- * (subtitle_files.rs) — not chosen, with the language their names give, so
- * the remembered languages can choose among them as among the rest. Media3
- * was handed them all as the film opened. A folder that cannot be read
- * adds none.
+ * Hand mpv the subtitle files that belong to the open film (subtitle_files.rs
+ * decides; mpv does not look, `sub-auto=no`), not chosen, with the language
+ * their names give, so the remembered languages can choose among them as
+ * among the rest. Media3 was handed them as the film opened. A folder that
+ * cannot be read adds none.
  */
 export async function addSubtitlesBeside(path: string): Promise<void> {
   if (isMedia3()) return;
-  const found = await invoke<media3.SubtitleFile[]>('subtitle_files', { path }).catch((e) => {
+  filesBeside = [];
+  const found = await invoke<SubtitleFile[]>('subtitle_files', { path }).catch((e) => {
     console.warn('subtitle files beside the film not looked for', e);
     return [];
   });
-  for (const f of found.filter((f) => !f.exact_name)) {
-    // One fetched before (opensubtitles.rs) is named as "Find subtitles
-    // online" names it, not by its numbered file in app data.
-    const name = f.fetched ? 'OpenSubtitles' : (f.path.split(/[\\/]/).pop() ?? f.path);
-    await command('sub-add', [f.path, 'auto', name, f.language ?? '']).catch((e) =>
-      console.warn(`could not add ${name}`, e)
+  // A slow drive can answer after another film was chosen, and mpv adds to
+  // whatever is open.
+  const still = async () => {
+    const open = await openPath().catch(() => null);
+    return open !== null && samePath(open, path);
+  };
+  if (found.length === 0 || !(await still())) return;
+  filesBeside = found;
+  for (const f of found) {
+    if (!(await still())) return;
+    await command('sub-add', subAdd(f)).catch((e) =>
+      console.warn(`could not add ${f.path.split(/[\\/]/).pop()}`, e)
     );
   }
 }

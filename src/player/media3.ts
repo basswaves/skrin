@@ -10,6 +10,7 @@
 import { addPluginListener, invoke } from '@tauri-apps/api/core';
 import type { PlaybackEvent, Track } from './engine';
 import type { Film, Screen } from './displayMode';
+import { givenTitle, type SubtitleFile } from './subtitlesBeside';
 import type { SystemOutput } from './systemOutput';
 
 /**
@@ -54,18 +55,6 @@ export async function listen(handle: (event: PlaybackEvent) => void): Promise<()
   return () => void handlers.delete(handle);
 }
 
-/** A subtitle file beside the film, as the core finds them (subtitle_files.rs). */
-export interface SubtitleFile {
-  path: string;
-  language: string | null;
-  forced: boolean;
-  hearing_impaired: boolean;
-  /** mpv finds it itself (subtitle_files.rs); Media3 is handed every one. */
-  exact_name: boolean;
-  /** Fetched from OpenSubtitles before, kept in app data. */
-  fetched?: boolean;
-}
-
 /**
  * A file on a network share Skrin opens itself (`smb://…`) is read through
  * the core (stream.rs), which hands back an address on this device for it.
@@ -89,6 +78,7 @@ export async function open(path: string, start: number | null, share: number | n
     found.map(async (f) => ({
       uri: await readable(f.path),
       language: f.language,
+      label: givenTitle(f),
       forced: f.forced,
       hearingImpaired: f.hearing_impaired,
     }))

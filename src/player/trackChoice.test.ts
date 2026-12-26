@@ -241,3 +241,35 @@ describe('"original" sound, where the original language is known', () => {
     expect(chooseTracks(unnamed, null, defaults, 'en').aid).toBeNull();
   });
 });
+
+describe('a subtitle file beside the film', () => {
+  const plain = t(9, 'sub', 'und', { external: true, title: 'Film.srt' });
+  const japanese = [t(1, 'audio', 'jpn', { selected: true })];
+
+  it('shows by itself when nothing else decides: mpv no longer looks for it', () => {
+    expect(chooseTracks([...japanese, plain], null, norwegian)).toEqual({ aid: null, sid: 9, subVisible: true });
+    // Over the one the film marks as its default, as mpv chose.
+    const own = t(2, 'sub', 'ger', { selected: true, default: true });
+    expect(chooseTracks([...japanese, own, plain], null, norwegian).sid).toBe(9);
+  });
+
+  it('gives way to the language wanted', () => {
+    expect(chooseTracks([...film, plain], null, norwegian).sid).toBe(4);
+  });
+
+  it('stays away with subtitles off, or sound in the language spoken here', () => {
+    expect(chooseTracks([...japanese, plain], null, { ...norwegian, subs: 'off' })).toMatchObject({ sid: null, subVisible: false });
+    const spoken = [t(1, 'audio', 'nor', { selected: true }), plain];
+    expect(chooseTracks(spoken, null, norwegian)).toMatchObject({ sid: null, subVisible: false });
+    const off = { chosen: true, audio_lang: null, sub_lang: null, sub_enabled: false };
+    expect(chooseTracks([...japanese, plain], off, norwegian)).toMatchObject({ sid: null, subVisible: false });
+  });
+
+  it('gives way to the choice made for this title, and is that choice when it was the one', () => {
+    const english = { chosen: true, audio_lang: null, sub_lang: 'en', sub_enabled: true };
+    expect(chooseTracks([...film, plain], english, norwegian).sid).toBe(3);
+    const itself = { ...english, sub_lang: 'und' };
+    expect(chooseTracks([...film, plain], itself, norwegian).sid).toBe(9);
+    expect(choose([...film, plain], itself, norwegian).why?.sub).toContain('your choice for this title');
+  });
+});

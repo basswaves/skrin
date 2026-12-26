@@ -148,7 +148,7 @@ fn is_skipped_dir(name: &str) -> bool {
 }
 
 /// A name that is skipped only inside a film's or show's own folder.
-fn is_extras_name(name: &str) -> bool {
+pub(crate) fn is_extras_name(name: &str) -> bool {
     SKIP_DIRS_IN_TITLE.contains(&name.to_lowercase().as_str())
 }
 
