@@ -312,6 +312,8 @@ pub fn scan_all(conn: &mut Connection) -> rusqlite::Result<ScanReport> {
     }
 
     crate::lifecycle::counting::settle_after_scan(conn)?;
+    // A folder just added may hold what was watched through "Open with".
+    crate::kept_places::take_all_or_say(conn);
 
     report.duration_ms = started.elapsed().as_millis();
     Ok(report)

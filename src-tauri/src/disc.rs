@@ -332,7 +332,7 @@ fn mpv_log(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// share that has gone silent each of those stat calls waits until Windows
 /// gives up, about three minutes, and the window froze with it (A5-01).
 ///
-/// `size`: a place kept by path goes with this film (`playback::kept_by_path`),
+/// `size`: a place kept by path goes with this film (`playback::kept_for`),
 /// for a file of this size. Told in this same look whether it still is one.
 #[tauri::command]
 pub async fn disc_source(app: tauri::AppHandle, path: String, size: Option<i64>) -> Result<DiscSource, String> {

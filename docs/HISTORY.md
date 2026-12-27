@@ -6270,3 +6270,20 @@ five sessions kept, and each start pushed one out. Decided:
   once: one missing picture can fail fifty times.
 - **Android's side writes in `app.log`** (`Say.kt`). Reading Android's own log
   instead was no way: other apps push our lines out of it within minutes.
+
+## A place kept by path becomes the file's own (2026-12-28)
+
+A video played through "Open with" before its folder was in the library had its
+place in `loose_playback`, and only the title page and Play looked there. The other
+way was to have every list read both tables: about ten queries, each with its own
+rule for which of two places wins, and paths that only match when compared as the
+system compares them, which SQL cannot do. So the place is written to
+`playback_state` instead, at the few moments a file and such a place can meet
+(`kept_places.rs`), and no list changed.
+
+- **The later place wins**, also over the library's own. 0.27.1 let the library's
+  own always win, but a place saved later is where the person was.
+- **Not sent to SIMKL or Trakt**, and written into the watch history in the same
+  step: a tick on the file alone would be sent as today's at the next minute played.
+- **Only for a file that has a title or lies in a Videos folder**; the others get it
+  when they are matched.

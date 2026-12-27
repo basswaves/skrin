@@ -32,6 +32,7 @@ mod imdb_titles;
 mod introdb;
 mod introdb_app;
 mod jobs;
+mod kept_places;
 mod library;
 mod limited;
 mod lifecycle;
@@ -271,6 +272,7 @@ fn open_library(app: &tauri::AppHandle) -> Result<(), String> {
     // Before anything can ask the internet for something.
     net::reload(&primary);
     profiles::load(&primary);
+    kept_places::take_all_or_say(&primary);
     app.manage(Db(Mutex::new(primary)));
     app.manage(ScanDb(Mutex::new(scanner)));
     app.manage(jobs::Jobs::default());

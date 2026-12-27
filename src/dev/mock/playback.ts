@@ -23,7 +23,7 @@ import type { Handler } from './state';
 function progressOf(fileId: number): Progress | null {
   const row = playback.get(fileId);
   if (!row) {
-    // As playback.rs `kept_by_path`: the place kept by its path, no drive asked.
+    // As playback.rs `kept_for`: the place kept by its path, no drive asked.
     const path = files.find((f) => f.id === fileId)?.path ?? '';
     const at = [...looseProgress.keys()].find((kept) => samePlace(kept, path));
     const kept = at === undefined ? undefined : looseProgress.get(at);

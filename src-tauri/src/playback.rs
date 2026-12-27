@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 /// Below this many seconds in, there is nothing worth resuming.
-const MIN_RESUME_SECS: f64 = 30.0;
+pub(crate) const MIN_RESUME_SECS: f64 = 30.0;
 /// Past this fraction, treat the file as finished rather than resumable.
 const COMPLETE_FRACTION: f64 = 0.94;
 
@@ -23,7 +23,7 @@ pub struct Progress {
     /// (`trakt_resume.rs`). The player opens the file at that share of its
     /// own length.
     pub fraction: Option<f64>,
-    /// A library file's place that was kept by its path (`kept_by_path`): the
+    /// A library file's place that was kept by its path (`kept_for`): the
     /// size it was kept for, for the player to hand to `disc_source`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept_size: Option<i64>,
@@ -148,7 +148,7 @@ const LENGTH_AS_FOUND: [&str; 3] = ["ts", "m2ts", "mts"];
 /// The length a transport stream should be about, when this one is under half
 /// of it (`history::PARTIAL_OF_RUNTIME`). Between half and whole it cannot be
 /// told from a shorter cut, so nothing is said.
-fn short_of_runtime(conn: &rusqlite::Connection, file_id: i64, duration: f64) -> rusqlite::Result<Option<f64>> {
+pub(crate) fn short_of_runtime(conn: &rusqlite::Connection, file_id: i64, duration: f64) -> rusqlite::Result<Option<f64>> {
     let path: Option<String> = conn
         .query_row("SELECT path FROM media_files WHERE id = ?1", params![file_id], |r| r.get(0))
         .optional()?;
@@ -352,29 +352,45 @@ pub fn get_progress(db: tauri::State<Db>, file_id: i64) -> Result<Option<Progres
     progress(&conn, file_id)
 }
 
-/// A file's resume point for the current profile, if it has one. Its own always
-/// wins, also one that says finished; without one, the place kept by its path.
+/// A file's resume point for the current profile, if it has one. Its own wins,
+/// also one that says finished; without one, the place kept by its path
+/// (`kept_places.rs` makes a later one the file's own).
 pub(crate) fn progress(conn: &rusqlite::Connection, file_id: i64) -> Result<Option<Progress>, String> {
-    let own = conn.query_row(
-        "SELECT position_secs, duration_secs, completed, fraction
-           FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
-        params![file_id, crate::profiles::current()],
-        |r| {
-            Ok(Progress {
-                position_secs: r.get(0)?,
-                duration_secs: r.get(1)?,
-                completed: r.get::<_, i64>(2)? != 0,
-                fraction: r.get(3)?,
-                kept_size: None,
-            })
-        },
-    )
-    .optional()
-    .map_err(to_string_err)?;
-    if own.is_some() {
-        return Ok(own);
-    }
-    kept_by_path(conn, file_id).map_err(to_string_err)
+    let own = conn
+        .query_row(
+            "SELECT position_secs, duration_secs, completed, fraction, updated_at
+               FROM playback_state WHERE file_id = ?1 AND profile_id = ?2",
+            params![file_id, crate::profiles::current()],
+            |r| {
+                Ok((
+                    Progress {
+                        position_secs: r.get(0)?,
+                        duration_secs: r.get(1)?,
+                        completed: r.get::<_, i64>(2)? != 0,
+                        fraction: r.get(3)?,
+                        kept_size: None,
+                    },
+                    r.get::<_, i64>(4)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(to_string_err)?;
+    let kept = kept_for(conn, file_id).map_err(to_string_err)?;
+    Ok(match (own, kept) {
+        // Still the place kept by path, and so for those bytes only.
+        (Some((own, at)), Some(kept)) if at == kept.updated_at && own.position_secs == kept.position_secs => {
+            Some(Progress { kept_size: Some(kept.size), ..own })
+        }
+        (Some((own, _)), _) => Some(own),
+        (None, kept) => kept.map(|k| Progress {
+            position_secs: k.position_secs,
+            duration_secs: k.duration_secs,
+            completed: k.completed,
+            fraction: None,
+            kept_size: Some(k.size),
+        }),
+    })
 }
 
 /// How many resume points for videos outside the library are kept. Each is a
@@ -476,7 +492,9 @@ impl LooseRequest {
         completed: bool,
     ) -> Result<(), String> {
         self.finish(db, |conn| {
-            store_loose(conn, &self.path, size, position, duration, completed, now_secs())
+            store_loose(conn, &self.path, size, position, duration, completed, now_secs())?;
+            // The library may have come to hold the file while it plays.
+            crate::kept_places::take_path(conn, &self.path).map(|_| ())
         })
     }
 }
@@ -497,19 +515,19 @@ pub async fn get_loose_progress(
     .await
 }
 
-/// The current profile's rows for `path`, the newest first, however each was
+/// The current profile's rows for `path` (of `size`, if given), the newest first, however each was
 /// written: the library may have `D:\/Films\a.mkv` (library.rs) where
 /// "Open with" gave `D:\Films\a.mkv`.
-fn loose_rows(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<Vec<i64>> {
+fn loose_rows(conn: &rusqlite::Connection, path: &str, size: Option<i64>) -> rusqlite::Result<Vec<i64>> {
     let name = crate::library::name_here(path);
     let wanted = crate::library::comparable_here(path);
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT rowid, path FROM loose_playback
-          WHERE profile_id = ?1
+          WHERE profile_id = ?1 AND (?4 IS NULL OR size = ?4)
             AND (path = ?2 OR substr(path, -length(?3)) = ?3 COLLATE NOCASE)
           ORDER BY updated_at DESC, path = ?2 DESC, rowid DESC",
     )?;
-    let kept = stmt.query_map(params![crate::profiles::current(), path, name], |r| {
+    let kept = stmt.query_map(params![crate::profiles::current(), path, name, size], |r| {
         Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
     })?;
     let mut rows = Vec::new();
@@ -548,8 +566,16 @@ pub(crate) fn loose_progress(
     })
 }
 
-/// The place kept by its path for a library file with no progress of its own:
-/// it was watched through "Open with" while the library did not know it as its
+/// A place kept by path, for a library file's bytes ([`kept_for`]).
+pub(crate) struct Kept {
+    pub position_secs: f64,
+    pub duration_secs: Option<f64>,
+    pub completed: bool,
+    pub updated_at: i64,
+    pub size: i64,
+}
+
+/// The place kept by its path for a library file: it was watched through "Open with" while the library did not know it as its
 /// own (GitHub #88), or before its folder was added.
 ///
 /// Only for the bytes the library knows, by the size the scan stored, which is
@@ -559,7 +585,7 @@ pub(crate) fn loose_progress(
 /// Whether the file has changed since the scan is seen as it is opened, in the
 /// look that is made then (`disc::disc_source`). Android opens without one, so
 /// there nothing is offered.
-fn kept_by_path(conn: &rusqlite::Connection, file_id: i64) -> rusqlite::Result<Option<Progress>> {
+pub(crate) fn kept_for(conn: &rusqlite::Connection, file_id: i64) -> rusqlite::Result<Option<Kept>> {
     if cfg!(target_os = "android") {
         return Ok(None);
     }
@@ -569,19 +595,19 @@ fn kept_by_path(conn: &rusqlite::Connection, file_id: i64) -> rusqlite::Result<O
         })
         .optional()?;
     let Some((path, size)) = file else { return Ok(None) };
-    for row in loose_rows(conn, &path)? {
+    for row in loose_rows(conn, &path, Some(size))? {
         let found = conn
             .query_row(
-                "SELECT position_secs, duration_secs, completed FROM loose_playback
+                "SELECT position_secs, duration_secs, completed, updated_at FROM loose_playback
                   WHERE rowid = ?1 AND size = ?2 AND profile_id = ?3",
                 params![row, size, crate::profiles::current()],
                 |r| {
-                    Ok(Progress {
+                    Ok(Kept {
                         position_secs: r.get(0)?,
                         duration_secs: r.get(1)?,
                         completed: r.get::<_, i64>(2)? != 0,
-                        fraction: None,
-                        kept_size: Some(size),
+                        updated_at: r.get(3)?,
+                        size,
                     })
                 },
             )
@@ -601,7 +627,7 @@ pub(crate) fn forget_loose(conn: &rusqlite::Connection, file_id: i64) -> rusqlit
         .optional()?;
     let Some(path) = path else { return Ok(0) };
     let mut gone = 0;
-    for row in loose_rows(conn, &path)? {
+    for row in loose_rows(conn, &path, None)? {
         gone += conn.execute(
             "DELETE FROM loose_playback WHERE rowid = ?1 AND profile_id = ?2",
             [row, crate::profiles::current()],
@@ -615,7 +641,8 @@ pub(crate) fn forget_loose(conn: &rusqlite::Connection, file_id: i64) -> rusqlit
 /// nothing says what the video is.
 ///
 /// Off the window's thread (`loose_facts`). Its order with what follows does
-/// not matter as a library save's does: nothing on Home shows these.
+/// not matter as a library save's does: Home shows these only for a file the
+/// library took in while it played, and then at its next look.
 #[tauri::command]
 pub async fn save_loose_progress(
     app: tauri::AppHandle,

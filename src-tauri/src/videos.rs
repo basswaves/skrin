@@ -133,7 +133,7 @@ pub fn folder_pictures(app: tauri::AppHandle, db: tauri::State<Db>) -> Result<Ve
     pictures_of(&conn, &frames)
 }
 
-fn videos_of(conn: &Connection, root_id: Option<i64>, frames: &Path) -> Result<Vec<VideoItem>, String> {
+pub(crate) fn videos_of(conn: &Connection, root_id: Option<i64>, frames: &Path) -> Result<Vec<VideoItem>, String> {
     let mut stmt = conn
         .prepare(
             concat!("SELECT m.id, m.path, m.parent_dir, m.file_name, m.modified_at,

@@ -248,6 +248,16 @@ fn copies_of(conn: &Connection, file_id: i64, items: &[Item]) -> rusqlite::Resul
 /// Only the change counts: saving progress again on something already
 /// watched queues nothing, and un-watching sends nothing either way.
 pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
+    remember_state(conn, file_id, true)
+}
+
+/// [`remember`] for what was watched before now and is only written down now
+/// (`kept_places.rs`): nothing is queued, now or at the next save.
+pub fn remember_quietly(conn: &Connection, file_id: i64) -> rusqlite::Result<()> {
+    remember_state(conn, file_id, false).map(|_| ())
+}
+
+fn remember_state(conn: &Connection, file_id: i64, news: bool) -> rusqlite::Result<usize> {
     let items = items_of(conn, file_id)?;
     if items.is_empty() {
         return Ok(0);
@@ -258,7 +268,7 @@ pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
     for item in &items {
         let existing = find(conn, item)?;
         let was_watched = existing.is_some_and(|(_, s)| s.completed);
-        if let Some(s) = state.filter(|s| s.completed && !was_watched) {
+        if let Some(s) = state.filter(|s| news && s.completed && !was_watched) {
             let queued = crate::tracking::queue_finished(
                 conn,
                 &item.kind,
@@ -360,7 +370,11 @@ pub fn undated_tick(conn: &Connection, file_id: i64) -> rusqlite::Result<bool> {
 pub fn restore(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<usize> {
     let mut restored = 0;
     for profile in crate::profiles::ids(conn)? {
-        restored += crate::profiles::with(profile, || restore_here(conn, file_ids))?;
+        restored += crate::profiles::with(profile, || {
+            let restored = restore_here(conn, file_ids)?;
+            // After the history, which may be the later of the two.
+            Ok::<_, rusqlite::Error>(restored + crate::kept_places::take(conn, file_ids)?)
+        })?;
     }
     Ok(restored)
 }
@@ -372,17 +386,20 @@ pub fn restore(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<usize> {
 /// Nothing is queued: it is no news.
 pub fn keep_ticks(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<()> {
     for profile in crate::profiles::ids(conn)? {
-        crate::profiles::with(profile, || -> rusqlite::Result<()> {
-            for &file_id in file_ids {
-                let Some(s) = own_state(conn, file_id)?.filter(|s| s.completed) else { continue };
-                for item in items_of(conn, file_id)? {
-                    if find(conn, &item)?.is_none() {
-                        insert_own(conn, &item, file_id, s)?;
-                    }
-                }
+        crate::profiles::with(profile, || keep_ticks_here(conn, file_ids))?;
+    }
+    Ok(())
+}
+
+/// [`keep_ticks`] for the current profile only.
+pub fn keep_ticks_here(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<()> {
+    for &file_id in file_ids {
+        let Some(s) = own_state(conn, file_id)?.filter(|s| s.completed) else { continue };
+        for item in items_of(conn, file_id)? {
+            if find(conn, &item)?.is_none() {
+                insert_own(conn, &item, file_id, s)?;
             }
-            Ok(())
-        })?;
+        }
     }
     Ok(())
 }
@@ -407,7 +424,7 @@ fn insert_own(conn: &Connection, item: &Item, file_id: i64, s: State) -> rusqlit
 }
 
 /// [`restore`] for the current profile only.
-fn restore_here(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<usize> {
+pub(crate) fn restore_here(conn: &Connection, file_ids: &[i64]) -> rusqlite::Result<usize> {
     let mut restored = 0;
     for &file_id in file_ids {
         let items = items_of(conn, file_id)?;

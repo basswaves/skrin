@@ -14,7 +14,7 @@ export interface Progress {
   fraction?: number | null;
   /**
    * The place was kept by the film's path, for a file of this size
-   * (playback.rs `kept_by_path`): `openFile` is told, to see that it still is.
+   * (playback.rs `kept_for`): `openFile` is told, to see that it still is.
    */
   kept_size?: number;
 }

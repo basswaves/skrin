@@ -45,6 +45,7 @@ src-tauri/src/
   metadata.rs    Titles, episodes, cast, file→title links, detail queries.
                  TMDB_MAX_AGE_SECS, TMDB's six-month limit on keeping their
                  data, lives here and in artwork.rs's refresh
+  kept_places.rs A place kept by path ("Open with") becomes the library file's own
   playback.rs    Resume points, Continue Watching (part-watched *and* next-up),
                  watched state, the adjacent-episode lookup shared by three
                  callers, track prefs
