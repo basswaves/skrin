@@ -197,6 +197,10 @@ state="$ANDROID_HOME/bench"
 NDK='ndk;28.2.13676358'
 PLATFORM='platforms;android-36'
 BUILD_TOOLS='build-tools;36.0.0'
+# The emulator too, which sdkmanager only has in its newest version: 37.3.10 died in the
+# middle of the film checks, twice out of two on GitHub.
+EMULATOR_VERSION=37.2.12
+EMULATOR_BUILD=16428233
 TV_IMAGE='system-images;android-36;android-tv;x86_64'
 TV9_IMAGE='system-images;android-28;android-tv;x86'
 TV12_IMAGE='system-images;android-31;android-tv;x86'
@@ -239,6 +243,27 @@ adb_dev() {
   return "$code"
 }
 limit_told() { echo "$(date +%T) no answer in time: $(printf %s "$*" | tr '\n' ' ' | head -c 200)" | tee -a "$state/limits.log" >&2; }
+
+emulator_version() { sed -n 's/^Pkg.Revision=//p' "$ANDROID_HOME/emulator/source.properties" 2>/dev/null | tr -d '\r'; }
+
+# The pinned emulator in the place of the one sdkmanager put there. Its package.xml stays,
+# or sdkmanager would not know that there is an emulator.
+pin_emulator() {
+  local d
+  [ "$(emulator_version)" != "$EMULATOR_VERSION" ] || return 0
+  [ -z "$(pgrep -f qemu-system || true)" ] || die "stop the TVs first: the emulator is to be replaced by $EMULATOR_VERSION"
+  d="$(mktemp -d "$ANDROID_HOME/emulator-new.XXXXXX")"
+  curl -fsSL --retry 5 -o "$d/emulator.zip" "https://dl.google.com/android/repository/emulator-linux_x64-$EMULATOR_BUILD.zip" \
+    || { rm -rf "$d"; die "the emulator $EMULATOR_VERSION did not download"; }
+  echo "emulator $EMULATOR_VERSION: sha256 $(sha256sum "$d/emulator.zip" | cut -d' ' -f1)"
+  unzip -q "$d/emulator.zip" -d "$d" \
+    || { rm -rf "$d"; die "the emulator $EMULATOR_VERSION did not unpack"; }
+  cp "$ANDROID_HOME/emulator/package.xml" "$d/emulator/" 2>/dev/null || true
+  rm -rf "$ANDROID_HOME/emulator"
+  mv "$d/emulator" "$ANDROID_HOME/emulator"
+  rm -rf "$d"
+  [ "$(emulator_version)" = "$EMULATOR_VERSION" ] || die "the emulator is $(emulator_version), wanted $EMULATOR_VERSION"
+}
 
 make_avd() {
   local t="$1" name image
@@ -1381,6 +1406,7 @@ case "$cmd" in
     [ $# -gt 0 ] || set -- tv tv9
     images=(); for t in "$@"; do images+=("$(image_of "$t")"); done
     "$sdkmanager" --install platform-tools emulator "$PLATFORM" "$BUILD_TOOLS" "$NDK" "${images[@]}"
+    pin_emulator
     for t in "$@"; do make_avd "$t"; done
     [ -r /dev/kvm ] && [ -w /dev/kvm ] || echo "android-bench: /dev/kvm is not usable by $(id -un) — add it to the kvm group, then start a new session" >&2
     echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK#ndk;}"

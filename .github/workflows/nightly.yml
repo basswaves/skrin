@@ -180,6 +180,7 @@ jobs:
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
           yes | bash scripts/android-bench.sh setup tv > setup.log 2>&1 || { tail -40 setup.log; exit 1; }
+          grep -ao 'emulator [0-9.]*: sha256 [0-9a-f]*' setup.log || true
           df -h /
 
       # Before the TV starts: both at once want more memory than there is.
@@ -212,6 +213,7 @@ jobs:
           cat android-tv/limits.log android-tv/processes.txt || true
           tail -20 android-tv/memory.log || true
           tail -30 android-tv/tv.log || true
+          cp -r /tmp/android-runner android-tv/emulator-crash || true
           bench status > android-tv/status.txt 2>&1 || true
           bench adb logcat -d > android-tv/logcat.txt 2>&1 || true
           bench adb exec-out run-as com.kinema.app cat logs/app.log > android-tv/app.log 2>&1 || true
