@@ -672,6 +672,8 @@ async function jump(seconds: number, how: string): Promise<number | null> {
     landed = () => done(true);
     timer = window.setTimeout(() => done(false), LANDING_MS);
   });
+  // A skip's second jump is no more the film playing than its first.
+  playedPlace.asked();
   try {
     await command('seek', [seconds, how]);
     return (await there) ? await mpvGet('time-pos') : null;

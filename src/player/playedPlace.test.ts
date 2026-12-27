@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPlayedPlace, earlyEnd } from './playedPlace';
+import { createPlayedPlace, earlyEnd, placeToSave } from './playedPlace';
 import { initialSession, reduce, type Session } from './session';
 import { stoppedText } from './stoppedText';
 
@@ -80,6 +80,62 @@ describe('whether the end is the film’s', () => {
   it('without a length nothing is claimed; a short clip ends near its end', () => {
     expect(earlyEnd({ position: 41, duration: null }, null, playing(null, 40, 41))).toBeNull();
     expect(earlyEnd({ position: 26, duration: 30 }, null, playing(null, 25, 26))).toBeNull();
+  });
+});
+
+describe('the place to save', () => {
+  const at = (shown: number, over = false) => ({ shown, duration: 6000, over });
+
+  it('is the one before a jump to the last minutes, until something plays there', () => {
+    // Half of the film is copied and the drive stalls: the engine says the
+    // place asked for, once or for as long as it waits.
+    const watch = playing(null, 1199, 1200);
+    watch.asked();
+    expect(placeToSave(at(5800), null, watch)).toBe(1200);
+    watch.position(5800);
+    watch.position(5800);
+    expect(placeToSave(at(5800), null, watch)).toBe(1200);
+    // A late report from before the jump proves nothing about where it went.
+    const late = playing(null, 1199, 1200);
+    late.asked();
+    [1200.25, 1200.5, 5800].forEach((p) => late.position(p));
+    expect(placeToSave(at(5800), null, late)).toBe(1200.5);
+  });
+
+  it('is in the credits once they play, by either rule', () => {
+    const watch = playing(null, 1199, 1200);
+    watch.asked();
+    watch.position(5800);
+    watch.position(5800.25);
+    expect(placeToSave(at(5800.25), null, watch)).toBe(5800.25);
+    // Known credits, before the last 6 %.
+    const credits = playing(null, 1199, 1200);
+    credits.asked();
+    credits.position(5300);
+    expect(placeToSave(at(5300), 5200, credits)).toBe(1200);
+    credits.position(5300.25);
+    expect(placeToSave(at(5300.25), 5200, credits)).toBe(5300.25);
+  });
+
+  it('is where a jump went in the rest of the film, as it can mark nothing', () => {
+    const watch = playing(null, 1199, 1200);
+    watch.asked();
+    watch.position(3000);
+    expect(placeToSave(at(3000), 5200, watch)).toBe(3000);
+    // And without a length nothing can be marked either.
+    expect(placeToSave({ shown: 5800, duration: null, over: false }, null, watch)).toBe(5800);
+  });
+
+  it('is the end at the film’s own end, also straight after a jump to it', () => {
+    const watch = playing(null, 1199, 1200);
+    watch.asked();
+    watch.position(6000);
+    expect(placeToSave(at(6000, true), null, watch)).toBe(6000);
+    expect(placeToSave(at(5990), null, playing(null, 5989, 5990))).toBe(5990);
+  });
+
+  it('is the resume point while nothing has played from it', () => {
+    expect(placeToSave(at(6000), null, playing(1200, 6000))).toBe(1200);
   });
 });
 

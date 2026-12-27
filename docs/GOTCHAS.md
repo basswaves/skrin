@@ -288,6 +288,8 @@ and it has three traps, all measured on clips cut at 35 %:
   is a finished film. A Matroska file there goes back to where the cut is.
 - After a **seek beyond the cut** the pushed `time-pos` is the place asked for,
   until the end arrives. Ask for the position at the end; never use the last push.
+  A save in between must not take it either where it would tick the film, as a tick
+  is never taken back (`placeToSave`).
 - **Media3 cannot open a cut Matroska file at a place**: its index was in the
   missing part, so it starts from 0 without a word, and the save every few
   seconds then wrote 0:01 over the person's place.

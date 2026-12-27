@@ -5,7 +5,7 @@
 import { useEffect, type RefObject } from 'react';
 import { saveLooseProgress, saveProgress } from './api';
 import { createSaveWatch } from './progressFailure';
-import { playedPlace } from './playedPlace';
+import { placeToSave, playedPlace } from './playedPlace';
 import type { Session } from './session';
 
 const PROGRESS_SAVE_MS = 5000;
@@ -46,13 +46,21 @@ export function useProgressSave({
 
     // Only a file that is open has a position of its own worth saving.
     const current = () => {
-      const { open, timePos: position, duration: total, stopped } = sessionRef.current;
+      const { open, timePos, duration: total, stopped, ended } = sessionRef.current;
       // Marked as watched by hand after it stopped early: said, and kept so.
       const keep = open && !stopped?.marked;
       return {
         // Not simply what the engine says: opened beyond the end of a
-        // half-copied file, that is no place anyone has been (playedPlace.ts).
-        position: keep ? (stopped?.place ?? playedPlace.toKeep(position ?? 0)) : 0,
+        // half-copied file, or on its way to a place that was jumped to, that
+        // is no place anyone has been (playedPlace.ts).
+        position: keep
+          ? (stopped?.place ??
+            placeToSave(
+              { shown: timePos ?? 0, duration: total, over: ended },
+              countedCreditsStart.current,
+              playedPlace
+            ))
+          : 0,
         total,
         creditsStart: countedCreditsStart.current,
       };

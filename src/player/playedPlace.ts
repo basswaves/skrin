@@ -16,6 +16,8 @@
 
 /** As playback.rs `COMPLETE_FRACTION`: from here on, the film is seen. */
 const COMPLETE_FRACTION = 0.94;
+/** Credits that start before this share of the film are a marker problem, not its end (`is_complete`). */
+const CREDITS_FROM = 0.5;
 /** This near the end is the end, whatever share of a short clip it is. */
 const NEAR_END_SECS = 5;
 /** Two reports in a row this close are the film playing, not a jump. */
@@ -100,6 +102,35 @@ export function createPlayedPlace(): PlayedPlace {
 /** The player's own; there is one player. */
 export const playedPlace = createPlayedPlace();
 
+/**
+ * As playback.rs `is_complete`: whether a save at this place marks the film as
+ * watched. `creditsStart` is where known credits begin, never the guess.
+ */
+function countsAsSeen(position: number, duration: number, creditsStart: number | null): boolean {
+  return (
+    position >= duration * COMPLETE_FRACTION ||
+    (creditsStart !== null && creditsStart >= duration * CREDITS_FROM && position >= creditsStart)
+  );
+}
+
+/**
+ * The place to save. After a jump the engine gives the place asked for until
+ * the picture is there, and in the missing part of a half-copied file, or with
+ * a drive that stalls, it never is. The tick a save sets is not taken back, so
+ * only what has played may set it: until then the place from before the jump
+ * stands. At the film's own end (`earlyEnd`) the engine was asked, and is right.
+ */
+export function placeToSave(
+  now: { shown: number; duration: number | null; over: boolean },
+  creditsStart: number | null,
+  watch: PlayedPlace
+): number {
+  const place = watch.toKeep(now.shown);
+  const { duration, over } = now;
+  if (over || !duration || duration <= 0 || !countsAsSeen(place, duration, creditsStart)) return place;
+  return place - watch.place() < PLAYED_STEP_SECS ? place : watch.place();
+}
+
 /** A film that stopped before its end. */
 export interface EarlyEnd {
   /** Where the engine is standing now: going back from here is not the end any more. */
@@ -126,9 +157,7 @@ export function earlyEnd(
   const reached = watch.toKeep(position);
   const nothingPlayed = reached !== position;
   const seen =
-    reached >= duration * COMPLETE_FRACTION ||
-    duration - reached <= NEAR_END_SECS ||
-    (creditsStart !== null && creditsStart >= duration * 0.5 && reached >= creditsStart);
+    countsAsSeen(reached, duration, creditsStart) || duration - reached <= NEAR_END_SECS;
   if (seen) return null;
   return { from: position, at: nothingPlayed ? null : position, place: watch.place() };
 }
