@@ -39,6 +39,13 @@
 //! was watched. The mark goes when the film is really watched here ([`finished`])
 //! or un-ticked.
 //!
+//! **Two dates.** `updated_at` is when the row last changed: which of two places
+//! is the later goes by it. `watched_at` is when it was watched, for whoever is
+//! told of the watch. They part when a place is newer than the watch: an older
+//! watch brought in over a film half watched here, or a rewatch begun. Empty, the
+//! two are one, as in every row from before library version 50. Read it only as
+//! `COALESCE(watched_at, updated_at)`, and not at all where `undated` is set.
+//!
 //! Files that are not matched have no identity beyond their path, and keep
 //! only their own `playback_state`, as before.
 
@@ -287,6 +294,10 @@ fn remember_state(conn: &Connection, file_id: i64, news: bool) -> rusqlite::Resu
                         SET position_secs = ?2, completed = ?3, updated_at = ?4,
                             -- Begun again, or ticked twice: still nobody knows when.
                             undated = undated AND completed AND ?3,
+                            -- The day it was watched stays when a new place is saved.
+                            watched_at = CASE WHEN NOT ?3 OR (undated AND completed) THEN NULL
+                                              WHEN completed THEN COALESCE(watched_at, updated_at)
+                                              ELSE ?4 END,
                             duration_secs = (SELECT duration_secs FROM playback_state
                                               WHERE file_id = ?5 AND profile_id = ?9),
                             imdb_id = COALESCE(imdb_id, ?6), tmdb_id = COALESCE(tmdb_id, ?7),
@@ -326,15 +337,19 @@ fn remember_state(conn: &Connection, file_id: i64, news: bool) -> rusqlite::Resu
 
 /// A file was just played to its end, before [`remember`]. What was watched on
 /// an unknown day has now been watched on a known one, and the services are
-/// told that day: until now they had none. Returns how many were queued.
+/// told that day: until now they had none. Returns how many were queued. A watch
+/// with a date gets this later one; it is a rewatch, and nobody is told.
 pub fn finished(conn: &Connection, file_id: i64, at: i64) -> rusqlite::Result<usize> {
     let mut queued = 0;
     for item in items_of(conn, file_id)? {
-        let Some((id, _)) = find(conn, &item)?.filter(|(_, s)| s.completed && s.undated) else { continue };
+        let Some((id, was)) = find(conn, &item)?.filter(|(_, s)| s.completed) else { continue };
         conn.execute(
-            "UPDATE watch_history SET undated = 0, updated_at = ?2 WHERE id = ?1 AND profile_id = ?3",
+            "UPDATE watch_history SET undated = 0, updated_at = ?2, watched_at = ?2 WHERE id = ?1 AND profile_id = ?3",
             params![id, at, crate::profiles::current()],
         )?;
+        if !was.undated {
+            continue;
+        }
         queued += crate::tracking::queue_finished(
             conn,
             &item.kind,
@@ -409,11 +424,11 @@ fn insert_own(conn: &Connection, item: &Item, file_id: i64, s: State) -> rusqlit
     conn.execute(
         "INSERT INTO watch_history
             (kind, provider, provider_id, imdb_id, tmdb_id, season, episode, label,
-             position_secs, duration_secs, completed, updated_at, profile_id)
+             position_secs, duration_secs, completed, updated_at, watched_at, profile_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
                  (SELECT duration_secs FROM playback_state
                    WHERE file_id = ?12 AND profile_id = ?13),
-                 ?10, ?11, ?13)",
+                 ?10, ?11, CASE WHEN ?10 THEN ?11 END, ?13)",
         params![
             item.kind, item.provider, item.provider_id, item.imdb_id, item.tmdb_id,
             item.season, item.episode, item.label, s.position_secs,
@@ -466,6 +481,15 @@ pub struct Carried {
     pub updated_at: i64,
     /// Its source did not say when. `updated_at` is then not a watch's date.
     pub undated: bool,
+    /// The watch's own date, where the source keeps one; else `updated_at` is it.
+    pub watched_at: Option<i64>,
+}
+
+impl Carried {
+    /// The day it was watched, if it was and anybody knows.
+    fn watch_date(&self) -> Option<i64> {
+        (self.completed && !self.undated).then(|| self.watched_at.unwrap_or(self.updated_at))
+    }
 }
 
 /// What [`merge`] did with one carried item.
@@ -526,7 +550,7 @@ fn merge_undated(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
         Some((id, _)) => {
             conn.execute(
                 "UPDATE watch_history
-                    SET completed = 1, undated = 1,
+                    SET completed = 1, undated = 1, watched_at = NULL,
                         imdb_id = COALESCE(imdb_id, ?2), tmdb_id = COALESCE(tmdb_id, ?3)
                   WHERE id = ?1 AND profile_id = ?4",
                 params![id, item.imdb_id, item.tmdb_id, crate::profiles::current()],
@@ -569,12 +593,13 @@ fn insert(conn: &Connection, item: &Item, c: &Carried, position: f64, at: i64) -
     conn.execute(
         "INSERT INTO watch_history
             (kind, provider, provider_id, imdb_id, tmdb_id, season, episode, label,
-             position_secs, duration_secs, completed, updated_at, undated, profile_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             position_secs, duration_secs, completed, updated_at, undated, profile_id, watched_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             item.kind, item.provider, item.provider_id, item.imdb_id, item.tmdb_id,
             item.season, item.episode, item.label, position, c.duration_secs,
-            c.completed as i64, at, (c.undated && c.completed) as i64, crate::profiles::current()
+            c.completed as i64, at, (c.undated && c.completed) as i64, crate::profiles::current(),
+            c.watch_date()
         ],
     )?;
     Ok(())
@@ -621,10 +646,10 @@ fn merge_history(conn: &Connection, c: &Carried, skrin: bool) -> rusqlite::Resul
                 Some((id, _)) => {
                     conn.execute(
                         "UPDATE watch_history
-                            SET position_secs = ?2, completed = 1, updated_at = ?3, undated = ?4,
+                            SET position_secs = ?2, completed = 1, updated_at = ?3, undated = ?4, watched_at = ?8,
                                 imdb_id = COALESCE(imdb_id, ?5), tmdb_id = COALESCE(tmdb_id, ?6)
                           WHERE id = ?1 AND profile_id = ?7",
-                        params![id, own.position_secs, own.updated_at, c.undated as i64, item.imdb_id, item.tmdb_id, crate::profiles::current()],
+                        params![id, own.position_secs, own.updated_at, c.undated as i64, item.imdb_id, item.tmdb_id, crate::profiles::current(), c.watch_date()],
                     )?;
                 }
                 None => insert(conn, &item, c, own.position_secs, own.updated_at)?,
@@ -641,15 +666,29 @@ fn merge_history(conn: &Connection, c: &Carried, skrin: bool) -> rusqlite::Resul
     }
     // A rewatch begun on another Skrin does not make a date known here unknown.
     let undated = c.completed && c.undated && existing.is_none_or(|(_, s)| !s.completed || s.undated);
+    // Watched on both sides: the later day. A file from before library version 50
+    // has only the row's date, which may be a rewatch's; the one here is better.
+    let known = match existing {
+        Some((id, s)) if s.completed && !s.undated => Some(conn.query_row(
+            "SELECT COALESCE(watched_at, updated_at) FROM watch_history WHERE id = ?1 AND profile_id = ?2",
+            [id, crate::profiles::current()],
+            |r| r.get::<_, i64>(0),
+        )?),
+        _ => None,
+    };
+    let watched_at = match known {
+        Some(here) => Some(c.watched_at.filter(|_| !c.undated).map_or(here, |there| there.max(here))),
+        None => c.watch_date(),
+    };
     match existing {
         Some((id, _)) => {
             conn.execute(
                 "UPDATE watch_history
-                    SET position_secs = ?2, completed = ?3, updated_at = ?4, undated = ?9,
+                    SET position_secs = ?2, completed = ?3, updated_at = ?4, undated = ?9, watched_at = ?10,
                         duration_secs = COALESCE(?5, duration_secs),
                         imdb_id = COALESCE(imdb_id, ?6), tmdb_id = COALESCE(tmdb_id, ?7)
                   WHERE id = ?1 AND profile_id = ?8",
-                params![id, position, c.completed as i64, at, duration, item.imdb_id, item.tmdb_id, crate::profiles::current(), undated as i64],
+                params![id, position, c.completed as i64, at, duration, item.imdb_id, item.tmdb_id, crate::profiles::current(), undated as i64, watched_at],
             )?;
         }
         None => insert(conn, &item, c, position, at)?,
@@ -779,7 +818,7 @@ fn forget_completion(conn: &Connection, file_id: i64) -> rusqlite::Result<()> {
     for item in items_of(conn, file_id)? {
         if let Some((id, _)) = find(conn, &item)? {
             conn.execute(
-                "UPDATE watch_history SET completed = 0, duration_secs = NULL
+                "UPDATE watch_history SET completed = 0, duration_secs = NULL, watched_at = NULL
                   WHERE id = ?1 AND profile_id = ?2",
                 [id, crate::profiles::current()],
             )?;

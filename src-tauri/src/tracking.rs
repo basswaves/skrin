@@ -394,7 +394,8 @@ pub struct Finished {
 /// Everything watched in Skrin, for the history sent at connect.
 pub fn finished_history(conn: &Connection) -> rusqlite::Result<Vec<Finished>> {
     let mut stmt = conn.prepare(
-        "SELECT kind, imdb_id, tmdb_id, season, episode, CASE WHEN undated THEN NULL ELSE updated_at END
+        "SELECT kind, imdb_id, tmdb_id, season, episode,
+                CASE WHEN undated THEN NULL ELSE COALESCE(watched_at, updated_at) END
            FROM watch_history
           WHERE completed = 1 AND profile_id = ?1",
     )?;

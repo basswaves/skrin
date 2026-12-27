@@ -252,9 +252,9 @@ fn rows(conn: &Connection, sql: &str, cols: &[&str]) -> rusqlite::Result<Vec<Val
     out
 }
 
-const HISTORY_COLS: [&str; 13] = [
+const HISTORY_COLS: [&str; 14] = [
     "kind", "provider", "provider_id", "imdb_id", "tmdb_id", "season", "episode", "label",
-    "position_secs", "duration_secs", "completed", "updated_at", "undated",
+    "position_secs", "duration_secs", "completed", "updated_at", "undated", "watched_at",
 ];
 
 /// What is one person's: the current profile's history, its per-person
@@ -479,6 +479,8 @@ fn apply(
             updated_at: h["updated_at"].as_i64().unwrap_or(0),
             // Not in a file from before library version 49.
             undated: h["undated"].as_i64().unwrap_or(0) != 0,
+            // Nor this, before 50; and empty where the row's date is the watch's.
+            watched_at: h["watched_at"].as_i64(),
         };
         if carried.kind.is_empty() || carried.provider.is_empty() {
             continue;
@@ -1185,6 +1187,41 @@ mod tests {
         let mut local = library("new");
         import(&mut local, &file).unwrap();
         assert_eq!(undated(&local), 1);
+    }
+
+    /// The day of a watch goes along when a rewatch has given the row a later
+    /// one, and the later day of two watches is kept.
+    #[test]
+    fn a_watch_moves_with_its_own_date() {
+        let dates = |c: &Connection| -> Vec<Option<i64>> {
+            crate::tracking::finished_history(c).unwrap().iter().map(|f| f.watched_at).collect()
+        };
+        let source = library("old");
+        watch(&source, 2, 0.0, true, 1_000);
+        crate::playback::store_progress(&source, 2, 420.0, Some(3_000.0), false, 5_000).unwrap();
+        history::remember(&source, 2).unwrap();
+        assert_eq!(dates(&source), [Some(1_000)]);
+        let mut file = export(&source).unwrap();
+        for (here, then) in [(None, 1_000), (Some(300), 1_000), (Some(2_000), 2_000)] {
+            let mut local = library("new");
+            if let Some(at) = here {
+                watch(&local, 2, 0.0, true, at);
+            }
+            import(&mut local, &file).unwrap();
+            assert_eq!(dates(&local), [Some(then)], "{here:?}");
+            assert_eq!(count(&local, "SELECT CAST(position_secs AS INTEGER) FROM watch_history"), 420);
+        }
+        // An older Skrin's file has one date for both: as it always read, but
+        // never instead of a day that is known here.
+        file.profiles[0].history[0].as_object_mut().unwrap().remove("watched_at");
+        for (here, then) in [(None, 5_000), (Some(2_000), 2_000)] {
+            let mut local = library("new");
+            if let Some(at) = here {
+                watch(&local, 2, 0.0, true, at);
+            }
+            import(&mut local, &file).unwrap();
+            assert_eq!(dates(&local), [Some(then)], "{here:?}");
+        }
     }
 
     #[test]

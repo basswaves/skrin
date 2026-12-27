@@ -662,7 +662,9 @@ is stored the moment it arrives.
 
 **A date is known or it is not.** `watch_history.updated_at` is when something
 was last played, which orders Continue watching and decides which of two places is
-newer. Where `undated` is set the title is watched and nobody knows when; the time
+newer. `watched_at` is the day it was watched, where that is another: a rewatch
+begun since, or an older watch imported over a newer place. Empty, the two are the
+same. Where `undated` is set the title is watched and nobody knows when; the time
 is then the place's, or 0 when nothing was played here. Playing it to the end
 gives it its date. Trakt is told `unknown`, SIMKL `1970-01-01T00:00:01Z`, its
 placeholder for the same. A time read from a service or player that lies before

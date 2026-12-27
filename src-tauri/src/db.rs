@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use std::path::Path;
 
 /// The schema this build understands. Bump it with every new `SCHEMA_V*`.
-pub const SCHEMA_VERSION: i64 = 49;
+pub const SCHEMA_VERSION: i64 = 50;
 
 /// What can go wrong opening the library.
 ///
@@ -1436,6 +1436,14 @@ ALTER TABLE watch_history ADD COLUMN undated INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE watch_outbox  ADD COLUMN undated INTEGER NOT NULL DEFAULT 0;
 "#;
 
+/// When something was watched, apart from when its row last changed: a place
+/// newer than the watch gave the watch its own date (`history.rs`, "Two dates").
+/// Only added. Empty in every row there is, which means what it meant before:
+/// `updated_at` is the watch's date as well.
+const SCHEMA_V50: &str = r#"
+ALTER TABLE watch_history ADD COLUMN watched_at INTEGER;
+"#;
+
 /// The step that makes `titles` again, and so runs without foreign keys.
 const TITLES_REBUILT: i64 = 46;
 
@@ -1981,7 +1989,7 @@ pub(crate) const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
     SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31,
     SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37, SCHEMA_V38,
     SCHEMA_V39, SCHEMA_V40, SCHEMA_V41, SCHEMA_V42, SCHEMA_V43,
-    SCHEMA_V44, SCHEMA_V45, SCHEMA_V46, SCHEMA_V47, SCHEMA_V48, SCHEMA_V49,
+    SCHEMA_V44, SCHEMA_V45, SCHEMA_V46, SCHEMA_V47, SCHEMA_V48, SCHEMA_V49, SCHEMA_V50,
 ];
 
 /// Bring the database up to [`SCHEMA_VERSION`].
@@ -2080,6 +2088,36 @@ mod tests {
             assert_eq!(rows("watch_history", "undated"), ["0", "0"]);
             let waiting = crate::tracking::waiting(&conn, crate::tracking::TRAKT, 9).unwrap();
             assert_eq!(waiting[0].watched_at, Some(1_700_000_000));
+        }
+    }
+
+    /// Version 50 only adds: every watch has the date it had, from 49 and from
+    /// before it, and an upgrade stopped halfway is made whole at the next start.
+    #[test]
+    fn v50_leaves_every_watch_with_the_date_it_had() {
+        for from in [47, 49] {
+            let conn = at_version(from);
+            conn.execute_batch(
+                "INSERT INTO watch_history (kind, provider, provider_id, tmdb_id, position_secs, completed, updated_at)
+                      VALUES ('movie', 'tmdb', '1', '1', 0, 1, 1700000000), ('movie', 'tmdb', '2', '2', 600, 0, 1700000001);",
+            )
+            .unwrap();
+            let rows = || -> Vec<String> {
+                let cols = "id, kind, provider, provider_id, tmdb_id, position_secs, completed, updated_at, profile_id";
+                let mut s = conn.prepare(&format!("SELECT concat_ws('|', {cols}) FROM watch_history ORDER BY id")).unwrap();
+                s.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+            };
+            let before = rows();
+            {
+                // Stopped before the step was committed.
+                let tx = conn.unchecked_transaction().unwrap();
+                tx.execute_batch(MIGRATIONS[from as usize]).unwrap();
+            }
+            assert_eq!((version_of(&conn), rows()), (from, before.clone()));
+            migrate(&conn).unwrap();
+            assert_eq!((version_of(&conn), rows()), (SCHEMA_VERSION, before));
+            let told: Vec<_> = crate::tracking::finished_history(&conn).unwrap().iter().map(|f| f.watched_at).collect();
+            assert_eq!(told, [Some(1_700_000_000)]);
         }
     }
 

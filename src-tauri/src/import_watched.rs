@@ -187,6 +187,7 @@ pub fn apply(conn: &Connection, found: &[Found]) -> rusqlite::Result<Report> {
             completed: f.completed,
             updated_at: at.unwrap_or(0),
             undated: at.is_none(),
+            watched_at: at.filter(|_| f.completed),
         };
         match history::merge(conn, &carried)? {
             Merged::Kept => report.kept += 1,
@@ -1133,6 +1134,53 @@ mod tests {
         apply(&conn, &[undated(false, 500.0)]).unwrap();
         finish(&conn, 60_000);
         assert_eq!(waiting_dates(&conn), [(SIMKL.to_string(), 60_000, 0)]);
+    }
+
+    /// Half watched here, then an older watch brought in: Trakt, told of the
+    /// history later, hears the day it was watched, not the day after the stop.
+    #[test]
+    fn an_older_watch_keeps_its_own_date_for_trakt() {
+        let told = |conn: &Connection| -> Vec<Option<i64>> {
+            crate::tracking::finished_history(conn).unwrap().iter().map(|f| f.watched_at).collect()
+        };
+        let conn = library();
+        connect(&conn, SIMKL);
+        crate::playback::save(&conn, 1, 3_000.0, Some(6_000.0), None, 50_000).unwrap();
+        assert_eq!(apply(&conn, &[film(None, Some("100"), true, 0.0)]).unwrap().watched, 1);
+        assert_eq!(told(&conn), [Some(1_000)]);
+        assert_eq!(waiting_dates(&conn), [(SIMKL.to_string(), 1_000, 0)], "the same as SIMKL");
+        // The place is still the later one, and the film goes on from it.
+        let (place, ticked, at) = film_state(&conn);
+        assert_eq!((place, ticked), (3_000.0, 1));
+        assert!(at >= 50_000);
+        // Watching on, and ticking what is ticked, are no new watch.
+        crate::playback::save(&conn, 1, 3_600.0, Some(6_000.0), None, 60_000).unwrap();
+        crate::playback::mark_watched(&conn, 1, true, 61_000).unwrap();
+        assert_eq!(told(&conn), [Some(1_000)]);
+        // To the end is.
+        finish(&conn, 70_000);
+        assert_eq!(told(&conn), [Some(70_000)]);
+        // Un-ticked, and watched anew: nothing of the old day is left.
+        crate::playback::mark_watched(&conn, 1, false, 80_000).unwrap();
+        crate::playback::save(&conn, 1, 600.0, Some(6_000.0), None, 81_000).unwrap();
+        assert_eq!(told(&conn), []);
+        finish(&conn, 90_000);
+        assert_eq!(told(&conn), [Some(90_000)]);
+    }
+
+    /// The same where only the file knows the place (Trakt's own).
+    #[test]
+    fn an_older_watch_keeps_its_date_beside_a_place_only_the_file_knows() {
+        let conn = library();
+        conn.execute(
+            "INSERT INTO playback_state (file_id, position_secs, completed, updated_at, fraction)
+             VALUES (1, 0, 0, 7000, 0.4)",
+            [],
+        )
+        .unwrap();
+        apply(&conn, &[film(None, Some("100"), true, 0.0)]).unwrap();
+        let history = crate::tracking::finished_history(&conn).unwrap();
+        assert_eq!(history[0].watched_at, Some(1_000));
     }
 
     /// Un-ticked and ticked again by hand: a tick by hand has its own date.
