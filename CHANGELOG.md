@@ -11,6 +11,7 @@ makes no stability promises.
 
 - **What you watched through "Open with" shows everywhere once the film is in your library.** Before, only the film's own page and Play knew where you had stopped. Now the place is also in Continue Watching, on the episode's row and in a Videos folder, and what you finished that way is marked as watched. It counts for the same file and the same person only, the later of two places wins, and nothing is sent to SIMKL or Trakt for it. On Windows and Linux.
 - **A film is only marked as watched when its end has really played.** With a film that was copied only in part, or on a drive that had stopped answering, a jump to the last minutes could mark it as watched for good while nothing had been shown.
+- **Skrin asks who is watching when it cannot tell who was here last.** If the library could not be read for a moment as Skrin started, it went on in the first profile, perhaps a grown-up's. Now it reads again, and if that fails too it asks, also for a video opened with "Open with".
 
 ## [0.28.0] — 2026-12-27
 

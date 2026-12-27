@@ -5,7 +5,7 @@
  * no tile (the navigation map proves the rest).
  */
 import { expect, test } from './test';
-import { focusKey } from './kb';
+import { drawn, focusKey } from './kb';
 import { WAYS, homeReady, prepare, profilesNow, step, stepTo, toProfiles } from './profiles';
 
 const TWO = { kinemaMockFirstName: 'Ann', kinemaMockProfiles: JSON.stringify([{ name: 'Ben', colour: 2 }]) };
@@ -99,6 +99,27 @@ test('a video opened from outside skips the picker', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.player')).toBeAttached();
   await expect(page.locator('.profile-picker')).toHaveCount(0);
+});
+
+test('a video opened from outside waits for "Who’s watching?" when nobody knows who was here last', async ({ page }) => {
+  await prepare(page, 'keyboard', {
+    ...TWO,
+    kinemaMockOpen: 'D:/Videos/Holiday 2019.mkv',
+    kinemaMockProfileUnread: '1',
+  });
+  await page.goto('/');
+  await expect(page.locator('.profile-picker h1')).toHaveText("Who's watching?");
+  await expect(page.locator('.player')).toHaveCount(0);
+  // The engine names the ring's place a moment before the picker is drawn and
+  // listens for letters.
+  await expect.poll(() => focusKey(page)).toBe('profile-pick:1');
+  await drawn(page);
+  await page.keyboard.press('b');
+  await expect.poll(() => focusKey(page)).toBe('profile-pick:2');
+  await step(page, 'keyboard', 'ok');
+  // Then the video, as that person.
+  await expect(page.locator('.player')).toBeAttached();
+  expect((await profilesNow(page)).current).toBe(2);
 });
 
 test('Back on the picker at start is Home’s Back: the leave dialog in TV mode', async ({ page }) => {

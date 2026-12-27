@@ -141,6 +141,15 @@ export function currentProfile(s: State = state): Profile | undefined {
   return s.list.find((p) => p.id === s.current);
 }
 
+/**
+ * Whether the library could say who used Skrin last. A refusal is a no: then the
+ * profile in use is only the first one, and the person is asked.
+ */
+export const profileKnown = () =>
+  askUntilAnswered('profiles: who was here last', () => invoke<boolean>('profile_known')).catch((e) => {
+    console.warn('profiles: who was here last could not be read', e);
+    return false;
+  });
 export const setCurrentProfile = (id: number) => invoke<null>('set_current_profile', { id });
 export const addProfile = (name: string, colour: number | null, isChild: boolean) =>
   invoke<Profile>('add_profile', { name, colour, isChild });

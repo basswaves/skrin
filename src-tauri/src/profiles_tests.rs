@@ -818,3 +818,24 @@ fn one_account_on_two_profiles_is_refused() {
     // SIMKL is its own.
     assert_eq!(with(2, || crate::tracking::account_elsewhere(&conn, "simkl", "someone")).unwrap(), None);
 }
+
+/// A read that fails is not "nobody was here": the start must not go on in the
+/// first profile, perhaps a grown-up's.
+#[test]
+fn a_last_profile_that_cannot_be_read_is_not_the_first() {
+    let conn = Connection::open_in_memory().unwrap();
+    crate::db::migrate(&conn).unwrap();
+    let child = add(&conn, "C", None, true).unwrap().id;
+    // A first start, and one after the last profile used was deleted.
+    assert_eq!(pick(&conn).unwrap(), 1);
+    crate::settings::store(&conn, LAST_KEY, "99").unwrap();
+    assert_eq!(pick(&conn).unwrap(), 1);
+    crate::settings::store(&conn, LAST_KEY, &child.to_string()).unwrap();
+    assert_eq!(pick(&conn).unwrap(), child);
+    for table in ["settings", "profiles"] {
+        conn.execute_batch(&format!("ALTER TABLE {table} RENAME TO away")).unwrap();
+        assert!(pick(&conn).is_err(), "{table}");
+        conn.execute_batch(&format!("ALTER TABLE away RENAME TO {table}")).unwrap();
+    }
+    assert_eq!(pick(&conn).unwrap(), child, "it answers again");
+}

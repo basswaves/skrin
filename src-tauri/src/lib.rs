@@ -691,6 +691,7 @@ pub fn run() {
             my_list::set_in_my_list,
             profiles::list_profiles,
             profiles::current_profile,
+            profiles::profile_known,
             profiles::set_current_profile,
             profiles::add_profile,
             profiles::rename_profile,

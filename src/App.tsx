@@ -26,6 +26,7 @@ import { isTvMode } from './ui/tv';
 import {
   currentProfile,
   loadProfiles,
+  profileKnown,
   pinStatus,
   onSwitchRequest,
   onPick,
@@ -39,8 +40,9 @@ import './App.css';
 
 /**
  * Before Browse: "Who's watching?" at every start with more than one profile
- * (owner's answer 1), never for a video Skrin was started for (opened.ts) or
- * under a self-test. `null` while it is being asked.
+ * (owner's answer 1), and never under a self-test. For a video Skrin was started
+ * for (opened.ts) only when the library cannot say who was here last: the profile
+ * would else be the first one, perhaps a grown-up's. `null` while it is being asked.
  */
 async function pickerAtStart(): Promise<boolean> {
   startStep('Opening your library');
@@ -49,9 +51,11 @@ async function pickerAtStart(): Promise<boolean> {
   if (plan?.profile !== undefined) {
     await switchProfileTo(plan.profile).catch((e) => console.warn('selftest: profile', e));
   }
+  // First: it reads the last profile again where the start could not.
+  const known = await startAsks('the profiles', profileKnown());
   const { list } = await startAsks('the profiles', loadProfiles());
   startStep('Reading your films and shows');
-  if (list.length < 2 || launchRequest()) return false;
+  if (list.length < 2 || (known && launchRequest())) return false;
   // A self-test skips it, unless its plan asks to see it (`picker`).
   return plan === null || plan.picker === true;
 }

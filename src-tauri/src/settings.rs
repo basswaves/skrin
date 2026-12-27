@@ -48,7 +48,7 @@ pub fn is_profile_key(key: &str) -> bool {
 
 /// The stored value as it is, the current profile's first, then the
 /// household's: the one read path for every setting.
-fn stored(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<String>> {
+pub(crate) fn stored(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<String>> {
     use rusqlite::OptionalExtension;
     if is_profile_key(key) {
         let own = conn

@@ -196,6 +196,8 @@ export const libraryHandlers: Record<string, Handler> = {
     return [...mockProfiles].sort((x, y) => x.sort - y.sort || x.id - y.id);
   },
   current_profile: () => live.mockProfile,
+  // `kinemaMockProfileUnread`: the start could not read who was here last.
+  profile_known: () => flag('kinemaMockProfileUnread') !== '1',
   set_current_profile: (a) => {
     const id = num(a, 'id');
     if (!mockProfiles.some((p) => p.id === id)) throw new Error(`No profile ${id}`);

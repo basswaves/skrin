@@ -14,7 +14,7 @@ use crate::util::{now_secs, to_string_err};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::cell::Cell;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 /// The tables that hold one person's state: each has a `profile_id`.
 /// `playlist_items` belongs to its playlist, and through it to a profile.
@@ -38,6 +38,10 @@ pub const TABLES: [&str; 13] = [
 pub const LAST_KEY: &str = "profiles_last";
 
 static CURRENT: AtomicI64 = AtomicI64::new(1);
+
+/// The library could not say who used Skrin last: [`CURRENT`] is then only the
+/// first profile, perhaps a grown-up's, and the page asks who is watching.
+static UNSURE: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// A profile for this thread only, set by [`with`]: lets Move or a test
@@ -127,25 +131,46 @@ fn exists(conn: &Connection, id: i64) -> rusqlite::Result<bool> {
 
 /// At start: the last profile used, when it is still there; else the first.
 pub fn load(conn: &Connection) {
-    CURRENT.store(pick(conn), Ordering::Relaxed);
+    match pick(conn) {
+        Ok(id) => CURRENT.store(id, Ordering::Relaxed),
+        Err(e) => {
+            crate::log!("profiles: the last one used could not be read, so it will be asked: {e}");
+            CURRENT.store(first(conn).unwrap_or(1), Ordering::Relaxed);
+            UNSURE.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
-/// The profile to start in: the last one used, when it is still there; else the first.
-fn pick(conn: &Connection) -> i64 {
-    let last = crate::settings::setting(conn, LAST_KEY).and_then(|v| v.parse::<i64>().ok());
-    match last {
-        Some(id) if exists(conn, id).unwrap_or(false) => id,
-        _ => conn
-            .query_row("SELECT MIN(id) FROM profiles", [], |r| r.get::<_, Option<i64>>(0))
-            .ok()
-            .flatten()
-            .unwrap_or(1),
+/// Whether [`current`] is known to be who used Skrin last. Where the start could
+/// not read it, it is read once more: the library may answer by now.
+fn known(conn: &Connection) -> bool {
+    if UNSURE.load(Ordering::Relaxed) {
+        let Ok(id) = pick(conn) else { return false };
+        CURRENT.store(id, Ordering::Relaxed);
+        UNSURE.store(false, Ordering::Relaxed);
     }
+    true
+}
+
+/// The profile to start in: the last one used, when it is still there; else the
+/// first. A read that fails is an error, never "no last one".
+fn pick(conn: &Connection) -> rusqlite::Result<i64> {
+    let last = crate::settings::stored(conn, LAST_KEY)?.and_then(|v| v.trim().parse::<i64>().ok());
+    match last {
+        Some(id) if exists(conn, id)? => Ok(id),
+        _ => first(conn),
+    }
+}
+
+fn first(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT MIN(id) FROM profiles", [], |r| r.get::<_, Option<i64>>(0))
+        .map(|id| id.unwrap_or(1))
 }
 
 pub fn set_current(conn: &Connection, id: i64) -> Result<(), String> {
     choose(conn, id)?;
     CURRENT.store(id, Ordering::Relaxed);
+    UNSURE.store(false, Ordering::Relaxed);
     Ok(())
 }
 
@@ -223,7 +248,8 @@ pub fn delete(conn: &Connection, id: i64) -> Result<(), String> {
 /// After the current profile is deleted: the one to go on in, remembered as
 /// the last one used.
 pub(crate) fn after_delete(conn: &Connection) -> Result<i64, String> {
-    let now = pick(conn);
+    // Its rows are gone already, and a person is there: the first will do.
+    let now = pick(conn).or_else(|_| first(conn)).unwrap_or(1);
     crate::settings::store(conn, LAST_KEY, &now.to_string())?;
     Ok(now)
 }
@@ -266,6 +292,14 @@ pub fn list_profiles(db: tauri::State<Db>) -> Result<Vec<Profile>, String> {
 #[tauri::command]
 pub fn current_profile() -> i64 {
     current()
+}
+
+/// Whether the current profile is known to be the last one used. `false`: the
+/// page asks who is watching, for a video Skrin was started for too.
+#[tauri::command]
+pub fn profile_known(db: tauri::State<Db>) -> Result<bool, String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    Ok(known(&conn))
 }
 
 #[tauri::command]
