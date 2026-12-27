@@ -388,6 +388,7 @@ async fn hand_over(app: &tauri::AppHandle, _kind: &str, path: &std::path::Path) 
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(1500));
+        crate::startup::no_copy_at_close();
         app.exit(0);
     });
     Ok(Handed { state: "closing" })
@@ -444,6 +445,7 @@ async fn hand_over(_app: &tauri::AppHandle, _kind: &str, _path: &std::path::Path
 #[tauri::command]
 pub fn restart_after_update(app: tauri::AppHandle) {
     crate::log!("updates: restarting into the new version");
+    crate::startup::no_copy_at_close();
     #[cfg(desktop)]
     tauri_plugin_single_instance::destroy(&app);
     app.restart();

@@ -718,6 +718,7 @@ pub fn list_backups(app: tauri::AppHandle) -> Result<Vec<BackupCopy>, String> {
 pub fn restore_backup(app: tauri::AppHandle, name: String) -> Result<(), String> {
     request_restore(&crate::data_dir(&app)?, &name)?;
     crate::log!("backup: restoring {name}; closing");
+    crate::startup::no_copy_at_close();
     app.exit(0);
     Ok(())
 }

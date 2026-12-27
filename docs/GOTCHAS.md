@@ -4322,7 +4322,8 @@ Nothing is drawn until `setup` has returned, on any system. The weekly safety
 copy was made there, and from 0.26.0 the newest copy was read whole there too,
 at every start. Nobody saw it on a fast computer with a small library. **Do:**
 what the first picture does not need goes on a thread of its own, after it
-(`startup::weekly_copy_soon`), with a database connection of its own; and call
+(`startup::weekly_copy_soon`), with a database connection of its own (and as Skrin
+closes, `copy_at_close`, for who always has a film on by then); and call
 `startup::step` before anything in `setup` that can wait, so the log names it.
 
 ### A TV box may have one video decoder, and the app in front is owed it

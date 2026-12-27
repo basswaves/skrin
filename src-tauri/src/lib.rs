@@ -820,6 +820,16 @@ pub fn run() {
                 if let Err(e) = display::restore(app) {
                     log!("display: could not restore on exit: {e}");
                 }
+                // Last, with the player gone and the screen given back. Under a
+                // self-test too: `data_dir` is then the throwaway copy's.
+                #[cfg(desktop)]
+                if let Ok(dir) = data_dir(app) {
+                    startup::copy_at_close(&dir, || {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.hide();
+                        }
+                    });
+                }
                 log!("{CLOSED}");
             }
         });

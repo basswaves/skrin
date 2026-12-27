@@ -1836,6 +1836,16 @@ pub fn periodic_backup(conn: &Connection, dir: &Path) -> Result<Option<std::path
     periodic_backup_at(conn, dir, now)
 }
 
+/// Whether the last weekly copy is a week old or more, by the names in `dir`
+/// alone. For the moment Skrin closes ([`crate::startup::copy_at_close`]):
+/// reading a copy through to see that it is sound is left to the look that
+/// follows a start.
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn weekly_copy_is_due(dir: &Path) -> bool {
+    let now = crate::util::now_millis() / 1000;
+    !auto_copies(dir).iter().any(|(stamp, _)| now.saturating_sub(*stamp) < AUTO_EVERY_SECS)
+}
+
 /// Copies Skrin was closed in the middle of, of any kind: the first moments of
 /// one still hold the sign-ins. One Skrin at a time makes them, those before an
 /// upgrade or a restore are done before this runs, so none is still being written.

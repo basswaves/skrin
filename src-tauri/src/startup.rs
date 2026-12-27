@@ -111,6 +111,29 @@ pub async fn start_step(app: tauri::AppHandle, what: String) {
     let _ = app;
 }
 
+/// One weekly copy at a time: Skrin can close while the one after the start is
+/// being written.
+static COPYING: Mutex<()> = Mutex::new(());
+
+/// Make the weekly safety copy if one is due. Returns whether it was made.
+fn weekly_copy(dir: &std::path::Path) -> bool {
+    let _one = COPYING.lock().unwrap_or_else(|e| e.into_inner());
+    let made = crate::db::open_secondary(&dir.join("library.db"))
+        .map_err(crate::db::DbError::Sqlite)
+        .and_then(|conn| crate::db::periodic_backup(&conn, &dir.join(crate::db::BACKUP_DIR)));
+    match made {
+        Ok(Some(copy)) => {
+            crate::log!("library: weekly safety copy made: {}", copy.display());
+            true
+        }
+        Ok(None) => false,
+        Err(e) => {
+            crate::log!("library: could not make the weekly safety copy: {e}");
+            false
+        }
+    }
+}
+
 /// How long after the start the weekly safety copy is looked at.
 const COPY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -126,14 +149,7 @@ pub fn weekly_copy_soon(dir: std::path::PathBuf) {
         std::thread::sleep(COPY_AFTER);
         crate::jobs::wait_for_turn();
         let _low = crate::jobs::background();
-        let made = crate::db::open_secondary(&dir.join("library.db"))
-            .map_err(crate::db::DbError::Sqlite)
-            .and_then(|conn| crate::db::periodic_backup(&conn, &dir.join(crate::db::BACKUP_DIR)));
-        match made {
-            Ok(Some(copy)) => crate::log!("library: weekly safety copy made: {}", copy.display()),
-            Ok(None) => {}
-            Err(e) => crate::log!("library: could not make the weekly safety copy: {e}"),
-        }
+        weekly_copy(&dir);
         crate::backup::tidy_copies(&dir, crate::jobs::wait_for_turn);
     });
     if let Err(e) = started {
@@ -141,9 +157,88 @@ pub fn weekly_copy_soon(dir: std::path::PathBuf) {
     }
 }
 
+/// Set when Skrin closes to make room for something that waits on it.
+#[cfg_attr(mobile, allow(dead_code))]
+static IN_A_HURRY: AtomicBool = AtomicBool::new(false);
+
+/// Skrin is closing for a restore, an installer or its own restart: no copy on
+/// the way out. The next close, or the next start, makes it.
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn no_copy_at_close() {
+    IN_A_HURRY.store(true, Ordering::Release);
+}
+
+/// The longest closing waits for the copy. With the player's own wait
+/// (`engine::EXIT_WAIT`) it stays under the limit on the whole exit. A copy cut
+/// off is a `.part` file, removed at the next look; the older copies are
+/// untouched until a new one is whole.
+#[cfg(desktop)]
+const COPY_AT_CLOSE: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The weekly safety copy as Skrin closes, if the start's look never got its
+/// turn. Someone who starts a film within half a minute and closes Skrin from
+/// the player, as "Open with" does by itself, had no copy ever: the film was
+/// always in the way. By now the player is gone, so no film is disturbed.
+/// `hide` takes the window away first, so closing looks as quick as always.
+/// Returns whether a copy was made.
+#[cfg(desktop)]
+pub fn copy_at_close(dir: &std::path::Path, hide: impl FnOnce()) -> bool {
+    if IN_A_HURRY.load(Ordering::Acquire)
+        || !crate::db::weekly_copy_is_due(&dir.join(crate::db::BACKUP_DIR))
+    {
+        return false;
+    }
+    hide();
+    let dir = dir.to_owned();
+    crate::engine::within(COPY_AT_CLOSE, move || weekly_copy(&dir)).unwrap_or_else(|| {
+        crate::log!(
+            "library: the weekly safety copy was not done within {} s of closing; left for next time",
+            COPY_AT_CLOSE.as_secs()
+        );
+        false
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Closed from the player before the start's look had its turn: the copy is
+    /// made then, once a week, and never when something waits on Skrin to end.
+    #[cfg(desktop)]
+    #[test]
+    fn closing_makes_the_weekly_copy_the_start_never_got_to() {
+        let dir = std::env::temp_dir().join(format!("skrin-copy-at-close-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::open(&dir.join("library.db")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, '/films', 'movie', 1);
+             INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
+                     size_bytes, modified_at, first_seen_at, last_seen_at, match_status)
+                 VALUES (1, 1, '/films/a.mkv', '/films', 'a.mkv', 'mkv', 1, 0, 0, 0, 'unmatched');",
+        )
+        .unwrap();
+        let copies = || {
+            std::fs::read_dir(dir.join(crate::db::BACKUP_DIR))
+                .map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
+        let mut hidden = 0;
+
+        no_copy_at_close();
+        assert!(!copy_at_close(&dir, || hidden += 1), "an installer or a restore is waiting");
+        IN_A_HURRY.store(false, Ordering::Release);
+        assert_eq!((copies().len(), hidden), (0, 0));
+
+        assert!(copy_at_close(&dir, || hidden += 1), "due, and nothing plays any more");
+        assert_eq!((copies().len(), hidden), (1, 1));
+
+        assert!(!copy_at_close(&dir, || hidden += 1), "not again the same week");
+        assert_eq!((copies().len(), hidden), (1, 1));
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn androids_steps_read_as_one_line_from_the_first() {
