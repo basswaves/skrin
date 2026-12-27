@@ -23,6 +23,8 @@
 #   android-bench.sh start|stop [tv|tv2|tv12|tv9]  an emulator; tv2 is a second TV 16 for when
 #                                             another session has tv. Never touches a device.
 #                                             BENCH_RAM=2048 before it: a TV with 2 GB.
+#                                             BENCH_GPU=swangle: another way of drawing (the
+#                                             emulator's -gpu), for when it dies in a film.
 #                                             One already running that has grown 4 GB past its
 #                                             TV's own memory is restarted first, by `start` and
 #                                             by every `check`, unless something is using it
@@ -132,7 +134,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
   wsl_script="/mnt/$(printf %s "$drive" | tr 'A-Z' 'a-z')${here#*:}/android-bench.sh"
   export MSYS_NO_PATHCONV=1
   # wsl.exe hands over only the variables named here.
-  export WSLENV="${WSLENV:+$WSLENV:}BENCH_RAM:BENCH_MEMORY_MAX"
+  export WSLENV="${WSLENV:+$WSLENV:}BENCH_RAM:BENCH_MEMORY_MAX:BENCH_GPU"
   to_wsl() { wsl.exe -d Ubuntu-24.04 -e bash "$wsl_script" "$@"; }
   # Through wsl.ps1, into a copy of its own: ~/kinema is what `wsl.ps1 'npm run verify'`
   # runs from, and overwriting it mid-run took a file out from under another session.
@@ -197,10 +199,6 @@ state="$ANDROID_HOME/bench"
 NDK='ndk;28.2.13676358'
 PLATFORM='platforms;android-36'
 BUILD_TOOLS='build-tools;36.0.0'
-# The emulator too, which sdkmanager only has in its newest version: 37.3.10 died in the
-# middle of the film checks, twice out of two on GitHub.
-EMULATOR_VERSION=37.2.12
-EMULATOR_BUILD=16428233
 TV_IMAGE='system-images;android-36;android-tv;x86_64'
 TV9_IMAGE='system-images;android-28;android-tv;x86'
 TV12_IMAGE='system-images;android-31;android-tv;x86'
@@ -244,27 +242,6 @@ adb_dev() {
 }
 limit_told() { echo "$(date +%T) no answer in time: $(printf %s "$*" | tr '\n' ' ' | head -c 200)" | tee -a "$state/limits.log" >&2; }
 
-emulator_version() { sed -n 's/^Pkg.Revision=//p' "$ANDROID_HOME/emulator/source.properties" 2>/dev/null | tr -d '\r'; }
-
-# The pinned emulator in the place of the one sdkmanager put there. Its package.xml stays,
-# or sdkmanager would not know that there is an emulator.
-pin_emulator() {
-  local d
-  [ "$(emulator_version)" != "$EMULATOR_VERSION" ] || return 0
-  [ -z "$(pgrep -f qemu-system || true)" ] || die "stop the TVs first: the emulator is to be replaced by $EMULATOR_VERSION"
-  d="$(mktemp -d "$ANDROID_HOME/emulator-new.XXXXXX")"
-  curl -fsSL --retry 5 -o "$d/emulator.zip" "https://dl.google.com/android/repository/emulator-linux_x64-$EMULATOR_BUILD.zip" \
-    || { rm -rf "$d"; die "the emulator $EMULATOR_VERSION did not download"; }
-  echo "emulator $EMULATOR_VERSION: sha256 $(sha256sum "$d/emulator.zip" | cut -d' ' -f1)"
-  unzip -q "$d/emulator.zip" -d "$d" \
-    || { rm -rf "$d"; die "the emulator $EMULATOR_VERSION did not unpack"; }
-  cp "$ANDROID_HOME/emulator/package.xml" "$d/emulator/" 2>/dev/null || true
-  rm -rf "$ANDROID_HOME/emulator"
-  mv "$d/emulator" "$ANDROID_HOME/emulator"
-  rm -rf "$d"
-  [ "$(emulator_version)" = "$EMULATOR_VERSION" ] || die "the emulator is $(emulator_version), wanted $EMULATOR_VERSION"
-}
-
 make_avd() {
   local t="$1" name image
   name="$(avd_of "$t")"; image="$(image_of "$t")"
@@ -296,7 +273,7 @@ launch_tv() { # TV [MB of memory for the TV]
   # shell that started it — under `wsl.exe`, as soon as the command ends.
   setsid nohup "$emulator_bin" -avd "$(avd_of "$t")" -port "$(port_of "$t")" \
     -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${BENCH_GPU:-swiftshader_indirect}" \
-    ${ram:+-memory "$ram"} ${BENCH_EMULATOR_ARGS:-} \
+    ${ram:+-memory "$ram"} \
     < /dev/null > "$state/$t.log" 2>&1 &
   echo $! > "$state/$t.pid"
 }
@@ -1406,7 +1383,6 @@ case "$cmd" in
     [ $# -gt 0 ] || set -- tv tv9
     images=(); for t in "$@"; do images+=("$(image_of "$t")"); done
     "$sdkmanager" --install platform-tools emulator "$PLATFORM" "$BUILD_TOOLS" "$NDK" "${images[@]}"
-    pin_emulator
     for t in "$@"; do make_avd "$t"; done
     [ -r /dev/kvm ] && [ -w /dev/kvm ] || echo "android-bench: /dev/kvm is not usable by $(id -un) — add it to the kvm group, then start a new session" >&2
     echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK#ndk;}"
