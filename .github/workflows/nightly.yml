@@ -118,3 +118,96 @@ jobs:
 
       - name: Are they still there?
         run: node scripts/check-downloads.mjs
+
+  # The real app on an Android TV: Google's emulator, Skrin's own debug build and
+  # the test bench's checks (scripts/android-bench.sh, `check nightly`) — films
+  # through Media3, subtitles, resuming, seeking, the remote, damaged files. The
+  # same commands run on a developer's computer. It says nothing about HDR,
+  # passthrough or a real box's decoders. Built here from nothing rather than
+  # taken from ci.yml or a cache: the cache's room is for the checks on every push.
+  android-tv:
+    name: Android TV (emulator)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      # The runner sets XDG_CONFIG_HOME, and Android's tools then make the TV in
+      # one folder and look for it in another.
+      ANDROID_USER_HOME: /home/runner/.android
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@v5
+
+      # The runner has KVM, but not for its own account.
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+
+      # Makes the test films and reads the photos of the screen.
+      - name: Install ffmpeg
+        run: |
+          APT="-o Acquire::http::Timeout=15 -o Acquire::Retries=5"
+          sudo apt-get $APT update
+          sudo apt-get $APT install -y --no-install-recommends ffmpeg
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-linux-android
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      # The versions are the bench's own.
+      - name: Install the emulator and its TV
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          yes | bash scripts/android-bench.sh setup tv > setup.log 2>&1 || { tail -40 setup.log; exit 1; }
+          df -h /
+
+      # Before the TV starts: both at once want more memory than there is.
+      - name: Build the app
+        run: bash scripts/android-bench.sh ready x86_64
+
+      - name: Start the TV and install the app
+        run: |
+          bash scripts/android-bench.sh start tv
+          bash scripts/android-bench.sh ready
+
+      - name: Films, subtitles and the remote
+        run: bash scripts/android-bench.sh --no-build check nightly
+
+      - name: Keep the logs
+        if: failure()
+        run: |
+          mkdir -p android-tv
+          cp -r "$ANDROID_HOME"/bench/shots "$ANDROID_HOME"/bench/*.log "$ANDROID_HOME"/bench/*.out setup.log android-tv/ || true
+          bench() { timeout 60 bash scripts/android-bench.sh "$@"; }
+          bench status > android-tv/status.txt 2>&1 || true
+          bench adb logcat -d > android-tv/logcat.txt 2>&1 || true
+          bench adb exec-out run-as com.kinema.app cat logs/app.log > android-tv/app.log 2>&1 || true
+          bench adb exec-out run-as com.kinema.app cat selftest/data/logs/app.log > android-tv/app-selftest.log 2>&1 || true
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-tv
+          path: android-tv/
+          retention-days: 14

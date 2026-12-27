@@ -369,6 +369,11 @@ account), for the tests of Skrin's own SMB client and for the emulator, which
 reaches it at `smb://10.0.2.2/kinema-test`; it prints the variables that turn
 those tests on (`KINEMA_TEST_SHARE`), which otherwise pass without a share.
 
+The Nightly run on GitHub builds the app and tries it in the same emulator:
+films, subtitles, resuming, seeking, the remote and damaged files. The same
+checks here, with a TV running: `bash scripts/android-bench.sh check nightly`.
+When it fails, the run keeps the photos and logs as the artifact `android-tv`.
+
 ### Running the UI without the native app
 
 ```bash

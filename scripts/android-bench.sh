@@ -37,7 +37,8 @@
 #                                             slowstart (Android's main thread held 14 s at start, #86;
 #                                             not on tv9, whose old WebView never shows Home)
 #                                             deaddrive (a start while the drives do not answer; Android 14+)
-#                                             or `all`
+#                                             or `all`, or `nightly`: what GitHub runs every
+#                                             night (.github/workflows/nightly.yml)
 #   android-bench.sh measure ...              scripts/android-measure.sh on the chosen target
 #   android-bench.sh page eval 'JS' | keys ArrowDown Enter | walk    the page of a debug build
 #
@@ -60,7 +61,8 @@
 # or mouse is used — every key press and click is made inside Android by adb —
 # so the person at the computer can carry on while it runs.
 #
-#   scripts/android-bench.sh setup            install the SDK pieces below, make the TVs
+#   scripts/android-bench.sh setup [TV...]    install the SDK pieces below, make the TVs
+#                                             (tv and tv9 unless named)
 #   scripts/android-bench.sh start [tv|tv2|tv12|tv9]   boot a TV (default tv) and wait for it
 #   scripts/android-bench.sh stop [tv|tv2|tv12|tv9]
 #   scripts/android-bench.sh build [x86_64|aarch64|armv7]   Kinema's debug APK (default
@@ -470,12 +472,17 @@ forward_page() {
 
 # A page that answers, with this expression truthy.
 wait_page() { # EXPR [SECONDS]
-  local answer=""
+  local answer="" from; from="$(date +%s)"
   for _ in $(seq 1 "${2:-40}"); do
-    answer="$(page eval "!!($1)" 2>/dev/null || true)"
+    answer="$(page eval "!!($1)" 2>&1 || true)"
     [ "$answer" = true ] && return 0
     sleep 1
   done
+  # What it said, so the next one explains itself.
+  { echo "  the page did not say yes in $(( $(date +%s) - from )) s. Last answer: $(printf %s "$answer" | grep -v '^ *at ' | tr '\n' ' ' | head -c 400)"
+    echo "  forwarded: $("$adb_bin" forward --list | grep "^$(serial) " | tr '\n' ' ')"
+    echo "  app: pid $(pid_of_app "$PKG"); its sockets: $(adb_dev shell cat /proc/net/unix | tr -d '\r' | grep -o 'webview_devtools_remote_[0-9]*' | sort -u | tr '\n' ' ')"
+    echo "  in front: $(dev_q shell dumpsys window | grep -m1 mCurrentFocus)"; } >&2 || true
   return 1
 }
 
@@ -1315,7 +1322,7 @@ check_webview() {
 
 kit_check() {
   local name="${1:-}" started; started="$(date +%s)"
-  [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|deaddrive|reconfig|netdrop|broken|all"
+  [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|deaddrive|reconfig|netdrop|broken|all|nightly"
   need_tv_free "a check runs: films, keys, and the screen going dark"
   is_real_device || keep_memory_down "$(tv_of_serial "$(serial)")"
   is_debug || die "the check needs a debug build (ready; status says what is installed)"
@@ -1327,6 +1334,9 @@ kit_check() {
   trap 'screen_restore >/dev/null 2>&1 || true; reconfig_undo >/dev/null 2>&1 || true; [ -n "$kit_vol" ] && adb_dev shell media volume --stream 3 --set "$kit_vol" >/dev/null 2>&1; end_of_app_test' EXIT
   case "$name" in
     all) check_play; check_subtitles; check_resume; check_seeks; check_walk; check_scan; check_slowstart; check_reconfig; check_broken ;;
+    # Films and the remote, on a slower computer than ours: nothing timed, nothing that
+    # needs a network share.
+    nightly) check_play; check_subtitles; check_resume; check_seeks; check_walk; check_reconfig; check_broken ;;
     slowstart|deaddrive) "check_$name" ;;
     broken) check_broken ;;
     start) check_start "${2:-5}" ;;
@@ -1352,8 +1362,10 @@ case "$cmd" in
     [ -x "$JAVA_HOME/bin/java" ] || die "no JDK at $JAVA_HOME (apt install openjdk-17-jdk-headless)"
     # Interactive on purpose: the licences are yours to accept.
     "$sdkmanager" --licenses
-    "$sdkmanager" --install platform-tools emulator "$PLATFORM" "$BUILD_TOOLS" "$NDK" "$TV_IMAGE" "$TV9_IMAGE"
-    make_avd tv; make_avd tv9
+    [ $# -gt 0 ] || set -- tv tv9
+    images=(); for t in "$@"; do images+=("$(image_of "$t")"); done
+    "$sdkmanager" --install platform-tools emulator "$PLATFORM" "$BUILD_TOOLS" "$NDK" "${images[@]}"
+    for t in "$@"; do make_avd "$t"; done
     [ -r /dev/kvm ] && [ -w /dev/kvm ] || echo "android-bench: /dev/kvm is not usable by $(id -un) — add it to the kvm group, then start a new session" >&2
     echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK#ndk;}"
     ;;

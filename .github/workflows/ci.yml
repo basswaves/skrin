@@ -181,7 +181,7 @@ jobs:
     # The Android app, built the way a TV box or a phone installs it, so a
     # change made on Windows or Linux cannot quietly break it. Built for ARM
     # (the boxes and phones) and x86-64 (the emulator in
-    # scripts/android-bench.sh). The emulator itself is not run here yet.
+    # scripts/android-bench.sh). The emulator itself runs in nightly.yml.
     # One job per processor, side by side: built one after another in a single
     # job, the three took ~11 min and were the longest part of every run. Each
     # job's APK holds its own processor's library only: arm64 for most boxes
