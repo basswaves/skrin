@@ -295,8 +295,8 @@ launch_tv() { # TV [MB of memory for the TV]
   # the next. A session of its own (setsid), or it is stopped with the
   # shell that started it — under `wsl.exe`, as soon as the command ends.
   setsid nohup "$emulator_bin" -avd "$(avd_of "$t")" -port "$(port_of "$t")" \
-    -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
-    ${ram:+-memory "$ram"} \
+    -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${BENCH_GPU:-swiftshader_indirect}" \
+    ${ram:+-memory "$ram"} ${BENCH_EMULATOR_ARGS:-} \
     < /dev/null > "$state/$t.log" 2>&1 &
   echo $! > "$state/$t.pid"
 }

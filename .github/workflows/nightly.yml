@@ -1,227 +1,97 @@
-# The checks too slow for every push, once a night: the full navigation map
-# (`npm run test:nav`) in the engines Skrin's windows really use — Edge on
-# Windows (the engine of WebView2, and Chromium like Android's WebView) and
-# WebKit on Linux (WebKitGTK's engine). Not Playwright's WebKit on Windows:
-# it is neither, and it disagrees with both on one tie (GOTCHAS, "Playwright's
-# WebKit on Windows"). A release session reads last night's result instead of
-# running it again. A difference from e2e/navmap.expected.json fails the run;
-# the generated map is kept as an artifact to read. Two workers: with five on
-# a four-core runner, scrolling settings pages had not settled when measured.
+# TEMPORARY, on this branch only: why does the emulator die on GitHub? One build, then the
+# same checks on four TVs at once. The real nightly run is in the commit before this one.
 name: Nightly
-
 on:
-  schedule:
-    - cron: '17 2 * * *'
   workflow_dispatch:
-
+env:
+  ANDROID_USER_HOME: /home/runner/.android
+  ANDROID_AVD_HOME: /home/runner/.android/avd
 jobs:
-  navmap:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20, cache: npm }
+      - run: |
+          rustup toolchain install
+          rustup target add x86_64-linux-android
+          npm ci
+      - uses: gradle/actions/setup-gradle@v6
+        with: { cache-read-only: true }
+      - run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          yes | bash scripts/android-bench.sh setup tv > setup.log 2>&1 || { tail -40 setup.log; exit 1; }
+          bash scripts/android-bench.sh ready x86_64
+          mkdir apk && cp "$ANDROID_HOME"/bench/apk/* apk/
+      - uses: actions/upload-artifact@v7
+        with: { name: apk, path: apk/, retention-days: 1 }
+  tv:
+    needs: build
+    name: TV (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            engine: edge
-          - os: ubuntu-24.04
-            engine: webkit
-    name: navmap (${{ matrix.engine }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install WebKit
-        if: matrix.engine == 'webkit'
-        run: npx playwright install --with-deps webkit
-
-      - name: Navigation map
-        run: npx playwright test -c playwright.nav.config.ts --project ${{ matrix.engine }} --workers=2
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: navmap-${{ matrix.engine }}
-          path: navmap-results/
-          retention-days: 14
-
-  # CI and the release build use the Rust that rust-toolchain.toml names. This
-  # job tries the newest one instead: a red job here says a new Rust would
-  # refuse something, and nothing is stopped by it. Android-only code is seen
-  # when the version is raised (CONTRIBUTING, "The Rust version").
-  newest-rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-24.04]
-    name: newest Rust (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+          - { name: as-is, args: '', gpu: swiftshader_indirect, run: 'check nightly' }
+          - { name: idle, args: '', gpu: swiftshader_indirect, run: 'idle' }
+          - { name: guest-decoding, args: '-feature -HardwareDecoder', gpu: swiftshader_indirect, run: 'check nightly' }
+          - { name: swangle, args: '', gpu: swangle, run: 'check nightly' }
     env:
-      # Overrides rust-toolchain.toml.
-      RUSTUP_TOOLCHAIN: stable
+      BENCH_EMULATOR_ARGS: ${{ matrix.args }}
+      BENCH_GPU: ${{ matrix.gpu }}
     steps:
       - uses: actions/checkout@v5
-
-      - name: Install Linux build libraries
-        if: runner.os == 'Linux'
-        run: |
-          APT="-o Acquire::http::Timeout=15 -o Acquire::Retries=5"
-          sudo apt-get $APT update
-          sudo apt-get $APT install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install the newest Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          rustc -V
-
-      - name: Install dependencies
-        run: npm ci
-
-      # tauri-build reads the built frontend (as in ci.yml).
-      - name: Build the frontend
-        run: npm run build
-
-      - name: Rust lints
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-  # Is everything a clean release build fetches still there? A source that
-  # deletes an old file stops the release on release day, as happened with
-  # libmpv. Windows, where the installer is built: the script reads the
-  # bundler's addresses from the installed Tauri CLI.
-  downloads:
-    name: pinned downloads
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Are they still there?
-        run: node scripts/check-downloads.mjs
-
-  # The real app on an Android TV: Google's emulator, Skrin's own debug build and
-  # the test bench's checks (scripts/android-bench.sh, `check nightly`) — films
-  # through Media3, subtitles, resuming, seeking, the remote, damaged files. The
-  # same commands run on a developer's computer. It says nothing about HDR,
-  # passthrough or a real box's decoders. Built here from nothing rather than
-  # taken from ci.yml or a cache: the cache's room is for the checks on every push.
-  android-tv:
-    name: Android TV (emulator)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      # The runner sets XDG_CONFIG_HOME, and Android's tools then make the TV in
-      # one folder and look for it in another.
-      ANDROID_USER_HOME: /home/runner/.android
-      ANDROID_AVD_HOME: /home/runner/.android/avd
-    steps:
-      - uses: actions/checkout@v5
-
-      # The runner has KVM, but not for its own account.
-      - name: Let the emulator use KVM
-        run: |
+      - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
-          ls -l /dev/kvm
-
-      # Makes the test films and reads the photos of the screen.
-      - name: Install ffmpeg
-        run: |
-          APT="-o Acquire::http::Timeout=15 -o Acquire::Retries=5"
-          sudo apt-get $APT update
-          sudo apt-get $APT install -y --no-install-recommends ffmpeg
-
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sudo udevadm settle
+          sudo apt-get update -q >/dev/null; sudo apt-get install -yq --no-install-recommends ffmpeg >/dev/null
+          lscpu | grep -E 'Model name|^CPU\(s\)|Flags' | cut -c1-2000
       - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-
+        with: { distribution: temurin, java-version: 17 }
       - uses: actions/setup-node@v5
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install
-          rustup target add x86_64-linux-android
-
-      - name: Install dependencies
-        run: npm ci
-
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: true
-
-      # The versions are the bench's own.
-      - name: Install the emulator and its TV
-        run: |
+        with: { node-version: 20 }
+      - run: |
           mkdir -p "$ANDROID_AVD_HOME"
           yes | bash scripts/android-bench.sh setup tv > setup.log 2>&1 || { tail -40 setup.log; exit 1; }
-          grep -ao 'emulator [0-9.]*: sha256 [0-9a-f]*' setup.log || true
-          df -h /
-
-      # Before the TV starts: both at once want more memory than there is.
-      - name: Build the app
-        run: bash scripts/android-bench.sh ready x86_64
-
-      - name: Start the TV and install the app
+          mkdir -p "$ANDROID_HOME/bench/apk"
+      - uses: actions/download-artifact@v5
+        with: { name: apk, path: apk }
+      - name: Note every deadly signal and every failed exit
         run: |
+          cp apk/* "$ANDROID_HOME/bench/apk/"
+          sudo bash -c 'cd /sys/kernel/tracing; echo 20000 > buffer_size_kb
+          echo "sig==4||sig==6||sig==7||sig==8||sig==9||sig==11||sig==15||sig==31" > events/signal/signal_generate/filter
+          echo 1 > events/signal/signal_generate/enable
+          echo "error_code!=0" > events/syscalls/sys_enter_exit_group/filter; echo 1 > events/syscalls/sys_enter_exit_group/enable
+          echo 1 > tracing_on'
+      - run: |
           bash scripts/android-bench.sh start tv
           bash scripts/android-bench.sh ready
-
-      # A limit of its own: past the job's limit the steps below are skipped, and the
-      # logs are lost. The memory is noted on the way, for an emulator that dies of it.
-      - name: Films, subtitles and the remote
+          pgrep -af qemu-system | cut -c1-400
+      - name: Try it
         timeout-minutes: 30
         run: |
-          while sleep 20; do
-            echo "$(date +%T) free $(free -m | awk '/^Mem:/ { print $7 }') MB, emulator $(ps -o rss= -p "$(pgrep -d, -f qemu-system)" | awk '{ s += $1 } END { print int(s / 1024) }') MB, $(cut -d' ' -f1 /proc/loadavg)"
-          done > "$ANDROID_HOME/bench/memory.log" 2>&1 &
-          bash scripts/android-bench.sh --no-build check nightly
-
-      - name: Keep the logs
-        if: failure()
+          Q=$(pgrep -f qemu-system | head -1); echo "$Q" > qemu.pid
+          (while kill -0 "$Q" 2>/dev/null; do sleep 1; done; echo "emulator $Q gone at $(date +%T)") > gone.txt &
+          if [ '${{ matrix.run }}' = idle ]; then
+            for _ in $(seq 1 16); do sleep 30; echo "$(date +%T) $(kill -0 "$Q" 2>/dev/null && echo alive || echo GONE)"; done; kill -0 "$Q"
+          else bash scripts/android-bench.sh --no-build ${{ matrix.run }}; fi
+      - name: What ended it
+        if: always()
         run: |
-          mkdir -p android-tv
-          cp -r "$ANDROID_HOME"/bench/shots "$ANDROID_HOME"/bench/*.log "$ANDROID_HOME"/bench/*.out setup.log android-tv/ || true
-          bench() { timeout 60 bash scripts/android-bench.sh "$@"; }
-          { free -m; ps -eo pid,stat,rss,etime,args --sort=-rss | cut -c1-200 | head -25; } > android-tv/processes.txt || true
-          sudo dmesg | tail -100 > android-tv/dmesg.txt || true
-          cat android-tv/limits.log android-tv/processes.txt || true
-          tail -20 android-tv/memory.log || true
-          tail -30 android-tv/tv.log || true
-          cp -r /tmp/android-runner android-tv/emulator-crash || true
-          bench status > android-tv/status.txt 2>&1 || true
-          bench adb logcat -d > android-tv/logcat.txt 2>&1 || true
-          bench adb exec-out run-as com.kinema.app cat logs/app.log > android-tv/app.log 2>&1 || true
-          bench adb exec-out run-as com.kinema.app cat selftest/data/logs/app.log > android-tv/app-selftest.log 2>&1 || true
-
+          cat gone.txt; Q=$(cat qemu.pid)
+          sudo cat /sys/kernel/tracing/trace > trace.txt
+          echo "--- about the emulator, process $Q"; grep -E "pid=$Q |-$Q +\[|qemu|crashpad" trace.txt | tail -40
+          echo "--- the last of all"; tail -15 trace.txt
+          sudo dmesg | tail -5
+          grep -v queryConfigs "$ANDROID_HOME/bench/tv.log" | tail -25 | cut -c1-250
+          mkdir -p out; cp -r trace.txt "$ANDROID_HOME"/bench/*.log "$ANDROID_HOME"/bench/shots /tmp/android-runner out/ || true
       - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: android-tv
-          path: android-tv/
-          retention-days: 14
+        if: always()
+        with: { name: 'tv-${{ matrix.name }}', path: out/, retention-days: 7 }
