@@ -22,7 +22,12 @@
 #                                             and by itself after 30 minutes
 #   android-bench.sh start|stop [tv|tv2|tv12|tv9]  an emulator; tv2 is a second TV 16 for when
 #                                             another session has tv. Never touches a device.
-#                                             BENCH_RAM=2048 before it: a TV with 2 GB
+#                                             BENCH_RAM=2048 before it: a TV with 2 GB.
+#                                             One already running that has grown 4 GB past its
+#                                             TV's own memory is restarted first, by `start` and
+#                                             by every `check`, unless something is using it
+#                                             (BENCH_MEMORY_MAX=<MB>: another limit). `status`
+#                                             says what it holds
 #   android-bench.sh check NAME               a whole check in one call, with its build:
 #                                             play subtitles sublift keepon resume seeks walk scan webview
 #                                             start [N] (N cold starts, timed; 5)
@@ -124,6 +129,8 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
   drive="${here%%:*}"
   wsl_script="/mnt/$(printf %s "$drive" | tr 'A-Z' 'a-z')${here#*:}/android-bench.sh"
   export MSYS_NO_PATHCONV=1
+  # wsl.exe hands over only the variables named here.
+  export WSLENV="${WSLENV:+$WSLENV:}BENCH_RAM:BENCH_MEMORY_MAX"
   to_wsl() { wsl.exe -d Ubuntu-24.04 -e bash "$wsl_script" "$@"; }
   # Through wsl.ps1, into a copy of its own: ~/kinema is what `wsl.ps1 'npm run verify'`
   # runs from, and overwriting it mid-run took a file out from under another session.
@@ -242,6 +249,114 @@ hw.camera.front=none
 CONFIG
   echo "made $name ($image)"
 }
+
+# ---- starting, stopping, and the emulator's own memory
+
+launch_tv() { # TV [MB of memory for the TV]
+  local t="$1" ram="${2:-${BENCH_RAM:-}}"
+  # No window, no sound card, software drawing (works everywhere, WSL
+  # included); a fresh start each time, so one run cannot leave state for
+  # the next. A session of its own (setsid), or it is stopped with the
+  # shell that started it — under `wsl.exe`, as soon as the command ends.
+  setsid nohup "$emulator_bin" -avd "$(avd_of "$t")" -port "$(port_of "$t")" \
+    -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+    ${ram:+-memory "$ram"} \
+    < /dev/null > "$state/$t.log" 2>&1 &
+  echo $! > "$state/$t.pid"
+}
+
+wait_booted() { # TV
+  local t="$1" s
+  s="emulator-$(port_of "$t")"
+  "$adb_bin" -s "$s" wait-for-device
+  for _ in $(seq 1 240); do
+    [ "$("$adb_bin" -s "$s" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+    sleep 1
+  done
+  [ "$("$adb_bin" -s "$s" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] \
+    || die "$t did not finish booting in 4 minutes; see $state/$t.log"
+  # Screen always on, so a photo is never of a sleeping TV.
+  "$adb_bin" -s "$s" shell svc power stayon true
+}
+
+stop_tv() { # TV
+  local t="$1" pid
+  pid="$(tv_pid "$t")"
+  [ -n "$pid" ] || pid="$(cat "$state/$t.pid" 2>/dev/null || true)"
+  "$adb_bin" -s "emulator-$(port_of "$t")" emu kill >/dev/null 2>&1 || true
+  if [ -n "$pid" ]; then
+    for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill "$pid" 2>/dev/null || true
+    # Its port and its disk are free only once it is really gone.
+    for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  fi
+  rm -f "$state/$t.pid"
+}
+
+tv_pid() { pgrep -f "^[^ ]*qemu-system[^ ]* .*-port $(port_of "$1")( |\$)" | head -1; }
+
+# What the emulator holds of this computer's memory, swapped out included, in MB.
+tv_memory() { # PID
+  awk '/^(VmRSS|VmSwap):/ { k += $2 } END { print int(k / 1024) }' "/proc/$1/status" 2>/dev/null || true
+}
+
+# The memory it was started with, if it was told (BENCH_RAM), in MB.
+tv_ram_told() { tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | sed -n 's/.* -memory \([0-9]*\).*/\1/p'; }
+
+tv_memory_max() { # TV PID
+  local ram
+  if [ -n "${BENCH_MEMORY_MAX:-}" ]; then echo "$BENCH_MEMORY_MAX"; return; fi
+  ram="$(tv_ram_told "$2")"
+  [ -n "$ram" ] || ram="$(sed -n 's/^hw.ramSize=\([0-9]*\).*/\1/p' "$avd_home/$(avd_of "$1").avd/config.ini" | tail -1)"
+  echo $(( ${ram:-4096} + 4096 ))
+}
+
+# Who else is on this TV: another kit command, or a debugger (the Kinema MCP) on a port
+# forwarded to it. Says who, or nothing.
+tv_user() { # TV
+  local t="$1" own pid pgid line port on
+  own="$(ps -o pgid= -p $$ | tr -d ' ')"
+  while read -r pid pgid line; do
+    [ "$pgid" != "$own" ] || continue
+    case "$line" in *qemu-system*|*" --device "*) continue ;; esac
+    # Which TV it is on: the one it names, else `tv` for start and stop, else the first
+    # one running, as in `serial`.
+    on="$(printf %s "$line" | sed -nE 's/.* --tv ([a-z0-9]+).*/\1/p; t; s/.* (start|stop) (tv[0-9]*)( .*)?$/\2/p; t; s/.*android-bench\.sh (start|stop) *$/tv/p')"
+    if [ -z "$on" ]; then
+      for on in tv tv2 tv9 tv12; do [ -z "$(tv_pid "$on")" ] || break; done
+    fi
+    [ "$on" = "$t" ] || continue
+    echo "another command of the kit (process $pid)"; return
+  done < <(ps -eo pid=,pgid=,args= | grep -E 'android-(bench|measure)\.sh' | grep -v grep)
+  for port in $("$adb_bin" forward --list 2>/dev/null | awk -v s="emulator-$(port_of "$t")" '$1 == s { sub("tcp:", "", $2); print $2 }'); do
+    [ -z "$(ss -Htn state established "sport = :$port" 2>/dev/null)" ] || { echo "a program connected to its port $port"; return; }
+  done
+}
+
+# The emulator keeps memory it no longer needs: one with a 4 GB TV held 13 GB after an
+# hour's checks, and WSL with 16 GB had nothing left, which spoils every timing and can
+# end other programs. Restarting it gives the memory back; what is installed stays.
+keep_memory_down() { # TV
+  local t="$1" pid held max user ram
+  pid="$(tv_pid "$t")"; [ -n "$pid" ] || return 0
+  held="$(tv_memory "$pid")"; max="$(tv_memory_max "$t" "$pid")"
+  [ "${held:-0}" -gt "$max" ] || return 0
+  user="$(tv_user "$t")"
+  if [ -n "$user" ]; then
+    echo "android-bench: $t holds $held MB (limit $max) but was not restarted: $user is using it. Timings may be wrong." >&2
+    return 0
+  fi
+  echo "android-bench: $t holds $held MB (limit $max): restarting it, a minute or two" >&2
+  ram="$(tv_ram_told "$pid")"
+  timeout 20 "$adb_bin" -s "emulator-$(port_of "$t")" shell sync >/dev/null 2>&1 || true
+  stop_tv "$t"
+  ! kill -0 "$pid" 2>/dev/null || die "$t did not stop (process $pid)"
+  launch_tv "$t" "$ram"
+  wait_booted "$t"
+  echo "android-bench: $t is back, holding $(tv_memory "$(tv_pid "$t")") MB" >&2
+}
+
+tv_of_serial() { local t; for t in tv tv2 tv9 tv12; do [ "$1" != "emulator-$(port_of $t)" ] || echo $t; done; }
 
 # `dumpsys meminfo` for one app as a row of numbers: Java heap, native heap,
 # graphics, total PSS (all KB), Views, WebViews. Android 9 and 16 word the
@@ -1202,6 +1317,7 @@ kit_check() {
   local name="${1:-}" started; started="$(date +%s)"
   [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|deaddrive|reconfig|netdrop|broken|all"
   need_tv_free "a check runs: films, keys, and the screen going dark"
+  is_real_device || keep_memory_down "$(tv_of_serial "$(serial)")"
   is_debug || die "the check needs a debug build (ready; status says what is installed)"
   [ "$NO_BUILD" = 1 ] || case "$scripts_dir" in /mnt/*) ;; *) ready ;; esac
   # Silent: the music stream at 0 for the check, put back after.
@@ -1248,38 +1364,17 @@ case "$cmd" in
     mkdir -p "$state"
     if "$adb_bin" -s "$s" get-state >/dev/null 2>&1; then
       echo "$t was already running: another session may be using it (--tv tv2 is a second TV 16)" >&2
+      keep_memory_down "$t"
     else
-      # No window, no sound card, software drawing (works everywhere, WSL
-      # included); a fresh start each time, so one run cannot leave state for
-      # the next. A session of its own (setsid), or it is stopped with the
-      # shell that started it — under `wsl.exe`, as soon as the command ends.
-      setsid nohup "$emulator_bin" -avd "$(avd_of "$t")" -port "$port" \
-        -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
-        ${BENCH_RAM:+-memory "$BENCH_RAM"} \
-        < /dev/null > "$state/$t.log" 2>&1 &
-      echo $! > "$state/$t.pid"
+      launch_tv "$t"
     fi
-    "$adb_bin" -s "$s" wait-for-device
-    for _ in $(seq 1 240); do
-      [ "$("$adb_bin" -s "$s" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
-      sleep 1
-    done
-    [ "$("$adb_bin" -s "$s" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] \
-      || die "$t did not finish booting in 4 minutes; see $state/$t.log"
-    # Screen always on, so a photo is never of a sleeping TV.
-    "$adb_bin" -s "$s" shell svc power stayon true
+    wait_booted "$t"
     echo "$s"
     ;;
 
   stop)
-    t="${1:-${TV_CHOICE:-tv}}"; s="emulator-$(port_of "$t")"
-    "$adb_bin" -s "$s" emu kill >/dev/null 2>&1 || true
-    if [ -f "$state/$t.pid" ]; then
-      pid="$(cat "$state/$t.pid")"
-      for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-      kill "$pid" 2>/dev/null || true
-      rm -f "$state/$t.pid"
-    fi
+    t="${1:-${TV_CHOICE:-tv}}"; port_of "$t" >/dev/null
+    stop_tv "$t"
     ;;
 
   build)
@@ -1376,6 +1471,8 @@ case "$cmd" in
     s="$(serial)"
     "$adb_bin" -s "$s" get-state >/dev/null 2>&1 || die "$s is not running (start, or --device)"
     echo "target: $s, Android $(dev_q shell getprop ro.build.version.release), $(abi_of_target)"
+    t="$(tv_of_serial "$s")"; pid=""; [ -z "$t" ] || pid="$(tv_pid "$t")"
+    [ -z "$pid" ] || echo "memory: the emulator holds $(tv_memory "$pid") MB of this computer's; over $(tv_memory_max "$t" "$pid") the next start or check restarts it"
     v="$(installed_version)"
     if [ -z "$v" ]; then echo "kinema: not installed"
     else
