@@ -191,8 +191,15 @@ jobs:
           bash scripts/android-bench.sh start tv
           bash scripts/android-bench.sh ready
 
+      # A limit of its own: past the job's limit the steps below are skipped, and the
+      # logs are lost. The memory is noted on the way, for an emulator that dies of it.
       - name: Films, subtitles and the remote
-        run: bash scripts/android-bench.sh --no-build check nightly
+        timeout-minutes: 30
+        run: |
+          while sleep 20; do
+            echo "$(date +%T) free $(free -m | awk '/^Mem:/ { print $7 }') MB, emulator $(ps -o rss= -p "$(pgrep -d, -f qemu-system)" | awk '{ s += $1 } END { print int(s / 1024) }') MB, $(cut -d' ' -f1 /proc/loadavg)"
+          done > "$ANDROID_HOME/bench/memory.log" 2>&1 &
+          bash scripts/android-bench.sh --no-build check nightly
 
       - name: Keep the logs
         if: failure()
@@ -200,6 +207,11 @@ jobs:
           mkdir -p android-tv
           cp -r "$ANDROID_HOME"/bench/shots "$ANDROID_HOME"/bench/*.log "$ANDROID_HOME"/bench/*.out setup.log android-tv/ || true
           bench() { timeout 60 bash scripts/android-bench.sh "$@"; }
+          { free -m; ps -eo pid,stat,rss,etime,args --sort=-rss | cut -c1-200 | head -25; } > android-tv/processes.txt || true
+          sudo dmesg | tail -100 > android-tv/dmesg.txt || true
+          cat android-tv/limits.log android-tv/processes.txt || true
+          tail -20 android-tv/memory.log || true
+          tail -30 android-tv/tv.log || true
           bench status > android-tv/status.txt 2>&1 || true
           bench adb logcat -d > android-tv/logcat.txt 2>&1 || true
           bench adb exec-out run-as com.kinema.app cat logs/app.log > android-tv/app.log 2>&1 || true

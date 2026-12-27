@@ -9,6 +9,13 @@
 //       a summary. The player part runs only when a film is named: walk PATH
 const [port, verb, ...args] = process.argv.slice(2);
 
+// A frozen page keeps its socket open and never answers. Exit code 3 says so.
+const LIMIT_S = verb === 'walk' ? 600 : 90;
+setTimeout(() => {
+  console.error(`android-page: no answer in ${LIMIT_S} s`);
+  process.exit(3);
+}, LIMIT_S * 1000);
+
 const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
 const page = pages.find((p) => p.type === 'page') ?? pages[0];
 if (!page) throw new Error('no page behind that port');
@@ -26,6 +33,10 @@ await new Promise((ok, no) => {
   ws.onopen = ok;
   ws.onerror = () => no(new Error('could not open the page socket'));
 });
+ws.onclose = () => {
+  console.error('android-page: the page went away before it answered');
+  process.exit(2);
+};
 const send = (method, params = {}) =>
   new Promise((ok) => {
     const i = ++id;

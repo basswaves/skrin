@@ -229,7 +229,16 @@ serial() {
   done
   die "no TV is running (scripts/android-bench.sh start) and KINEMA_ANDROID_SERIAL is not set"
 }
-adb_dev() { "$adb_bin" -s "$(serial)" "$@"; }
+# In a check every call has a time limit: a TV or a page that stops answering held one for
+# an hour, without a word. What ran into it is said and kept in limits.log, because many
+# callers throw the error text away.
+adb_dev() {
+  local code=0
+  ${adb_limit:+timeout --foreground "$adb_limit"} "$adb_bin" -s "$(serial)" "$@" || code=$?
+  [ -z "${adb_limit:-}" ] || [ "$code" != 124 ] || limit_told "adb $*"
+  return "$code"
+}
+limit_told() { echo "$(date +%T) no answer in time: $(printf %s "$*" | tr '\n' ' ' | head -c 200)" | tee -a "$state/limits.log" >&2; }
 
 make_avd() {
   local t="$1" name image
@@ -433,7 +442,7 @@ need_tv_free() {
   echo "On the TV now: $1."
 }
 
-dev_q() { "$adb_bin" -s "$(serial)" "$@" 2>/dev/null | tr -d '\r'; }
+dev_q() { adb_dev "$@" 2>/dev/null | tr -d '\r'; }
 is_debug() { dev_q shell run-as "$PKG" id | grep -q '^uid='; }
 installed_version() { dev_q shell dumpsys package "$PKG" | sed -n 's/^ *versionName=//p' | head -1; }
 in_front() { dev_q shell dumpsys window | grep -m1 mCurrentFocus | grep -q "$PKG"; }
@@ -446,8 +455,8 @@ win_path() { wslpath -w "$1" 2>/dev/null || echo "$1"; }
 lib_query() { # SQL [db path on the device]
   local d db="${2:-library.db}"
   d="$(mktemp -d)"
-  "$adb_bin" -s "$(serial)" exec-out run-as "$PKG" cat "$db" > "$d/l.db" 2>/dev/null || true
-  "$adb_bin" -s "$(serial)" exec-out run-as "$PKG" cat "$db-wal" > "$d/l.db-wal" 2>/dev/null || true
+  adb_dev exec-out run-as "$PKG" cat "$db" > "$d/l.db" 2>/dev/null || true
+  adb_dev exec-out run-as "$PKG" cat "$db-wal" > "$d/l.db-wal" 2>/dev/null || true
   python3 -I -c 'import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 for r in c.execute(sys.argv[2]): print("|".join(str(x) for x in r))' "$d/l.db" "$1" 2>/dev/null || true
@@ -455,7 +464,12 @@ for r in c.execute(sys.argv[2]): print("|".join(str(x) for x in r))' "$d/l.db" "
 }
 
 page_port() { local s; s="$(serial)"; case "$s" in emulator-*) echo $(( 9400 + ${s#emulator-} % 100 )) ;; *) echo 9499 ;; esac; }
-page() { node --experimental-websocket "$scripts_dir/android-page.mjs" "$(page_port)" "$@"; }
+page() {
+  local code=0
+  node --experimental-websocket "$scripts_dir/android-page.mjs" "$(page_port)" "$@" || code=$?
+  [ "$code" != 3 ] || limit_told "page $*"
+  return "$code"
+}
 
 # The WebView's debugging socket, forwarded. A debug build only.
 forward_page() {
@@ -1322,6 +1336,7 @@ check_webview() {
 
 kit_check() {
   local name="${1:-}" started; started="$(date +%s)"
+  export adb_limit=300 # seconds
   [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|deaddrive|reconfig|netdrop|broken|all|nightly"
   need_tv_free "a check runs: films, keys, and the screen going dark"
   is_real_device || keep_memory_down "$(tv_of_serial "$(serial)")"
@@ -1331,6 +1346,7 @@ kit_check() {
   kit_vol="$(dev_q shell media volume --stream 3 --get | sed -n 's/.*volume is \([0-9]*\).*/\1/p' | head -1)"
   adb_dev shell media volume --stream 3 --set 0 >/dev/null 2>&1 || true
   echo "sound: music stream $(dev_q shell media volume --stream 3 --get | sed -n 's/.*volume is \([0-9]*\).*/\1/p' | head -1) for the check (was ${kit_vol:-unknown})"
+  : > "$state/limits.log"
   trap 'screen_restore >/dev/null 2>&1 || true; reconfig_undo >/dev/null 2>&1 || true; [ -n "$kit_vol" ] && adb_dev shell media volume --stream 3 --set "$kit_vol" >/dev/null 2>&1; end_of_app_test' EXIT
   case "$name" in
     all) check_play; check_subtitles; check_resume; check_seeks; check_walk; check_scan; check_slowstart; check_reconfig; check_broken ;;
