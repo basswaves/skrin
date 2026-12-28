@@ -4820,6 +4820,7 @@ dependencies = [
  "dolby_vision",
  "fastrand",
  "flate2",
+ "gdkwayland-sys",
  "gtk",
  "image",
  "jni",

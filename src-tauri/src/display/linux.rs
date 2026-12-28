@@ -116,6 +116,24 @@ pub fn set(connector: &str, mode: Option<(u32, u32, u32)>, colour: Option<Colour
     desktop::set(connector, mode_id.as_deref(), colour)
 }
 
+/// Whether the desktop draws title bars round windows that ask for one: on
+/// Wayland, whether it offers the protocol for asking (xdg-decoration), which
+/// mpv uses. `None` when Skrin is not on Wayland. On the window's thread only.
+pub fn desktop_draws_frames() -> Option<bool> {
+    use gtk::glib::translate::ToGlibPtr;
+    use gtk::prelude::*;
+    let display = gtk::gdk::Display::default()?;
+    if display.type_().name() != "GdkWaylandDisplay" {
+        return None;
+    }
+    let raw: *mut gtk::gdk::ffi::GdkDisplay = display.to_glib_none().0;
+    // SAFETY: the display is a GdkWaylandDisplay (looked at above) and lives
+    // through the call; the name is a C string.
+    let offered =
+        unsafe { gdk_wayland_sys::gdk_wayland_display_query_registry(raw.cast(), c"zxdg_decoration_manager_v1".as_ptr()) };
+    Some(offered != 0)
+}
+
 /// Skrin's window as it was when the player first floated it — full screen,
 /// decorated — kept until the player closes; and whether it floats now.
 struct Fitted {

@@ -468,7 +468,14 @@ pub async fn restore_screen(app: tauri::AppHandle) -> Result<bool, String> {
     .await
 }
 
-/// Skrin's window while the player is open, on a tiling desktop.
+/// Skrin's window while the player is open, and what becomes of the film's own.
+///
+/// The answer: whether the film's window is to be maximised as it leaves full
+/// screen (`tile`). It opened full screen, so the desktop never gave it a place
+/// of its own, and GNOME puts it at the screen's corner: its top under the
+/// top bar, Skrin's bigger window with a second set of controls showing round
+/// it (GitHub #40). Wayland lets no program say where a window goes; maximised
+/// is the one place it can ask for. False wherever the desktop does not say.
 ///
 /// Where mpv has a window of its own, the player's controls are a photo of
 /// Skrin's window drawn over the film at mpv's size. Sway and Hyprland tile
@@ -478,16 +485,32 @@ pub async fn restore_screen(app: tauri::AppHandle) -> Result<bool, String> {
 /// `wants_floating`, Hyprland `shouldBeFloated`), so for the player Skrin's
 /// window is shown again — hidden first, which is what makes it a new window
 /// to them — at the screen's size and not resizable, and put back as it was
-/// when the player closes. Elsewhere (GNOME, Plasma, Windows) nothing is done:
-/// their windows float already.
+/// when the player closes. Elsewhere (GNOME, Plasma, Windows) nothing is done
+/// to it: their windows float already.
 #[tauri::command]
-pub fn player_window(window: tauri::WebviewWindow, how: String) -> Result<(), String> {
+pub fn player_window(window: tauri::WebviewWindow, how: String) -> Result<bool, String> {
     #[cfg(target_os = "linux")]
-    if crate::desktop::which() == Some(crate::desktop::Desktop::Wlroots) {
-        return linux::player_window(&window, &how);
+    {
+        // A desktop that tiles gives the film's window its place itself.
+        if crate::desktop::which() == Some(crate::desktop::Desktop::Wlroots) {
+            return linux::player_window(&window, &how).map(|()| false);
+        }
+        if how == "tile" {
+            let fills = window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false);
+            return Ok(film_maximised(fills, linux::desktop_draws_frames()));
+        }
     }
     let _ = (window, how);
-    Ok(())
+    Ok(false)
+}
+
+/// Whether the film's window is maximised when it leaves full screen: over a
+/// Skrin that fills the screen, so nothing of it shows, and where the desktop
+/// draws no frame round a window that brings none - mpv's then has nothing to
+/// be moved by, and stays under the top bar. `None`: the desktop did not say.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn film_maximised(skrin_fills: bool, frames: Option<bool>) -> bool {
+    skrin_fills || frames == Some(false)
 }
 
 /// A full-screen window's new place when its screen's bounds have changed
@@ -658,5 +681,23 @@ mod tests {
         assert_eq!(after.signal.map(|s| (s.0, s.1)), before.signal.map(|s| (s.0, s.1)));
         assert_eq!((during.width, during.height, during.hz), (1920, 1080, hz));
         assert_eq!((after.width, after.height, after.hz), (before.width, before.height, before.hz));
+    }
+}
+
+#[cfg(test)]
+mod film_window_tests {
+    use super::film_maximised;
+
+    #[test]
+    fn the_film_covers_a_skrin_that_fills_the_screen_and_is_never_left_unmovable() {
+        // GNOME and Plasma with Skrin's window filling the screen.
+        assert!(film_maximised(true, Some(false)));
+        assert!(film_maximised(true, Some(true)));
+        assert!(film_maximised(true, None));
+        // A smaller Skrin: only where the film's window gets no frame to move it by.
+        assert!(film_maximised(false, Some(false)));
+        assert!(!film_maximised(false, Some(true)));
+        // Not said (X11): left as it was.
+        assert!(!film_maximised(false, None));
     }
 }

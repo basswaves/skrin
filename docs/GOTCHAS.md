@@ -3888,6 +3888,26 @@ the largest box of the film screen's shape that fits the window
 (`overlay.ts` `stageFor`, `#root` sized from `--stage-w/h`) and only that
 box is drawn; `app.log` says `overlay: page W×H, drawn W×H on mpv's W×H`.
 
+### A film's window that opened full screen has no place to go back to
+
+mpv's own window opens full screen, so the desktop never placed it. When it
+leaves full screen, GNOME (46) puts it at 0,0, in the video's size and with its
+top under the top bar: Back and the title could not be reached, and Skrin's
+bigger window showed a second set of controls round it (GitHub #40), at 100 %
+as at 150 %. Plasma places it, but in the video's size, so a 1080p film on a
+1080p screen had its controls under the panel. No Wayland program can say where
+its window goes; maximised is the one place it can ask for. So the film's
+window is maximised when Skrin's own fills the screen, or when the desktop
+draws no frames (`zxdg_decoration_manager_v1` is not offered), as nobody could
+then move it (`display.rs` `film_maximised`, `engine.ts` `maximiseOnceOut`).
+
+**The order matters, and the wrong one looks right in every log.** Asked to
+maximise while it is still full screen, GNOME answers "maximised" with the size
+0×0, meaning "choose", and mpv keeps the full screen's: `window-maximized` says
+yes and the title is still under the bar. It did so at 100 % and not at 150 %,
+so test both. Plasma ignored the request altogether. **Do:** leave full screen,
+wait until mpv's size has changed (the desktop has answered), then maximise.
+
 ### Changing the screen under a window leaving full screen froze mpv for a minute
 
 On Linux, leaving full screen used to set mpv's `fullscreen=false` and then

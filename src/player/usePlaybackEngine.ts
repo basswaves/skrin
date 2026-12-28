@@ -268,7 +268,7 @@ export function usePlaybackEngine({
       keepTvFullscreen,
       startFullscreen: startInFullscreen,
       isPictureFullscreen,
-      floatWindow: () => fitWindowForPlayer('float'),
+      floatWindow: async () => void (await fitWindowForPlayer('float')),
       mayswitch,
       setPaused,
       openFile,

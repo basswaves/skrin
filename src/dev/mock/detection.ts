@@ -341,5 +341,6 @@ export const detectionHandlers: Record<string, Handler> = {
     if (was) screenLog.push('restore');
     return was;
   },
-  player_window: () => null,
+  // As GNOME answers with Skrin's window filling the screen: the film's is maximised.
+  player_window: (a) => ON_LINUX && a.how === 'tile',
 };

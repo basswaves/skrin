@@ -815,12 +815,41 @@ export async function setPictureFullscreen(on: boolean): Promise<void> {
   if (capabilitiesNow()?.mpv_video.own_window) {
     // Skrin's window floats only while the picture is full screen: over a
     // windowed film it would sit on top of it (seen in a nested Sway).
-    if (!on) await fitWindowForPlayer('tile');
+    const maximise = !on && (await fitWindowForPlayer('tile'));
+    const before = maximise ? await windowSize() : '';
     await setText('fullscreen', on);
+    if (maximise) await maximiseOnceOut(before);
     if (on) await fitWindowForPlayer('float');
     return;
   }
   await getCurrentWindow().setFullscreen(on);
+}
+
+const windowSize = async () =>
+  `${await readProperty('osd-width').catch(() => null)}x${await readProperty('osd-height').catch(() => null)}`;
+
+/** How long the desktop has to take the film's window out of full screen. */
+const LEAVE_WAIT_MS = 1000;
+
+/**
+ * Maximise the film's window once the desktop has taken it out of full screen:
+ * its size is no longer `before`. Asked while it still is, GNOME answers
+ * "maximised, at a size of your own choosing" for a window that opened full
+ * screen, and mpv keeps the whole screen's, its top under the top bar
+ * (docs/GOTCHAS.md). A window whose own size is the screen's never changes;
+ * by then it has had time enough.
+ */
+async function maximiseOnceOut(before: string): Promise<void> {
+  try {
+    const until = performance.now() + LEAVE_WAIT_MS;
+    while ((await windowSize()) === before && performance.now() < until) {
+      await new Promise((done) => setTimeout(done, 40));
+    }
+    // Back in full screen meanwhile (a second press): nothing to place.
+    if ((await mpvGet('fullscreen')) === false) await setText('window-maximized', true);
+  } catch (e) {
+    console.warn('mpv: the film’s window could not be maximised', e);
+  }
 }
 
 /**
@@ -829,12 +858,16 @@ export async function setPictureFullscreen(on: boolean): Promise<void> {
  * floating it on a tiling desktop (Sway, Hyprland), where it would otherwise
  * be squeezed beside the film's window (`display.rs` → `player_window`).
  * Nothing happens elsewhere; never throws.
+ *
+ * The answer to `tile`: whether the film's window is to be maximised as it
+ * leaves full screen, so it covers Skrin's.
  */
-export async function fitWindowForPlayer(how: 'float' | 'tile' | 'close'): Promise<void> {
-  if (!capabilitiesNow()?.mpv_video.own_window) return;
-  await invoke('player_window', { how }).catch((e) =>
-    console.warn('display: Skrin’s window not fitted for the player', e)
-  );
+export async function fitWindowForPlayer(how: 'float' | 'tile' | 'close'): Promise<boolean> {
+  if (!capabilitiesNow()?.mpv_video.own_window) return false;
+  return invoke<boolean>('player_window', { how }).catch((e) => {
+    console.warn('display: Skrin’s window not fitted for the player', e);
+    return false;
+  });
 }
 
 // ---- the screen and the sound, where the system does them -------------------

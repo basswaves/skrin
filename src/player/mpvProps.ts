@@ -243,6 +243,7 @@ export const MPV_PROPERTIES = {
   volume: { set: true },
   'vsync-jitter': { read: 'double' },
   'window-dragging': { set: true },
+  'window-maximized': { set: true },
 } as const satisfies Record<string, Entry>;
 
 type Catalogued = keyof typeof MPV_PROPERTIES;
