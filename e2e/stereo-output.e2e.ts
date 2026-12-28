@@ -145,9 +145,10 @@ function expectSame([first, second]: Uint8Array[]) {
  * engine draws no reflections at all: Playwright's WebKit on Windows (its
  * WinCairo port); the Linux WebKit the app uses there is checked on Linux.
  */
-async function regions(page: Page, a: { x: number; y: number; width: number; height: number }, b: typeof a) {
+async function regions(page: Page, a: { x: number; y: number; width: number; height: number }, b: typeof a, pausing = true) {
   if (test.info().project.name === 'webkit' && process.platform === 'win32') return null;
-  await press(page, 'Space');
+  // With a dialog open Space is the dialog's: paused before it was opened.
+  if (pausing) await press(page, 'Space');
   await expect.poll(async () => (await mpv(page)).paused).toBe(true);
   await pause(page, 500, 'the seek bar and the controls settle');
   return [await page.screenshot({ clip: a }), await page.screenshot({ clip: b })];
@@ -216,6 +217,36 @@ test('side by side when Settings says so: as stored, the page in each half', asy
   await expect(page.locator('.stereo-out-2d')).toBeAttached();
   await expect.poll(async () => (await commands(page, 'set')).at(-1)).toMatch(/^video-aspect-override /);
   expect(await commands(page, 'set')).toContain('video-crop 960x1080+0+0');
+});
+
+test('side by side: the file browser for a subtitle is in each half too', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await play3D(page, null, 'sbs');
+  await expect(page.locator('.stereo-out-sbs')).toBeAttached();
+  await press(page, 'Space');
+  await press(page, 'ArrowDown');
+  for (let i = 0; i < 8 && (await focused(page)) !== 'Audio & subtitles'; i++) {
+    await press(page, 'ArrowRight');
+  }
+  await press(page, 'Enter');
+  await openTrackTab(page, 'Subtitles');
+  const row = page.locator('.track-panel').getByRole('button', { name: 'Open a subtitle file ›' });
+  for (let i = 0; i < 16 && !(await row.evaluate((el) => el.classList.contains('focused'))); i++) {
+    await press(page, 'ArrowDown');
+  }
+  await press(page, 'Enter');
+  const dialog = page.getByRole('dialog', { name: 'Open a subtitle file' });
+  await expect(dialog).toBeVisible();
+  // In the first half, where an eye looks, and not across the middle.
+  const box = await page.locator('.folder-browser').boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(640);
+  const shots = await regions(
+    page,
+    { x: 0, y: 0, width: 640, height: 720 },
+    { x: 640, y: 0, width: 640, height: 720 },
+    false
+  );
+  if (shots) expectSame(shots);
 });
 
 test('Auto on an ordinary screen: 2D, and the panel says why', async ({ page }) => {

@@ -19,7 +19,7 @@
 //! Looked in are the film's folder and the folders for subtitles in it
 //! (`SUBTITLE_FOLDERS`). A sample, a trailer or an extra gets rule a only.
 
-use crate::subtitle_names::{after_film, episode_in, key, only_a_language, said, Episode, Said};
+use crate::subtitle_names::{after_film, episode_in, key, only_a_language, said, said_alone, Episode, Said};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -328,7 +328,7 @@ impl Film<'_> {
         match (after_film(self.name, name), episode_in(name)) {
             (Some(rest), _) => said(rest),
             (None, Some(episode)) => said(&name[episode.end..]),
-            (None, None) => only_a_language(name).unwrap_or_else(|| said(name)),
+            (None, None) => only_a_language(name).unwrap_or_else(|| said_alone(name)),
         }
     }
 }

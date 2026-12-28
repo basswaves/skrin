@@ -2477,6 +2477,14 @@ with a picture from the Linux test PC; headless WebKit does not show this.
 Fail-safe in place (2026-12-06): `stereo_output` is off on Linux and 3D files
 play in 2D; the cause waits for a later round.
 
+### A dialog laid over the player is drawn once in 3D unless it is wrapped
+
+In 3D output only what is inside the player's own boxes is shown once per eye.
+The folder browser is rendered by `App`, beside the player, so it lay once
+across the whole frame, half in each eye. **Do:** wrap a dialog that can open
+during a film in `StereoEyes` (`src/player/StereoEyes.tsx`); in 2D it takes no
+part in the layout.
+
 ### A `-webkit-box-reflect` mask is laid on before the reflection is turned over
 
 The 3D output shows the player's page once per eye by a reflection of a

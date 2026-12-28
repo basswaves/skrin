@@ -290,6 +290,12 @@ fn the_language_is_what_the_name_says() {
     assert_eq!(said("Show.S01E02.mkv", "other.s01e02.english.srt"), (Some("en".into()), false));
     assert_eq!(said("Film.mkv", "2_English.srt"), (Some("en".into()), false));
     assert_eq!(said("Film.mkv", "words.srt"), (None, false));
+    // Named quite unlike the film, `da` is still where the language stands.
+    assert_eq!(said("Clip.mkv", "words.da.srt"), (Some("da".into()), false));
+    assert_eq!(said("Clip.mkv", "some.words.de.forced.srt"), (Some("de".into()), true));
+    for title in ["do.it.srt", "way.to.go.no.srt", "Yes.Da.srt", "yes da.srt"] {
+        assert_eq!(said("Clip.mkv", title), (None, false), "{title}");
+    }
     // The title's own word is no language.
     assert_eq!(said("Italian Job.mkv", "the.italian.job.srt"), (None, false));
 }

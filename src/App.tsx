@@ -4,6 +4,7 @@ import Browse from './ui/Browse';
 import PageEndedNotice from './ui/PageEndedNotice';
 import ErrorBoundary from './ui/ErrorBoundary';
 import FolderBrowser from './ui/FolderBrowser';
+import StereoEyes from './player/StereoEyes';
 import LinkCard from './ui/LinkCard';
 import { useShownLink } from './ui/links';
 import TrailerOverlay from './ui/TrailerOverlay';
@@ -291,7 +292,11 @@ export default function App() {
       )}
       <PageEndedNotice />
       {/* Over any screen: each is a dialog on the focus engine (focusStore.ts). */}
-      {folderRequest && <FolderBrowser request={folderRequest} />}
+      {folderRequest && (
+        <StereoEyes>
+          <FolderBrowser request={folderRequest} />
+        </StereoEyes>
+      )}
       {shownTrailer && <TrailerOverlay trailer={shownTrailer} />}
       {shownLink && <LinkCard link={shownLink} />}
       {showShortcuts && <Shortcuts onClose={() => setShortcutsOpen(false)} />}

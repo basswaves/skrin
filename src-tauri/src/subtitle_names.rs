@@ -438,6 +438,22 @@ pub(crate) fn said(rest: &str) -> Said {
     said_by(&words(rest))
 }
 
+/// What a name says when nothing in it is the film's: a file a person opened by
+/// hand. `da`, `de` and `el` are words too, but seldom a title's last one: after
+/// a dot and in lower case at the end, each is the language.
+pub(crate) fn said_alone(name: &str) -> Said {
+    let mut found = said(name);
+    if found.language.is_none() {
+        found.language = words(name)
+            .iter()
+            .rev()
+            .find(|w| !is_mark(&w.lower) && !is_number(&w.lower))
+            .filter(|w| w.before == Some('.') && matches!(w.text, "da" | "de" | "el"))
+            .map(|w| w.lower.clone());
+    }
+    found
+}
+
 /// A name that is only a language and what goes with it: `2_English`, `eng`,
 /// `English [SDH]`, `Brazilian Portuguese`. Any other word: None, since the
 /// file may be another film's. A name with no language in it (`2`, `forced`)
