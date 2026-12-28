@@ -36,6 +36,7 @@
 pub mod counting;
 
 use crate::util::to_string_err;
+use std::collections::HashMap;
 use rusqlite::Connection;
 
 // The statuses, as stored:
@@ -331,6 +332,13 @@ pub fn reset_matches(conn: &Connection) -> rusqlite::Result<usize> {
     )
 }
 
+/// A file nobody decided about, back to the parser: nothing read, nothing refused.
+const TO_THE_PARSER: &str = "
+                match_status = 'unparsed', parsed_at = NULL, parsed_title = NULL,
+                parsed_year = NULL, parsed_season = NULL, parsed_episode = NULL,
+                parsed_kind = NULL, parsed_from = NULL, parsed_json = NULL,
+                parsed_episode_last = NULL, match_confidence = NULL, match_reason = NULL";
+
 /// The rules the matcher and parser follow, as stored in `settings`. Raise it
 /// when a change to them can turn a refusal into a match (MATCHING.md, round
 /// 6: ties, ids in names, other names, parts), so a library refused under the
@@ -360,14 +368,12 @@ pub fn reask_after_new_rules(conn: &Connection) -> rusqlite::Result<usize> {
         return Ok(0);
     }
     let n = conn.execute(
-        "UPDATE media_files
-            SET match_status = 'unparsed', parsed_at = NULL, parsed_title = NULL,
-                parsed_year = NULL, parsed_season = NULL, parsed_episode = NULL,
-                parsed_kind = NULL, parsed_from = NULL, parsed_json = NULL,
-                parsed_episode_last = NULL, match_confidence = NULL, match_reason = NULL
-          WHERE match_hold = 0 AND title_id IS NULL AND placed_from IS NULL
-            AND (match_status = 'unmatched'
-                 OR (match_status IN ('parsed', 'failed') AND parsed_title IS NULL))",
+        &format!(
+            "UPDATE media_files SET {TO_THE_PARSER}
+              WHERE match_hold = 0 AND title_id IS NULL AND placed_from IS NULL
+                AND (match_status = 'unmatched'
+                     OR (match_status IN ('parsed', 'failed') AND parsed_title IS NULL))"
+        ),
         [],
     )?;
     conn.execute(
@@ -375,6 +381,26 @@ pub fn reask_after_new_rules(conn: &Connection) -> rusqlite::Result<usize> {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [MATCHER_RULES_KEY, MATCHER_RULES],
     )?;
+    Ok(n)
+}
+
+/// Files a scan just took off their show for want of a place, and that only
+/// older rules have read (`worth_a_look_todo`): matched as the new rules came, so
+/// [`reask_after_new_rules`] left them out, and refused now under what the old
+/// rules read. Read again at once, like every other refusal.
+fn reask_what_old_rules_read(conn: &Connection, ids: &[i64]) -> rusqlite::Result<usize> {
+    let mut n = 0;
+    for id in ids {
+        n += conn.execute(
+            &format!(
+                "UPDATE media_files SET {TO_THE_PARSER}, counted_from = NULL, waiting_for = NULL
+                  WHERE id = ?1 AND match_hold = 0 AND title_id IS NULL AND placed_from IS NULL
+                    AND match_status IN ('unmatched', 'failed')
+                    AND id IN (SELECT file_id FROM worth_a_look_todo)"
+            ),
+            [id],
+        )?;
+    }
     Ok(n)
 }
 
@@ -426,6 +452,7 @@ fn link(
     reason: Option<&str>,
     places: &[Placement],
 ) -> rusqlite::Result<usize> {
+    let before = shown_as_one(conn, file_ids)?;
     // Counted through another show's seasons: this one's are counted anew.
     counting::uncount(conn, file_ids)?;
     let n = matched(conn, file_ids, title_id, confidence, reason)?;
@@ -439,8 +466,33 @@ fn link(
     crate::history::restore(conn, file_ids)?;
     // And the other way: seen while linked to a wrong title, it is written down
     // as what it is now, or only this one file would know of it.
-    crate::history::keep_ticks(conn, file_ids)?;
+    let own = own_ticks(conn, file_ids, &before)?;
+    crate::history::keep_ticks(conn, &own)?;
     Ok(n - settled.waiting.len())
+}
+
+/// The other files that show the same film or episode as each of these, by the
+/// links there are: copies of one thing, which one tick marks as watched together.
+fn shown_as_one(conn: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, Vec<i64>>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT o.id FROM media_files m
+           JOIN media_files o ON o.title_id = m.title_id AND o.id <> m.id
+                AND o.parsed_season IS m.parsed_season AND o.parsed_episode IS m.parsed_episode
+          WHERE m.id = ?1",
+    )?;
+    ids.iter()
+        .map(|&id| Ok((id, stmt.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)))
+        .collect()
+}
+
+/// Those of `ids` whose tick can only be their own. Two parts of a series linked
+/// to its first film were one film to Skrin, and seeing one ticked both: which
+/// was seen, nobody knows, so once they are apart it is not written down as
+/// history. Each keeps the tick on its file, as it had.
+fn own_ticks(conn: &Connection, ids: &[i64], before: &HashMap<i64, Vec<i64>>) -> rusqlite::Result<Vec<i64>> {
+    let now = shown_as_one(conn, ids)?;
+    let still = |id: &i64| before[id].iter().all(|other| now[id].contains(other));
+    Ok(ids.iter().copied().filter(still).collect())
 }
 
 #[tauri::command]
@@ -572,6 +624,31 @@ mod tests {
         // The one seen, on its own day; not the one beside it. Nobody is told.
         assert_eq!(rows(&conn), vec![("7100".to_string(), 3, 5000), ("7200".to_string(), 3, 5000)]);
         assert_eq!(queued(&conn), before);
+    }
+
+    /// Three parts linked to the first film, which was seen: all three were ticked
+    /// as copies of it. Put right, the second and third are not history. Two copies
+    /// that go over together are.
+    #[test]
+    fn a_tick_spread_over_files_that_were_never_one_thing_is_not_written_down() {
+        let mut conn = library(&[1, 2, 3]);
+        conn.execute_batch(
+            "INSERT OR REPLACE INTO titles (id, kind, provider, provider_id, title, fetched_at) VALUES
+               (71, 'movie', 'tmdb', '7100', 'Two Bells', 0), (72, 'movie', 'tmdb', '7200', 'Two Bells 2', 0),
+               (73, 'movie', 'tmdb', '7300', 'Two Bells 3', 0);",
+        )
+        .unwrap();
+        let seen = |conn: &Connection| -> Vec<String> {
+            let mut q = conn.prepare("SELECT provider_id FROM watch_history WHERE completed = 1 ORDER BY 1").unwrap();
+            q.query_map([], |r| r.get(0)).unwrap().flatten().collect()
+        };
+        link(&mut conn, &[1, 2, 3], 71, Some(1.0), Some("title 100%"), &[]).unwrap();
+        crate::playback::mark_watched(&conn, 1, true, 5000).unwrap();
+        link(&mut conn, &[2], 72, Some(1.0), Some("manual: 2"), &[]).unwrap();
+        assert_eq!(seen(&conn), ["7100"]);
+        // 1 and 3 as two copies of one film, both put on another.
+        link(&mut conn, &[1, 3], 73, Some(1.0), Some("manual: 3"), &[]).unwrap();
+        assert_eq!(seen(&conn), ["7100", "7300"]);
     }
 
     #[test]

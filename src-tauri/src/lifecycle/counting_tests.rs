@@ -251,6 +251,25 @@ fn the_same_number_from_two_folders_waits_when_there_are_seasons() {
     assert_eq!((done.placed, done.waiting), (vec![3, 4], vec![2]));
 }
 
+/// Linked by the old rules to a show it is not of, with no number read: the scan
+/// takes it off, and it must not wait under what the old rules read.
+#[test]
+fn what_only_the_old_rules_read_is_read_again_when_a_scan_takes_it_off() {
+    let mut conn = library(&seasons(&[24, 24]));
+    for id in 1..=3 {
+        file(&conn, id, &format!("Reed Lane/Season 1/0{id} - Fog.mkv"), Some(1), 0, "title 80%");
+    }
+    file(&conn, 4, "Reed Lane/Season 1/04 - Fog.mkv", Some(1), 0, "manual: “Lantern Harbor” via tmdb");
+    conn.execute("UPDATE media_files SET parsed_episode = NULL", []).unwrap();
+    // 1 and 2 are still to be read by the new rules, 3 has been; 4 is a person's.
+    conn.execute("INSERT INTO worth_a_look_todo (file_id) VALUES (1), (2), (4)", []).unwrap();
+    assert_eq!(settle_after_scan(&mut conn).unwrap().waiting, [1, 2, 3, 4]);
+    let left: Vec<String> = (1..=4).map(|id| state(&conn, id).0).collect();
+    assert_eq!(left[..2], ["unparsed", "unparsed"]);
+    assert_ne!(left[2], "unparsed");
+    assert_eq!(left[3], "unmatched");
+}
+
 #[test]
 fn a_file_of_two_episodes_keeps_both_or_waits() {
     let mut conn = library(&seasons(&[24, 24]));

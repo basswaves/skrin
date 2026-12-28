@@ -127,6 +127,38 @@ test('worth a look: the reason is said, and Keep as it is takes an entry off', a
   await expect.poll(() => focused(page)).toContain('the file gives no year');
 });
 
+// A season whose episodes were each linked to something of their own name is one
+// row, one search and one link, by keys alone.
+test('worth a look: the episodes of one show are put right together', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('kinemaMockWorth', 'show');
+    localStorage.setItem('kinemaMockTmdb', '1');
+  });
+  await open(page, 'windows');
+  await openReview(page);
+  await expect(page.locator('.fixmatch-worth .fixmatch-summary')).toHaveCount(1);
+  await expect.poll(() => focused(page)).toContain('Lantern Road · 3 files · series');
+  await expect
+    .poll(() => focused(page))
+    .toContain('They are linked to “Two Bells”, “Fog” and “The Quiet Harbour”.');
+
+  await press(page, 'Enter');
+  await expect(page.locator('.fixmatch-row.open .fixmatch-files li').first()).toHaveText(
+    'S01E01 - Two Bells.mkv · linked to “Two Bells” (2001)'
+  );
+  await press(page, 'ArrowDown');
+  await expect.poll(() => focused(page)).toBe('Keep them as they are');
+  await press(page, 'ArrowDown');
+  await expect(page.locator('.fixmatch-row.open .fixmatch-input')).toHaveValue('Lantern Road');
+  await press(page, 'Enter');
+  await expect(page.locator('.fixmatch-results')).toBeVisible();
+  await press(page, 'ArrowDown');
+  await expect.poll(() => focused(page)).toBe('Link 3 files');
+  await press(page, 'Enter');
+  await expect(page.getByText(/Linked 3 files to “/)).toBeVisible();
+  await expect(page.locator('.fixmatch-worth')).toHaveCount(0);
+});
+
 // LOCAL-MEDIA.md phase 3: what no database lists is kept under its own name,
 // renamed on its own page, and sent back to be matched after all — the whole
 // way by remote.

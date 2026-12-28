@@ -10,13 +10,17 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import type { LibraryRoot, MediaFile, ParseResultPayload } from './api';
+import { baseName, comparablePath, isSeasonFolder, parentOf } from './folderNames';
 import { literalTitle, MATCH_THRESHOLD, normaliseTitle, scoreCandidate } from '../metadata/score';
 
-/** Why a file is worth a look; stored as JSON, said by `whyWords`. */
+/**
+ * Why a file is worth a look; stored as JSON, said by `whyWords`. `show`: read
+ * now as an episode of this show, by which its files are one row (`groupWorth`).
+ */
 export type Why =
-  | { kind: 'title'; was: string; now: string | null }
-  | { kind: 'year'; was: number | null; now: number | null }
-  | { kind: 'type'; now: 'episode' | 'movie' }
+  | { kind: 'title'; was: string; now: string | null; show?: string }
+  | { kind: 'year'; was: number | null; now: number | null; show?: string }
+  | { kind: 'type'; now: 'episode' | 'movie'; show?: string }
   | { kind: 'tie' };
 
 export interface WorthALookEntry {
@@ -41,6 +45,9 @@ export const worthALookNext = (limit: number) =>
 export const worthALookSave = (done: number[], found: { file_id: number; why: string }[]) =>
   invoke<number>('worth_a_look_save', { done, found });
 export const listWorthALook = () => invoke<WorthALookEntry[]>('worth_a_look_list');
+/** Before a link: what the names say now, in place of what the old rules read. */
+export const worthALookReread = (results: ParseResultPayload[]) =>
+  invoke<number>('worth_a_look_reread', { results });
 export const keepAsItIs = (fileIds: number[]) =>
   invoke<number>('worth_a_look_keep', { fileIds });
 
@@ -92,10 +99,11 @@ export function compareParse(file: WorthTodo, fresh: ParseResultPayload): Why | 
     fresh.kind === 'numbered' ||
     (fresh.kind === 'episode' && file.parsed_kind === 'movie');
   if ((titleChanged || yearChanged || kindChanged) && !stillTakes(file, fresh)) {
-    if (nowEpisode) return { kind: 'type', now: 'episode' };
-    if (titleChanged) return { kind: 'title', was: was ?? '', now: fresh.title };
-    if (yearChanged) return { kind: 'year', was: file.parsed_year, now: fresh.year };
-    return { kind: 'type', now: fresh.kind === 'episode' ? 'episode' : 'movie' };
+    const show = (nowEpisode || fresh.kind === 'episode') && fresh.title ? { show: fresh.title } : {};
+    if (nowEpisode) return { kind: 'type', now: 'episode', ...show };
+    if (titleChanged) return { kind: 'title', was: was ?? '', now: fresh.title, ...show };
+    if (yearChanged) return { kind: 'year', was: file.parsed_year, now: fresh.year, ...show };
+    return { kind: 'type', now: fresh.kind === 'episode' ? 'episode' : 'movie', ...show };
   }
   // A tie the new rule settles the same way is not listed: against an entry
   // of another name ("The Heat" is not a second "Heat") popularity still
@@ -159,9 +167,11 @@ export function whyWords(raw: string, linkedTo: string): string {
   }
 }
 
-/** The files of one title that are there for one reason. */
+/** The files of one title that are there for one reason, or those now read as one show's. */
 export interface WorthGroup {
   key: string;
+  /** Read now as episodes of this show; `title` is then only the first they are linked to. */
+  show: string | null;
   titleId: number;
   title: string;
   year: number | null;
@@ -170,18 +180,63 @@ export interface WorthGroup {
   files: WorthALookEntry[];
 }
 
+/** The show an entry is read as now, or null. */
+function showOf(raw: string): string | null {
+  try {
+    const why = JSON.parse(raw) as Why;
+    return (why.kind !== 'tie' && why.show) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The folder of the show a file stands in: above its season's and its disc's. */
+function showFolder(path: string): string {
+  let dir = parentOf(path);
+  while (dir && isSeasonFolder(baseName(dir))) dir = parentOf(dir);
+  return comparablePath(dir ?? '');
+}
+
+/** What the files of a group are linked to, each once, in the list's order. */
+export function linkedTitles(group: WorthGroup): string[] {
+  return [...new Map(group.files.map((f) => [f.title_id, f.title])).values()];
+}
+
+/** How many titles a row names before it counts the rest. */
+const NAMED = 3;
+
+/** Why a row is there. A show's says so once for all its files. */
+export function groupWords(group: WorthGroup): string {
+  if (!group.show) return whyWords(group.why, group.title);
+  const linked = linkedTitles(group);
+  const names = linked.slice(0, NAMED).map((t) => `“${t}”`);
+  const rest = linked.length - names.length;
+  if (rest > 0) names.push(`${rest} other ${rest === 1 ? 'title' : 'titles'}`);
+  const to = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return group.files.length === 1
+    ? `Read again, this looks like an episode of “${group.show}”. It is linked to ${to}.`
+    : `Read again, these look like episodes of “${group.show}”. They are linked to ${to}.`;
+}
+
+/**
+ * One row for each title and reason. But an episode that was looked up under its
+ * own name got a title of its own, so a season would be twenty rows, each with
+ * its search: the files of one show's folder are one row, and one answer.
+ */
 export function groupWorth(entries: WorthALookEntry[]): WorthGroup[] {
   const groups = new Map<string, WorthGroup>();
   for (const e of entries) {
-    const key = `${e.title_id}:${e.why}`;
+    const show = showOf(e.why);
+    const key = show ? `show:${normaliseTitle(show)}:${showFolder(e.path)}` : `${e.title_id}:${e.why}`;
     let g = groups.get(key);
     if (!g) {
       g = {
         key,
+        show,
         titleId: e.title_id,
         title: e.title,
         year: e.year,
-        isSeries: e.kind === 'series',
+        isSeries: show !== null || e.kind === 'series',
         why: e.why,
         files: [],
       };

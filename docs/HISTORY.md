@@ -5972,9 +5972,22 @@ bundled package, nor our own code, asks for a class's or function's name at run 
 (every module of the bundle looked through, 2026-12-28); on Android the shrinker's own
 rules keep what is looked up by name.
 
+"Worth a look" had a row for each title a file was linked to, which here made a season
+twenty rows with a search each, some 120 presses. **The files now read as one show's, in
+that show's folder, are one row** (`groupWorth`); it still waits for a person. The link
+first stores what the names say now (`worth_a_look_reread`): an episode the old rules
+read as a film has no season or number, and would have gone to Needs attention instead.
+
 What was watched under such a wrong title is written down for the right one as it is
 linked (`record_match`). The tick was on the file only: another copy did not have it,
 and the next minute played would have been told to SIMKL and Trakt as watched that day.
+Not where several files were one film to Skrin and are now apart (three parts linked to
+the first): seeing one had ticked all, and which was seen nobody knows. Those keep the
+tick on the file only.
+
+Most people come from a version before 0.28.0, and then the first scan takes a file with
+no episode number off its show before it is read again. It is now read again at once
+(`reask_what_old_rules_read`), not left waiting under what the old rules read.
 
 - **A season folder settles it** (`showSigns.ts`): the file is read as it would be
   in a TV folder. So does `Show S01`; `Show Season 1` only when the file is not

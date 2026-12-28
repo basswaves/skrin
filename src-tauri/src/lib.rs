@@ -629,6 +629,7 @@ pub fn run() {
             worth_a_look::worth_a_look_save,
             worth_a_look::worth_a_look_list,
             worth_a_look::worth_a_look_keep,
+            worth_a_look::worth_a_look_reread,
             metadata::reset_matches,
             metadata::list_titles_needing_detail,
             metadata::list_stale_titles,

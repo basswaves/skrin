@@ -6,7 +6,15 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { initParser, parseForLibrary } from './parse';
 import type { LibraryRoot } from './api';
 import { showSigns } from './showSigns';
-import { compareParse, whyWords, type Why, type WorthTodo } from './worthALook';
+import {
+  compareParse,
+  groupWords,
+  groupWorth,
+  whyWords,
+  type Why,
+  type WorthALookEntry,
+  type WorthTodo,
+} from './worthALook';
 
 const roots: LibraryRoot[] = [{ id: 1, path: 'D:/Movies', kind: 'movies' } as LibraryRoot];
 
@@ -76,7 +84,7 @@ describe('reading a matched file again', () => {
     const episode = '02 - The Quiet Harbour';
     for (const dir of ['Lantern Road/Season 1', 'Lantern Road']) {
       const why = again(`D:/Movies/${dir}/${episode}.mkv`, episode);
-      expect(why).toEqual({ kind: 'type', now: 'episode' });
+      expect(why).toEqual({ kind: 'type', now: 'episode', show: 'Lantern Road' });
       expect(whyWords(JSON.stringify(why), film.title)).toMatch(/episode of a series, not a film/);
     }
     // The show it already is, read as a film's file before.
@@ -153,5 +161,64 @@ describe('reading a matched file again', () => {
     expect(whyWords(JSON.stringify({ kind: 'year', was: 1985, now: 1989 }), 'X')).toBe(
       "Read again, the file's name says 1989, not 1985."
     );
+  });
+});
+
+describe('the rows', () => {
+  let id = 0;
+  const entry = (path: string, title: string, why: Why): WorthALookEntry => {
+    id += 1;
+    return {
+      file_id: id,
+      path,
+      file_name: path.slice(path.lastIndexOf('/') + 1),
+      title_id: 100 + title.length,
+      title,
+      year: 2001,
+      kind: 'series',
+      why: JSON.stringify(why),
+    };
+  };
+  const episode = (path: string, title: string, show = 'Lantern Road') =>
+    entry(path, title, { kind: 'title', was: title, now: show, show });
+  const road = 'D:/TV/Lantern Road';
+
+  it('are one for a show, over its seasons and whatever each file is linked to', () => {
+    const groups = groupWorth([
+      episode(`${road}/Season 1/S01E01 - Two Bells.mkv`, 'Two Bells'),
+      episode(`${road}/Season 1/Disc 2/S01E02 - Fog.mkv`, 'Fog'),
+      episode(`${road}/Season 2/S02E01 - The Quiet Harbour.mkv`, 'The Quiet Harbour'),
+      // A film's file read as an episode now is the show's as well.
+      entry(`${road}/Specials/The Lamp.mkv`, 'The Lamp Film', { kind: 'type', now: 'episode', show: 'Lantern Road' }),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ show: 'Lantern Road', isSeries: true });
+    expect(groups[0].files).toHaveLength(4);
+    expect(groupWords(groups[0])).toBe(
+      'Read again, these look like episodes of “Lantern Road”. They are linked to “Two Bells”, “Fog”, “The Quiet Harbour” and 1 other title.'
+    );
+  });
+
+  it('are apart for two folders of one name, for another show, and for films', () => {
+    const film = (title: string, now: string) =>
+      entry(`D:/TV/Lantern Road/${title}.mkv`, 'Two Bells', { kind: 'title', was: 'Two Bells', now });
+    const groups = groupWorth([
+      episode(`${road}/Season 1/S01E01 - Fog.mkv`, 'Fog'),
+      episode('D:/TV/Old/Lantern Road/Season 1/S01E01 - Fog.mkv', 'Fog'),
+      episode('D:/TV/Reed Lane/S01E01 - Fog.mkv', 'Fog', 'Reed Lane'),
+      film('Two Bells II', 'Two Bells 2'),
+      film('Two Bells III', 'Two Bells 3'),
+    ]);
+    expect(groups.map((g) => [g.show, g.files.length])).toEqual([
+      ['Lantern Road', 1],
+      ['Lantern Road', 1],
+      ['Reed Lane', 1],
+      [null, 1],
+      [null, 1],
+    ]);
+    expect(groupWords(groups[0])).toBe(
+      'Read again, this looks like an episode of “Lantern Road”. It is linked to “Fog”.'
+    );
+    expect(groupWords(groups[3])).toContain('It is linked to “Two Bells”.');
   });
 });

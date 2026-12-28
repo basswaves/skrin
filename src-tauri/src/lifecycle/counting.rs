@@ -1005,6 +1005,10 @@ pub fn settle_after_scan(conn: &mut Connection) -> rusqlite::Result<Settled> {
             done.waiting.len()
         );
     }
+    let again = super::reask_what_old_rules_read(conn, &done.waiting)?;
+    if again > 0 {
+        crate::log!("scan: {again} of them read again by the new rules");
+    }
     Ok(done)
 }
 

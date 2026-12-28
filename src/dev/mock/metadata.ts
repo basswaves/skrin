@@ -141,7 +141,10 @@ export const metadataHandlers: Record<string, Handler> = {
     // No season (or no number) in the names, and none chosen: nothing stays linked.
     if (flag('kinemaMockReviewSeasonless') && !a.placements) return 0;
     // Linked: off the review queue, as the database's status takes it.
-    for (const id of a.fileIds as number[]) keptLocally.add(id);
+    for (const id of a.fileIds as number[]) {
+      keptLocally.add(id);
+      worthDecided.add(id);
+    }
     return (a.fileIds as number[]).length;
   },
   // What matching writes when it does not match (match.ts), counted as Rust does.
@@ -179,6 +182,7 @@ export const metadataHandlers: Record<string, Handler> = {
   },
   worth_a_look_next: () => [],
   worth_a_look_save: () => 0,
+  worth_a_look_reread: (a) => (a.results as unknown[]).length,
   // `kinemaMockNfo`: the title an NFO beside the files gives.
   read_nfo: () => mockNfo('movie'),
   read_show_nfo: () => mockNfo('tvshow'),

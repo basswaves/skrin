@@ -2076,6 +2076,8 @@ export const REVIEW_ITEMS = (
  * `kinemaMockWorth=1`: Worth a look (worth_a_look.rs) lists two parts of a
  * trilogy the old rules linked to the first film, and a tie with no year.
  * "Keep as it is" and a link take an entry off, as the backend does.
+ * `kinemaMockWorth=show`: three episodes of one show, each linked to a title of
+ * its own name.
  */
 export const WORTH_ITEMS = [
   [
@@ -2098,9 +2100,21 @@ export const WORTH_ITEMS = [
   ],
   [9103, 'Dune.mkv', 502, 'Dune', 2021, 'movie', { kind: 'tie' }],
 ] as const;
+const WORTH_SHOW = ['Two Bells', 'Fog', 'The Quiet Harbour'].map((name, i) => ({
+  file_id: 9111 + i,
+  path: `C:\\fixture\\tv\\Lantern Road\\Season 1\\S01E0${i + 1} - ${name}.mkv`,
+  file_name: `S01E0${i + 1} - ${name}.mkv`,
+  title_id: 511 + i,
+  title: name,
+  year: 2001 + i,
+  kind: 'series',
+  why: JSON.stringify({ kind: 'title', was: name, now: 'Lantern Road', show: 'Lantern Road' }),
+}));
 export const worthDecided = new Set<number>();
 export const worthItems = () =>
-  flag('kinemaMockWorth') === '1'
+  flag('kinemaMockWorth') === 'show'
+    ? WORTH_SHOW.filter((f) => !worthDecided.has(f.file_id))
+    : flag('kinemaMockWorth') === '1'
     ? WORTH_ITEMS.filter(([id]) => !worthDecided.has(id)).map(
         ([file_id, file_name, title_id, title, year, kind, why]) => ({
           file_id,

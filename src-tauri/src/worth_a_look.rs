@@ -1,8 +1,8 @@
 //! "Worth a look" (round 8 L3): matches the scorer made under older rules that
 //! the current rules would read differently, listed once in Needs attention for
-//! a person to decide. **Read-only towards the matches**: nothing here links,
-//! unlinks or re-parses a file; only "Keep as it is" writes, and then only the
-//! reason, so the match becomes a hand decision.
+//! a person to decide. **Read-only towards the matches**: nothing here links or
+//! unlinks a file. "Keep as it is" writes the reason, so the match becomes a hand
+//! decision; a link chosen here first stores what the names say now ([`reread`]).
 //!
 //! A rule change reaches refused files by itself (`lifecycle::reask_after_new_rules`)
 //! but never a matched one: a file matched wrongly before stays matched, with
@@ -181,6 +181,32 @@ pub fn keep(conn: &mut Connection, file_ids: &[i64]) -> rusqlite::Result<usize> 
     Ok(n)
 }
 
+/// A person is about to link these: what their names say now takes the place of
+/// what the old rules read. An episode read as a film has no season or number,
+/// and linked to its show it would wait for one. Only files still as the scorer
+/// left them, and never numbers a person gave.
+pub fn reread(conn: &mut Connection, results: &[crate::library::ParseResult]) -> rusqlite::Result<usize> {
+    let tx = conn.transaction()?;
+    let mut n = 0;
+    {
+        let mut stmt = tx.prepare(&format!(
+            "UPDATE media_files AS m
+                SET parsed_at = ?2, parsed_title = ?3, parsed_year = ?4, parsed_season = ?5,
+                    parsed_episode = ?6, parsed_kind = ?7, parsed_from = ?8, parsed_json = ?9,
+                    parsed_episode_last = ?10, counted_from = NULL
+              WHERE m.id = ?1 AND m.placed_from IS NULL AND {BY_SCORE}"
+        ))?;
+        let now = crate::util::now_secs();
+        for r in results {
+            n += stmt.execute(params![
+                r.id, now, r.title, r.year, r.season, r.episode, r.kind, r.from, r.raw_json, r.episode_last
+            ])?;
+        }
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 // ---- commands ----------------------------------------------------------------
 
 /// A file to read again, with the year of the title it is linked to: the page
@@ -266,6 +292,15 @@ pub fn worth_a_look_list(db: tauri::State<Db>) -> Result<Vec<Entry>, String> {
 pub fn worth_a_look_keep(db: tauri::State<Db>, file_ids: Vec<i64>) -> Result<usize, String> {
     let mut conn = db.0.lock().map_err(to_string_err)?;
     keep(&mut conn, &file_ids).map_err(to_string_err)
+}
+
+#[tauri::command]
+pub fn worth_a_look_reread(
+    db: tauri::State<Db>,
+    results: Vec<crate::library::ParseResult>,
+) -> Result<usize, String> {
+    let mut conn = db.0.lock().map_err(to_string_err)?;
+    reread(&mut conn, &results).map_err(to_string_err)
 }
 
 #[cfg(test)]
@@ -397,6 +432,35 @@ mod tests {
         // A file gone from disk is not shown.
         conn.execute("UPDATE media_files SET missing = 1 WHERE id = 4", []).unwrap();
         assert_eq!(count(&conn).unwrap(), 0);
+    }
+
+    #[test]
+    fn names_are_read_again_only_where_the_scorer_left_the_file() {
+        let mut conn = library();
+        let read = |id| crate::library::ParseResult {
+            id,
+            title: Some("Lantern Road".into()),
+            year: None,
+            season: Some(1),
+            episode: Some(id),
+            episode_last: None,
+            kind: Some("episode".into()),
+            from: Some("parent".into()),
+            raw_json: None,
+        };
+        // 1 by score; 5 by hand, 6 ignored, 8 held.
+        assert_eq!(reread(&mut conn, &[read(1), read(5), read(6), read(8)]).unwrap(), 1);
+        let row = |id: i64| -> (String, Option<i64>, String, Option<i64>) {
+            conn.query_row(
+                "SELECT parsed_title, parsed_episode, match_status, title_id FROM media_files WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap()
+        };
+        // Still linked as it was: only the link that follows changes that.
+        assert_eq!(row(1), ("Lantern Road".into(), Some(1), "matched".into(), Some(1)));
+        assert_eq!(row(5).0, "Heat");
     }
 
     #[test]

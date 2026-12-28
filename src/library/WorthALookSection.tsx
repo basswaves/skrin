@@ -11,11 +11,17 @@ import FocusGroup from '../ui/FocusGroup';
 import { useFocusLeaf } from '../ui/focusGroups';
 import { lineUp, MOTION_MS } from '../ui/focusScroll';
 import { count } from '../ui/format';
-import { applyMatch, loadProviderKeys } from '../metadata/match';
+import { recordMatch } from '../metadata/api';
+import { loadProviderKeys, prepareTitle } from '../metadata/match';
+import { listLibraryRoots, type MediaFile } from './api';
 import { MatchSearch } from './FixMatch';
+import { parentOf } from './folderNames';
+import { parseBatchForLibrary } from './pipeline';
 import {
+  groupWords,
   keepAsItIs,
-  whyWords,
+  linkedTitles,
+  worthALookReread,
   worthRowKey,
   type Why,
   type WorthGroup,
@@ -23,6 +29,7 @@ import {
 
 /** What to search for at first: what the name says now, else the linked title. */
 function firstQuery(group: WorthGroup): string {
+  if (group.show) return group.show;
   try {
     const why = JSON.parse(group.why) as Why;
     if (why.kind === 'title' && why.now) return why.now;
@@ -34,6 +41,23 @@ function firstQuery(group: WorthGroup): string {
 
 const titleWithYear = (title: string, year: number | null) =>
   year ? `“${title}” (${year})` : `“${title}”`;
+
+/** What a group is linked to now, for a message: its title, or how many. */
+const linkedTo = (group: WorthGroup) => {
+  const titles = linkedTitles(group);
+  return titles.length > 1 ? `the ${titles.length} titles they had` : titleWithYear(group.title, group.year);
+};
+
+/**
+ * What the names say now, stored before the link: an episode that was read as a
+ * film has no season or number yet, and would wait for a place it does say.
+ */
+async function rereadNames(group: WorthGroup): Promise<void> {
+  const files = group.files.map(
+    (f) => ({ id: f.file_id, path: f.path, parent_dir: parentOf(f.path) ?? '', file_name: f.file_name }) as MediaFile
+  );
+  await worthALookReread(await parseBatchForLibrary(files, await listLibraryRoots()));
+}
 
 export function WorthALookSection({
   groups,
@@ -68,22 +92,33 @@ export function WorthALookSection({
             run(async () => {
               await keepAsItIs(group.files.map((f) => f.file_id));
               setOpenKey(null);
-              return `Kept ${count(group.files.length, 'file')} with ${titleWithYear(group.title, group.year)}.`;
+              return `Kept ${count(group.files.length, 'file')} with ${linkedTo(group)}.`;
             })
           }
           onLink={(provider, candidate, isSeries) =>
             run(async () => {
-              await applyMatch(
-                group.files.map((f) => ({ id: f.file_id })),
+              const titleId = await prepareTitle(
                 provider,
                 candidate.providerId,
                 isSeries,
-                await loadProviderKeys(),
+                await loadProviderKeys()
+              );
+              if (group.show) await rereadNames(group);
+              const was = linkedTitles(group);
+              const linked = await recordMatch(
+                group.files.map((f) => f.file_id),
+                titleId,
                 1,
-                `manual: “${candidate.title}”${candidate.year ? ` (${candidate.year})` : ''} via ${provider}, was “${group.title}”`
+                `manual: “${candidate.title}”${candidate.year ? ` (${candidate.year})` : ''} via ${provider}, was ${
+                  was.length > 1 ? `${was.length} other titles` : `“${group.title}”`
+                }`
               );
               setOpenKey(null);
-              return `Linked ${count(group.files.length, 'file')} to “${candidate.title}”.`;
+              const left = group.files.length - linked;
+              const said = `Linked ${count(linked, 'file')} to “${candidate.title}”.`;
+              return left === 0
+                ? said
+                : `${said} ${count(left, 'file')} still ${left === 1 ? 'needs' : 'need'} a place from you.`;
             })
           }
         />
@@ -117,6 +152,7 @@ function WorthRow({
             {group.files.slice(0, 8).map((file) => (
               <li key={file.file_id} title={file.path}>
                 {file.file_name}
+                {group.show && <span className="muted"> · linked to {titleWithYear(file.title, file.year)}</span>}
               </li>
             ))}
             {group.files.length > 8 && (
@@ -125,7 +161,7 @@ function WorthRow({
           </ul>
           <FocusGroup kind="row" className="fixmatch-search">
             <FocusButton className="primary" disabled={busy} onSelect={onKeep}>
-              Keep as it is
+              {group.files.length > 1 ? 'Keep them as they are' : 'Keep as it is'}
             </FocusButton>
           </FocusGroup>
           <p className="muted">Or find the right match:</p>
@@ -172,14 +208,14 @@ function WorthSummary({
       tabIndex={0}
     >
       <div className="fixmatch-title">
-        {group.title}
-        {group.year ? ` (${group.year})` : ''}
+        {group.show ?? group.title}
+        {!group.show && group.year ? ` (${group.year})` : ''}
         <span className="muted">
           {' '}
           · {count(group.files.length, 'file')} · {group.isSeries ? 'series' : 'movie'}
         </span>
       </div>
-      <div className="fixmatch-advice">{whyWords(group.why, group.title)}</div>
+      <div className="fixmatch-advice">{groupWords(group)}</div>
     </div>
   );
 }
