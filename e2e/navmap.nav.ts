@@ -1072,6 +1072,9 @@ async function walkSystem(ctx: Ctx): Promise<void> {
     if (!base.has((await current(p)).key) && (await current(p)).key !== 'settings-review-button') {
       await press(p, 'Enter');
       await drawn(p);
+      // The mock's search fails a moment later and brings Try again: walked before that,
+      // some moves were recorded without the button and some with it.
+      await p.locator('.fm-none button', { hasText: 'Try again' }).waitFor({ timeout: 10_000 });
       await quiet(p);
       out.push(
         await w(p, 'settings-review-item', 'Needs attention: one item opened', {
