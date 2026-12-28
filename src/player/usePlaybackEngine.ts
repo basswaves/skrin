@@ -12,6 +12,7 @@ import { applyStereo } from './stereoView';
 import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject } from 'react';
 import { capabilitiesNow } from '../capabilities';
 import { isTvMode, keepTvFullscreen } from '../ui/tv';
+import { padFromEngine } from '../ui/gamepad';
 import { readStartFullscreen, shouldStartFullscreen, startFullscreenOffered } from './startFullscreen';
 import { getSetting } from '../metadata/api';
 import { getLooseProgress, getProgress, shortRecording, type PlaybackTarget } from './api';
@@ -516,6 +517,8 @@ export function usePlaybackEngine({
       // The mouse on mpv's own window (Linux): done again on this page, as
       // real mouse input where the picture of the page shows that point.
       if (event.type === 'mouse') handMouseEventsToPage(event.events);
+      // A game controller while mpv's window is in front (Linux).
+      if (event.type === 'pad') padFromEngine(event.events);
       // The engine took another way for the sound (Media3): say which.
       if (event.type === 'audio-fallback') {
         const system = capabilitiesNow()?.system ?? 'The system';

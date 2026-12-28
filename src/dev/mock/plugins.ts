@@ -275,6 +275,7 @@ export const pluginsHandlers: Record<string, Handler> = {
   }),
   overlay_reset: () => null,
   pointer_script: () => 'mock-pointer.lua',
+  mpv_reads_pads: () => true,
   pointer_event: () => null,
   // Not known in the mock, as on a system without them.
   sound_server_output: () => null,

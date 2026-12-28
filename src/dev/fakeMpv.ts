@@ -19,6 +19,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { typedAddress } from '../library/folders';
 import { KEY_PROPERTY, MPV_KEYS } from '../player/mpvKeys';
+import { PAD_PROPERTY } from '../player/mpvPad';
 import { isCatalogued, MPV_PROPERTIES, topLevel } from '../player/mpvProps';
 
 const CHANNEL = 'mpv-event-main';
@@ -666,6 +667,17 @@ export function exposeFakeMpv(): FakeMpvState {
   (window as unknown as { __fakeMpvKey: (dom: string) => void }).__fakeMpvKey = (dom) => {
     side = side === 'a' ? 'b' : 'a';
     change(KEY_PROPERTY, `${MPV_KEYS.findIndex(([, key]) => key === dom)}${side}`);
+  };
+  // A controller mpv reads while its own window is in front (Linux), as
+  // Skrin's script there writes it (mpvPad.ts).
+  let padSeq = 0;
+  const padLines: string[] = [];
+  (window as unknown as { __fakeMpvPad: (control: string, state: 'down' | 'up') => void }).__fakeMpvPad = (
+    control,
+    padState
+  ) => {
+    padLines.push(`${++padSeq} ${control} ${padState}`);
+    change(PAD_PROPERTY, JSON.stringify(padLines.slice(-16).join(';')));
   };
   return state;
 }

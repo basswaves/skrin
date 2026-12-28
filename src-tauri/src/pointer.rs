@@ -27,6 +27,31 @@ pub fn pointer_script(app: tauri::AppHandle) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Whether the mpv here can read game controllers (`input-gamepad`): a choice
+/// made when mpv is built. Asked of one that is never started, because the
+/// player's own would not start with an option it does not know.
+#[tauri::command(async)]
+pub fn mpv_reads_pads() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let reads = crate::videos::mpv_frame::has_option(c"input-gamepad", c"yes");
+        if !reads {
+            crate::log!("pointer: this mpv cannot read game controllers; a controller does nothing during a film");
+        }
+        reads
+    }
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// SDL, which mpv reads controllers through, takes over the signals that ask a
+/// program to end, and mpv drops what it hears of them: `kill` and the end of
+/// the session would no longer close Skrin. Before any thread starts.
+#[cfg(target_os = "linux")]
+pub fn keep_our_signals() {
+    std::env::set_var("SDL_NO_SIGNAL_HANDLERS", "1");
+}
+
 /// What the mouse did, at `x`, `y` in the page's own (CSS) pixels.
 #[derive(serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -87,6 +112,13 @@ mod tests {
     fn the_script_reports_every_kind() {
         for kind in ["move", "down", "up", "wheel-up", "wheel-down", "leave"] {
             assert!(SCRIPT.contains(&format!("\"{kind}\"")), "mouse.lua never reports {kind}");
+        }
+    }
+
+    #[test]
+    fn the_script_reports_every_pad_control() {
+        for control in ["up", "down", "left", "right", "a", "b", "y", "lb", "rb"] {
+            assert!(SCRIPT.contains(&format!("= \"{control}\"")), "mouse.lua never reports {control}");
         }
     }
 }

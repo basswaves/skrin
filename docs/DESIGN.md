@@ -338,6 +338,10 @@ pointer.rs, pointer/mouse.lua, player/mpvMouse.ts, player/pageMouse.ts
                  on the page as real mouse input (GDK events), where the
                  picture shows that point. Every mouse handler is the
                  Windows one; mpv's pointer hides with the controls
+pointer/mouse.lua, player/mpvPad.ts, ui/gamepad.ts
+                 A game controller on that window: WebKit gives the page
+                 none while mpv's is in front, so mpv reads it, the same
+                 script reports each press, and the page takes it as its own
 ```
 
 CI builds and tests every push on Windows and on Linux for x86 and ARM, and

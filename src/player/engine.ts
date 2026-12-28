@@ -64,6 +64,7 @@ import {
   type ValueOf,
 } from './mpvProps';
 import { MOUSE_PROPERTY, parseMouse, type MouseEvent } from './mpvMouse';
+import { PAD_PROPERTY, parsePad, type PadEvent } from './mpvPad';
 import { probeEnhancementLayer } from './dolbyVision';
 import * as media3 from './media3';
 import { VOLUME_MAX, VOLUME_NORMAL } from './volume';
@@ -109,6 +110,9 @@ async function initialOptions(): Promise<MpvConfig['initialOptions']> {
   // the keys bound in `bindKeys` only; its own bindings stay off.
   if (video?.own_window) {
     Object.assign(graphics, { 'force-window': 'no', fs: 'yes', 'input-vo-keyboard': 'yes' });
+    // Its window is also the one a game controller is for (mpvPad.ts). Read only
+    // at mpv's start, and an option this mpv lacks would stop that start, so asked.
+    if (await invoke<boolean>('mpv_reads_pads').catch(() => false)) graphics['input-gamepad'] = 'yes';
   }
   // Read-ahead sized to this computer's memory, for every file whatever it
   // is stored on (mpvOptions.ts `cacheOptions`).
@@ -152,6 +156,8 @@ const OBSERVED = [
   // The mouse on mpv's own window (mpvMouse.ts), written by Skrin's script
   // there. Never changes where mpv has no window of its own.
   [MOUSE_PROPERTY, 'string', 'none'],
+  // A game controller while mpv's own window is in front (mpvPad.ts), by the same script.
+  [PAD_PROPERTY, 'string', 'none'],
   // The subtitle lines on screen now, as text, for the page to draw in each
   // eye of a 3D output (StereoSubtitles.tsx). mpv gives them whether or not
   // it draws them itself.
@@ -384,6 +390,11 @@ export type PlaybackEvent =
    */
   | { type: 'mouse'; events: MouseEvent[] }
   /**
+   * A game controller while the engine's own window is in front (mpvPad.ts),
+   * listed as the mouse's events are. Only where the engine has one.
+   */
+  | { type: 'pad'; events: PadEvent[] }
+  /**
    * The sound would not play the way it was opened, and the engine took the
    * next way (Media3 only): `step` 1 decoded on the device — `chosen` is the
    * track playing now, another one when the film's own could not be decoded
@@ -456,6 +467,11 @@ export async function onPlaybackEvent(handle: (event: PlaybackEvent) => void): P
         // never saw (round 8, Part H build).
         const events = parseMouse(data);
         if (events.length) handle({ type: 'mouse', events });
+        break;
+      }
+      case PAD_PROPERTY: {
+        const events = parsePad(data);
+        if (events.length) handle({ type: 'pad', events });
         break;
       }
     }

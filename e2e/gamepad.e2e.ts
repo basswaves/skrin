@@ -115,3 +115,47 @@ test('nothing is pressed while the window does not have the focus', async ({ pag
   await padHold(page, ['a']);
   await expect(page.locator('.player')).toBeAttached();
 });
+
+// Linux: the film is in mpv's own window, in front, where the page has neither
+// the focus nor a pad to read; mpv reads it and says what was pressed (mpvPad.ts).
+test('in front of a film in mpv’s own window, a press mpv read counts, and once', async ({ page }) => {
+  const inMpv = (control: string, state: 'down' | 'up') =>
+    page.evaluate(([c, s]) => {
+      (window as unknown as { __fakeMpvPad: (c: string, s: string) => void }).__fakeMpvPad(c, s);
+    }, [control, state]);
+  const focus = (on: boolean) =>
+    page.evaluate((has) => {
+      document.hasFocus = () => has;
+    }, on);
+  await page.addInitScript(() => localStorage.setItem('kinemaMockSystem', 'linux'));
+  await page.goto('/');
+  await expect.poll(() => focused(page)).toContain('Play');
+  await padTap(page, 'a');
+  await expect(page.locator('.player')).toBeAttached();
+  await focus(false);
+  await keys(page);
+
+  await inMpv('y', 'down');
+  await expect.poll(() => keys(page)).toEqual(['MediaPlayPause']);
+  await inMpv('y', 'up');
+  await inMpv('right', 'down');
+  await expect.poll(() => keys(page)).toEqual(['ArrowRight']);
+  await inMpv('right', 'up');
+
+  // The first Back leaves full screen, the second the player. Held as Skrin's
+  // own window comes to the front, it is not pressed again there.
+  await inMpv('b', 'down');
+  await inMpv('b', 'up');
+  await expect.poll(() => keys(page)).toEqual(['BrowserBack']);
+  await inMpv('b', 'down');
+  await expect(page.locator('.player')).toHaveCount(0);
+  expect(await keys(page)).toEqual(['BrowserBack']);
+  await focus(true);
+  await padHold(page, ['b']);
+  await pause(page, 300, 'a few frames for a press that should do nothing');
+  expect(await keys(page)).toEqual([]);
+  // Let go and pressed again, it counts.
+  await padHold(page);
+  await padHold(page, ['right']);
+  expect(await keys(page)).toEqual(['ArrowRight']);
+});

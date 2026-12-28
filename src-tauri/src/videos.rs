@@ -570,6 +570,29 @@ pub(crate) mod mpv_frame {
         .as_ref()
     }
 
+    /// Whether this libmpv knows `option` and takes `value` for it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_option(option: &std::ffi::CStr, value: &std::ffi::CStr) -> bool {
+        let Some(lib) = library() else { return false };
+        // SAFETY: as in `grab`; the handle is never initialised.
+        unsafe {
+            let (Ok(create), Ok(set), Ok(destroy)) = (
+                lib.get::<Create>(b"mpv_create\0"),
+                lib.get::<SetOption>(b"mpv_set_option_string\0"),
+                lib.get::<Destroy>(b"mpv_terminate_destroy\0"),
+            ) else {
+                return false;
+            };
+            let handle = create();
+            if handle.is_null() {
+                return false;
+            }
+            let taken = set(handle, option.as_ptr(), value.as_ptr()) >= 0;
+            destroy(handle);
+            taken
+        }
+    }
+
     pub fn take(video: &Path, target: &Path, width: u32) -> Option<()> {
         let lib = library()?;
         let out = tempdir(target)?;

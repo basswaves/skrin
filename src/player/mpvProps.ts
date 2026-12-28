@@ -189,6 +189,7 @@ export const MPV_PROPERTIES = {
   'track-list/N/visual-impaired': { read: 'flag' },
   'track-list/count': { read: 'int64' },
   'user-data/kinema/mouse': { read: 'string' },
+  'user-data/kinema/pad': { read: 'string' },
   vf: { set: true },
   'video-aspect-override': { set: true },
   'video-bitrate': { read: 'int64' },

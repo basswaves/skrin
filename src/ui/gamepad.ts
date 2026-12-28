@@ -20,10 +20,16 @@
  * leaving, so the pads are read once a frame — but only while a pad is
  * connected. With none, nothing runs (`gamepadPolling()`, e2e/gamepad.e2e.ts).
  *
+ * On Linux a film is in mpv's own window, in front of Skrin's, and WebKit then
+ * tells the page nothing of a pad. There mpv reads it and `padFromEngine`
+ * presses the same keys (player/mpvPad.ts).
+ *
  * Not on Android: a TV's pads already arrive there as keys, and reading them
  * here as well would press every button twice.
  */
 import { capabilitiesNow, loadCapabilities } from '../capabilities';
+import { newEvents } from '../player/mpvMouse';
+import type { PadControl, PadEvent } from '../player/mpvPad';
 
 /** A standard pad's button numbers (w3.org/TR/gamepad, "Standard Gamepad"). */
 const BUTTON = { a: 0, b: 1, y: 3, lb: 4, rb: 5, up: 12, down: 13, left: 14, right: 15 };
@@ -33,7 +39,7 @@ const STICK = 0.5;
 const REPEAT_AFTER = 400;
 const REPEAT_EVERY = 110;
 
-type Control = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'y' | 'lb' | 'rb';
+type Control = PadControl;
 
 /** What each control presses, and whether holding it repeats. */
 const ACTIONS: Record<Control, { key?: string; tab?: -1 | 1; repeats: boolean }> = {
@@ -103,6 +109,41 @@ function press(control: Control, type: 'keydown' | 'keyup', repeat = false): voi
   );
 }
 
+/**
+ * Controls pressed on mpv's window and not let go there, and when. The B that
+ * closes the player is still down as Skrin's own window comes to the front,
+ * where the page would read it as a second press.
+ */
+const engineHeld = new Map<Control, number>();
+/** A release mpv never told of (it closes with the player) is not waited for longer. */
+const ENGINE_HELD_MS = 5000;
+/** The last event taken from mpv; more than one listener may offer them (pageMouse.ts). */
+let lastEngineSeq = 0;
+
+/**
+ * The buttons mpv read while its window was in front, pressed on the page as a
+ * key there is: once, and let go, however long it is held (mpvKeys.ts).
+ */
+export function padFromEngine(events: PadEvent[]): void {
+  for (const { seq, control, down } of newEvents(events, lastEngineSeq)) {
+    lastEngineSeq = seq;
+    if (!down) {
+      engineHeld.delete(control);
+      continue;
+    }
+    engineHeld.set(control, performance.now());
+    press(control, 'keydown');
+    press(control, 'keyup');
+  }
+}
+
+/** Whether `control`, just seen down, is a press mpv already handed over; asked once per press. */
+function pressedInEngine(control: Control): boolean {
+  const since = engineHeld.get(control);
+  engineHeld.delete(control);
+  return since !== undefined && performance.now() - since < ENGINE_HELD_MS;
+}
+
 function tick(now: number): void {
   const list = pads();
   if (list.length === 0) {
@@ -122,11 +163,12 @@ function tick(now: number): void {
       continue;
     }
     if (!was) {
+      const blocked = !focused || pressedInEngine(control);
       held.set(control, {
         next: ACTIONS[control].repeats ? now + REPEAT_AFTER : Infinity,
-        blocked: !focused,
+        blocked,
       });
-      if (focused) press(control, 'keydown');
+      if (!blocked) press(control, 'keydown');
     } else if (!was.blocked && focused && now >= was.next) {
       was.next = now + REPEAT_EVERY;
       press(control, 'keydown', true);

@@ -74,3 +74,58 @@ mp.add_forced_key_binding("MBTN_LEFT", "kinema-mouse-left", function(e)
         report("up")
     end
 end, { complex = true })
+
+-- A game controller, for as long as this window is the one in front
+-- (src/player/mpvPad.ts). mpv hears a pad whatever window is in front, and
+-- Skrin's page hears it while its own is, so a press counts only with the
+-- focus here; without an answer about the focus it does not count.
+-- From the clock, so a script started again never repeats a number.
+local pad_seq = os.time() * 1000
+local pad_lines = {}
+local held = {}
+
+local function report_pad(control, state)
+    pad_seq = pad_seq + 1
+    pad_lines[#pad_lines + 1] = string.format("%d %s %s", pad_seq, control, state)
+    while #pad_lines > KEEP do table.remove(pad_lines, 1) end
+    mp.set_property("user-data/kinema/pad", table.concat(pad_lines, ";"))
+end
+
+local STICK = { UP = "up", DOWN = "down", LEFT = "left", RIGHT = "right" }
+local PAD = {
+    GAMEPAD_ACTION_DOWN = "a",
+    GAMEPAD_ACTION_RIGHT = "b",
+    GAMEPAD_ACTION_UP = "y",
+    GAMEPAD_LEFT_SHOULDER = "lb",
+    GAMEPAD_RIGHT_SHOULDER = "rb",
+}
+for name, control in pairs(STICK) do
+    PAD["GAMEPAD_DPAD_" .. name] = control
+    PAD["GAMEPAD_LEFT_STICK_" .. name] = control
+end
+
+-- A stick pushed aslant is one press, not two: mpv says one direction, lets it
+-- go by itself and says the other, within the same push.
+local ONE_PUSH = 0.25
+local pushed, pushed_at = nil, 0
+local function same_push(key)
+    if not key:match("^GAMEPAD_LEFT_STICK_") then return false end
+    local now = mp.get_time()
+    if pushed ~= key and now - pushed_at < ONE_PUSH then return true end
+    pushed, pushed_at = key, now
+    return false
+end
+
+for key, control in pairs(PAD) do
+    mp.add_forced_key_binding(key, "kinema-" .. key, function(e)
+        if e.event == "down" or e.event == "press" then
+            if mp.get_property_native("focused") ~= true or same_push(key) then return end
+            held[key] = e.event == "down" or nil
+            report_pad(control, "down")
+            if e.event == "press" then report_pad(control, "up") end
+        elseif e.event == "up" and held[key] then
+            held[key] = nil
+            report_pad(control, "up")
+        end
+    end, { complex = true })
+end

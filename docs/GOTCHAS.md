@@ -3908,6 +3908,25 @@ yes and the title is still under the bar. It did so at 100 % and not at 150 %,
 so test both. Plasma ignored the request altogether. **Do:** leave full screen,
 wait until mpv's size has changed (the desktop has answered), then maximise.
 
+### WebKit tells the page nothing of a controller while another window is in front
+
+WebKitGTK gives a page its pads only while the page's own window has the focus.
+During a film mpv's has, so `navigator.getGamepads()` goes quiet, on top of the
+frames that stop coming: every button was dead, with no error. mpv reads pads
+itself with `input-gamepad` (through SDL; Fedora's and Ubuntu's are built with
+it), and `mouse.lua` hands the presses on. Four things to know:
+
+- It is read once, at mpv's start, and an mpv built without it does not know the
+  option and **would not start**: ask first (`mpv_reads_pads`).
+- mpv hears a pad whatever window is in front. The script counts a press only
+  while mpv's `focused` is true, or a pad would steer the film from behind a game.
+- SDL takes over SIGTERM and SIGINT unless `SDL_NO_SIGNAL_HANDLERS=1` is in the
+  environment, and mpv drops what comes of it: `kill` would no longer end Skrin.
+- A stick pushed aslant is told as one direction, its release, and then the
+  other. The script takes a second direction within 250 ms for the same push.
+
+To try it without a controller: `sudo python3 scripts/linux-pad.py "8:y 10:b"`.
+
 ### `AppHandle::restart` on the window's thread skips the whole exit
 
 A Tauri command without `async` runs on the window's thread, and there

@@ -350,6 +350,8 @@ pub fn run() {
     // of the page stop that way (webkit_drawing.rs). Before any window exists.
     #[cfg(target_os = "linux")]
     webkit_drawing::choose();
+    #[cfg(target_os = "linux")]
+    pointer::keep_our_signals();
 
     #[cfg_attr(mobile, allow(unused_mut))]
     let mut builder = tauri::Builder::default();
@@ -539,6 +541,7 @@ pub fn run() {
             webkit_drawing::page_screen_hz,
             overlay::overlay_reset,
             pointer::pointer_script,
+            pointer::mpv_reads_pads,
             pointer::pointer_event,
             library::add_library_root,
             library::library_roots_inside,

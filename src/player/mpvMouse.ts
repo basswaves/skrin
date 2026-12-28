@@ -44,24 +44,24 @@ export interface MouseEvent {
 }
 
 /**
- * The events in a value the script wrote. A `user-data` value comes back as
- * JSON — the text in quotes (mpvKeys.ts) — so both spellings are taken.
- * Anything that is not an event is skipped.
+ * The text a script wrote. A `user-data` value comes back as JSON — the text
+ * in quotes (mpvKeys.ts) — so both spellings are taken; anything else is ''.
  */
-export function parseMouse(value: unknown): MouseEvent[] {
-  if (typeof value !== 'string') return [];
-  let text = value;
-  if (text.startsWith('"')) {
-    try {
-      const parsed: unknown = JSON.parse(text);
-      if (typeof parsed !== 'string') return [];
-      text = parsed;
-    } catch {
-      return [];
-    }
+export function scriptText(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  if (!value.startsWith('"')) return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'string' ? parsed : '';
+  } catch {
+    return '';
   }
+}
+
+/** The events in a value the script wrote. Anything that is not one is skipped. */
+export function parseMouse(value: unknown): MouseEvent[] {
   const events: MouseEvent[] = [];
-  for (const line of text.split(';')) {
+  for (const line of scriptText(value).split(';')) {
     const [seq, kind, x, y, time] = line.trim().split(' ');
     const numbers = [seq, x, y, time].map(Number);
     if (!KINDS.has(kind) || numbers.some((n) => !Number.isFinite(n))) continue;
@@ -75,7 +75,7 @@ export function parseMouse(value: unknown): MouseEvent[] {
  * than `lastSeq` comes from a script started again (mpv's numbering begins
  * anew), and all of it is new.
  */
-export function newEvents(events: MouseEvent[], lastSeq: number): MouseEvent[] {
+export function newEvents<E extends { seq: number }>(events: E[], lastSeq: number): E[] {
   const latest = events[events.length - 1]?.seq ?? 0;
   if (latest < lastSeq) return events;
   return events.filter((e) => e.seq > lastSeq);
