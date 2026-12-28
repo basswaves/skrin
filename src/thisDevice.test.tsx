@@ -74,6 +74,7 @@ const LEFT: Record<string, [string, string][]> = {
   'src-tauri/src/netshare.rs': [['NAS or computer is on', 'another one']],
   'src/ui/SubtitlesSettings.tsx': [['on computers only', 'true: not on this one']],
   'src/ui/SystemOutputSection.tsx': [['on computers only', 'true: not on this one']],
+  'src/ui/PinPad.tsx': [['Forgotten the PIN?', 'not drawn on Android: nobody can reach the file there']],
   // Playback details where mpv plays; Android draws its own list (statsMedia3.ts).
   'src/player/stats.ts': [['', 'mpv']],
   'src/player/statsShown.ts': [["heading: 'This computer'", 'mpv']],

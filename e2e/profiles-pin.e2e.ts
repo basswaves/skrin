@@ -51,6 +51,16 @@ async function pressSettings(page: Page, way: Way): Promise<void> {
   }
 }
 
+test('Android: the PIN names no file that nobody can reach', async ({ page }) => {
+  await prepare(page, 'remote', { ...HOUSE, kinemaMockSystem: 'android' });
+  await page.goto('/');
+  await pickAtStart(page, 'remote', 'Ann');
+  await pressSettings(page, 'remote');
+  await expect(page.locator('.pin h2')).toHaveText('Settings');
+  await expect(page.locator('.pin-dot')).toHaveCount(4);
+  await expect(page.locator('.pin')).not.toContainText(/forgotten|household-pin/i);
+});
+
 for (const way of WAYS) {
   test(`${way}: Settings locked, wrong PIN, the wait, then open`, async ({ page }) => {
     await prepare(page, way, { ...HOUSE, kinemaMockPinWait: String(waitFor(way)) });

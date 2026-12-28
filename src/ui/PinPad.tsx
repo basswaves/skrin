@@ -9,7 +9,7 @@
  * `make` asks twice and keeps the PIN; `check` asks once. `code` takes any
  * code of `length` digits, shown as typed (Copy a library, copying.rs).
  */
-import { onThisSystem } from '../capabilities';
+import { capabilitiesNow } from '../capabilities';
 import { ProfileLetter } from './ProfilePicker';
 import { colourOf, type Profile } from '../profiles/profiles';
 import type { CSSProperties } from 'react';
@@ -251,9 +251,10 @@ export default function PinPad({ mode, title, onDone, onCancel, who, length = 4,
             {wait > 0 ? `Five wrong tries. Try again in ${wait} s.` : (note ?? ' ')}
           </p>
           <Pad press={press} />
-          {mode === 'check' && file && (
+          {/* Only where a person can get at the file: on a TV nobody can. */}
+          {mode === 'check' && file && capabilitiesNow()?.windowed !== false && (
             <p className="muted pin-forgot">
-              {onThisSystem('Forgotten the PIN? At the computer, close Skrin and delete the file')}{' '}
+              Forgotten the PIN? At the computer, close Skrin and delete the file{' '}
               <span className="pin-file">{file}</span>. Skrin then asks for a new one.
             </p>
           )}

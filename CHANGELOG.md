@@ -35,6 +35,7 @@ makes no stability promises.
 - **A TV hands out its report on one network only.** While the QR code is up, Skrin listens at the address in the code and on no other network the TV is on.
 - **Android: one lost message as a film starts no longer spoils that film.** Android can lose a message between Skrin's screens and its player. One lost as a film started left it black, or playing with the time at --:--, until you left the film and opened it again. Skrin now asks again after a few seconds, and never starts the film twice.
 - **Android: DTS-HD sent untouched to a receiver waits for less sound before it starts.** Android plays nothing until the sound's buffer is full, and for DTS-HD that buffer was four times larger than for other sound, almost five seconds of an ordinary film. It now has the usual size. Not yet heard on a receiver.
+- **Android: the PIN pad no longer tells you to delete a file you cannot reach.** That way back from a forgotten PIN works on a computer only. Android has none yet.
 - After the update, files Skrin had refused are read once more, and an episode that was already linked to something else is listed under "Worth a look" in Needs attention. The files of one show are one row there, whatever each was linked to, so a whole season is put right with one search and one link. Nothing already linked is changed for you.
 
 ## [0.28.0] — 2026-12-27

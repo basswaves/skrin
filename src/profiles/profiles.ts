@@ -25,7 +25,7 @@ export interface Profile {
 export interface PinStatus {
   set: boolean;
   wait_s: number;
-  /** The file that holds it: deleting it resets a forgotten PIN. */
+  /** The file that holds it: deleting it resets a forgotten PIN (not on Android, where nobody can reach it). */
   file: string;
 }
 

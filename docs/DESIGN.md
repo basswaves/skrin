@@ -256,8 +256,8 @@ self-test. Home's top bar gets the person's tile (`nav-profile:<id>`); a
 switch draws Browse afresh (`key`) and loads the person's contrast setting
 again. The household PIN (`pin.rs`) is a salted hash in a file of its own,
 `household-pin` in the data folder, sealed by `secrets.rs` where the system
-can; deleting the file is how a forgotten PIN is reset, and Settings then
-asks for a new one. It exists once the first child's profile is made, and
+can; deleting the file is how a forgotten PIN is reset on a computer, and Settings
+then asks for a new one (Android has no way back yet, and says nothing of one). It exists once the first child's profile is made, and
 then guards Settings (`SettingsLock`) and leaving a child's profile. Five
 wrong tries → a 30 s wait, counted in the running Skrin.
 
