@@ -566,6 +566,34 @@ test('Skip intro steps aside while Audio & subtitles is open, never over its row
   await expect(page.locator('.skip-button')).toHaveText('Skip intro');
 });
 
+test('one panel at a time: playback details never lies over another', async ({ page }) => {
+  // INBOX 119: with details open (`i`), Audio & subtitles opened behind them
+  // and the ring moved among rows nobody could see.
+  await play(page, 'series');
+  const stats = page.locator('.stats-panel');
+  await press(page, 'ArrowDown');
+  for (const [button, panel] of [
+    ['Audio & subtitles', '.track-panel'],
+    ['Episodes', '.episode-panel'],
+  ]) {
+    await press(page, 'i');
+    await expect(stats).toBeVisible();
+    for (let i = 0; i < 8 && (await focused(page)) !== button; i++) await press(page, 'ArrowLeft');
+    for (let i = 0; i < 8 && (await focused(page)) !== button; i++) await press(page, 'ArrowRight');
+    await expect.poll(() => focused(page)).toBe(button);
+    await press(page, 'Enter');
+    await expect(page.locator(panel)).toBeVisible();
+    await expect(stats).toHaveCount(0);
+    // And the other way round: `i` over an open panel takes its place.
+    await press(page, 'i');
+    await expect(stats).toBeVisible();
+    await expect(page.locator(panel)).toHaveCount(0);
+    await press(page, 'Escape');
+    await expect(stats).toHaveCount(0);
+    await expect.poll(() => focused(page)).toBe(button);
+  }
+});
+
 test('the credits: Up next is offered, Finish this episode declines it, the end counts down', async ({
   page,
 }) => {

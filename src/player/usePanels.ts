@@ -6,6 +6,8 @@
  * same press — no setFocus to wait on, no restore 300 ms later to race. The
  * stats panel on `i` is the exception: it is for watching numbers move beside
  * the film, so it takes no ring; opened from Audio & subtitles, it does.
+ * One panel at a time, the stats panel included: it is drawn over the others,
+ * and the ring moved among rows nobody could see (INBOX 119).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -46,24 +48,30 @@ export function usePanels(fileId: number | null = null) {
   const openTracks = useCallback(() => {
     setShowChapters(false);
     setShowEpisodes(false);
+    setShowStats(false);
     setShowTracks(true);
   }, []);
   const closeTracks = useCallback(() => setShowTracks(false), []);
-  /** The chapter list (ChapterPanel), one panel at a time with the tracks. */
+  /** The chapter list (ChapterPanel). */
   const openChapters = useCallback(() => {
     setShowTracks(false);
     setShowEpisodes(false);
+    setShowStats(false);
     setShowChapters(true);
   }, []);
   const closeChapters = useCallback(() => setShowChapters(false), []);
-  /** The episodes list (EpisodePanel), one panel at a time with the other two. */
+  /** The episodes list (EpisodePanel). */
   const openEpisodes = useCallback(() => {
     setShowTracks(false);
     setShowChapters(false);
+    setShowStats(false);
     setShowEpisodes(true);
   }, []);
   const closeEpisodes = useCallback(() => setShowEpisodes(false), []);
   const openStats = useCallback(() => {
+    setShowTracks(false);
+    setShowChapters(false);
+    setShowEpisodes(false);
     setGraph([]);
     setLastDropAgo(null);
     setStatsFromTracks(false);
@@ -107,6 +115,7 @@ export function usePanels(fileId: number | null = null) {
   // back to Audio & subtitles after (the closed panel's own button).
   const openStatsFromTracks = useCallback(() => {
     setShowTracks(false);
+    setShowChapters(false);
     setShowEpisodes(false);
     setGraph([]);
     setLastDropAgo(null);
