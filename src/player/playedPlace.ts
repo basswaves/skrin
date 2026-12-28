@@ -152,20 +152,25 @@ export interface EarlyEnd {
  * stopped. `creditsStart` is where known credits begin (never the guess),
  * which counts as seen here as it does when the place is saved. Without a
  * length there is nothing to hold the position against.
+ *
+ * `position` is the engine's answer, null when it gave none. `shown` is what is
+ * on screen, which after a jump is the place asked for: it says where the
+ * player stands, never how far the film got (that is what has played).
  */
 export function earlyEnd(
-  now: { position: number | null; duration: number | null },
+  now: { position: number | null; shown: number | null; duration: number | null },
   creditsStart: number | null,
   watch: PlayedPlace
 ): EarlyEnd | null {
-  const { position, duration } = now;
-  if (position === null || !duration || duration <= 0) return null;
-  const reached = watch.toKeep(position);
-  const nothingPlayed = reached !== position;
+  const { position, shown, duration } = now;
+  const stands = position ?? shown;
+  if (stands === null || !duration || duration <= 0) return null;
+  const reached = position === null ? watch.place() : watch.toKeep(position);
+  const nothingPlayed = position === null ? !watch.hasPlayed() : reached !== position;
   const seen =
     countsAsSeen(reached, duration, creditsStart) || duration - reached <= NEAR_END_SECS;
   if (seen) return null;
-  return { from: position, at: nothingPlayed ? null : position, place: watch.place() };
+  return { from: stands, at: nothingPlayed ? null : reached, place: watch.place() };
 }
 
 /** Why it stopped, as far as a look at the file can tell. */

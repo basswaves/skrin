@@ -13,46 +13,46 @@ function playing(start: number | null, ...positions: number[]) {
 
 describe('whether the end is the film’s', () => {
   it('a film played to its end is over', () => {
-    expect(earlyEnd({ position: 119.96, duration: 120.02 }, null, playing(null, 118, 119, 119.96))).toBeNull();
-    expect(earlyEnd({ position: 5700, duration: 6000 }, null, playing(null, 5699, 5700))).toBeNull();
+    expect(earlyEnd({ position: 119.96, shown: 119.96, duration: 120.02 }, null, playing(null, 118, 119, 119.96))).toBeNull();
+    expect(earlyEnd({ position: 5700, shown: 5700, duration: 6000 }, null, playing(null, 5699, 5700))).toBeNull();
   });
 
   it('a half-copied file stops early, and the place is where it stopped', () => {
-    expect(earlyEnd({ position: 41.79, duration: 120 }, null, playing(null, 40, 41, 41.79))).toEqual({
+    expect(earlyEnd({ position: 41.79, shown: 41.79, duration: 120 }, null, playing(null, 40, 41, 41.79))).toEqual({
       from: 41.79, at: 41.79, place: 41.79,
     });
   });
 
   it('known credits count as the end, but not ones in the first half', () => {
     const watch = playing(null, 1299, 1300);
-    expect(earlyEnd({ position: 1300, duration: 1500 }, 1290, watch)).toBeNull();
-    expect(earlyEnd({ position: 1300, duration: 1500 }, 1400, watch)).not.toBeNull();
-    expect(earlyEnd({ position: 600, duration: 1500 }, 500, playing(null, 599, 600))).not.toBeNull();
+    expect(earlyEnd({ position: 1300, shown: 1300, duration: 1500 }, 1290, watch)).toBeNull();
+    expect(earlyEnd({ position: 1300, shown: 1300, duration: 1500 }, 1400, watch)).not.toBeNull();
+    expect(earlyEnd({ position: 600, shown: 600, duration: 1500 }, 500, playing(null, 599, 600))).not.toBeNull();
   });
 
   it('an MP4 opened beyond the cut says it is at its whole length: nothing played, the place stays', () => {
     const watch = playing(60, 120);
-    expect(earlyEnd({ position: 120, duration: 120 }, null, watch)).toEqual({ from: 120, at: null, place: 60 });
+    expect(earlyEnd({ position: 120, shown: 120, duration: 120 }, null, watch)).toEqual({ from: 120, at: null, place: 60 });
     // And the save every few seconds does not take that length for a place.
     expect(watch.toKeep(120)).toBe(60);
   });
 
   it('a file opened beyond the cut that goes back to the cut keeps the place too', () => {
-    expect(earlyEnd({ position: 42, duration: 120 }, null, playing(60, 60, 42))?.place).toBe(60);
+    expect(earlyEnd({ position: 42, shown: 42, duration: 120 }, null, playing(60, 60, 42))?.place).toBe(60);
   });
 
   it('a jump beyond the cut keeps the place from before it', () => {
     const watch = playing(null, 9, 10);
     watch.asked();
     watch.position(119);
-    expect(earlyEnd({ position: 41.79, duration: 120 }, null, watch)).toEqual({ from: 41.79, at: 41.79, place: 10 });
+    expect(earlyEnd({ position: 41.79, shown: 41.79, duration: 120 }, null, watch)).toEqual({ from: 41.79, at: 41.79, place: 10 });
   });
 
   it('a jump to the very end of a whole film is still its end, straight after resuming too', () => {
     const watch = playing(60);
     watch.asked();
     watch.position(120);
-    expect(earlyEnd({ position: 120, duration: 120 }, null, watch)).toBeNull();
+    expect(earlyEnd({ position: 120, shown: 120, duration: 120 }, null, watch)).toBeNull();
   });
 
   it('a resumed film plays on from its place, or a keyframe before it', () => {
@@ -66,7 +66,7 @@ describe('whether the end is the film’s', () => {
     expect(watch.hasPlayed()).toBe(true);
     expect(watch.toKeep(1.5)).toBe(60);
     // Stopping on the way there leaves the place too.
-    expect(earlyEnd({ position: 42, duration: 120 }, null, playing(60, 0.5, 1, 41, 41.5))).toMatchObject({ place: 60 });
+    expect(earlyEnd({ position: 42, shown: 42, duration: 120 }, null, playing(60, 0.5, 1, 41, 41.5))).toMatchObject({ place: 60 });
     for (let at = 2; at <= 61; at += 1) watch.position(at);
     expect(watch.toKeep(61)).toBe(61);
     // Start over is the person's own.
@@ -77,9 +77,24 @@ describe('whether the end is the film’s', () => {
     expect(own.toKeep(0.5)).toBe(0.5);
   });
 
+  it('an engine that does not answer is judged by what has played, not by the place asked for', () => {
+    // A jump into the missing part of a half-copied file: the page shows 5990.
+    const watch = playing(null, 9, 10);
+    watch.asked();
+    watch.position(5990);
+    const early = earlyEnd({ position: null, shown: 5990, duration: 6000 }, null, watch);
+    expect(early).toEqual({ from: 5990, at: 10, place: 10 });
+    // The film's own end is still its end.
+    expect(earlyEnd({ position: null, shown: 6000, duration: 6000 }, null, playing(null, 5998, 5999))).toBeNull();
+    // Opened at a resume point, and nothing played.
+    expect(earlyEnd({ position: null, shown: 120, duration: 120 }, null, playing(60, 120))).toEqual({
+      from: 120, at: null, place: 60,
+    });
+  });
+
   it('without a length nothing is claimed; a short clip ends near its end', () => {
-    expect(earlyEnd({ position: 41, duration: null }, null, playing(null, 40, 41))).toBeNull();
-    expect(earlyEnd({ position: 26, duration: 30 }, null, playing(null, 25, 26))).toBeNull();
+    expect(earlyEnd({ position: 41, shown: 41, duration: null }, null, playing(null, 40, 41))).toBeNull();
+    expect(earlyEnd({ position: 26, shown: 26, duration: 30 }, null, playing(null, 25, 26))).toBeNull();
   });
 });
 

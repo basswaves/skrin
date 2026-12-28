@@ -312,7 +312,7 @@ export function usePlaybackEngine({
     const s = sessionRef.current;
     if (s.seq !== seq || !s.open) return;
     const early = earlyEnd(
-      { position: now?.position ?? s.timePos, duration: now?.duration ?? s.duration },
+      { position: now?.position ?? null, shown: s.timePos, duration: now?.duration ?? s.duration },
       countedCreditsStart.current,
       playedPlace
     );
