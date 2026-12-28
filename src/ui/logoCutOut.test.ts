@@ -234,3 +234,37 @@ describe('drawLogo', () => {
     expect(drawLogo(PLATE(), 60)).toBe('changed');
   });
 });
+
+/** A shield: square above, a point below, so its box has empty corners. */
+const inShield = (x: number, y: number) =>
+  y >= 2 && y < 58 && Math.abs(x - 30) <= (y < 30 ? 26 : 26 - (y - 30) * 0.9);
+const YELLOW: Rgba = [240, 200, 0, 255];
+const shield = (at: (x: number, y: number) => Rgba) =>
+  picture(60, 60, (x, y) => (inShield(x, y) ? at(x, y) : CLEAR));
+/** Bands of three colours, as lettering and borders are on a many-coloured shield. */
+const BANDS = () => shield((x) => [YELLOW, BLACK, BLUE][Math.floor(x / 5) % 3]);
+
+describe('a solid shape in many colours', () => {
+  it('shows the name for a shield that whitens to a blank shield', () => {
+    expect(isBlock(shield(() => WHITE), 60)).toBe(false);
+    expect(drawLogo(BANDS(), 60)).toBe('name');
+  });
+
+  it('leaves a shield of one colour: there was nothing in it to lose', () => {
+    expect(drawLogo(shield(() => RED), 60)).toBe('plain');
+  });
+
+  it('leaves it where the lines are see-through, as they show in white', () => {
+    const cut = shield((x) => (Math.floor(x / 5) % 3 === 1 ? CLEAR : YELLOW));
+    expect(drawLogo(cut, 60)).toBe('plain');
+  });
+
+  it('leaves it where a name stands under it', () => {
+    const pixels = picture(60, 80, (x, y) => {
+      if (inShield(x, y)) return [YELLOW, BLACK, BLUE][Math.floor(x / 5) % 3];
+      // Letters of a name: a good part of what the logo shows.
+      return y >= 62 && y < 78 && x % 6 < 4 ? BLACK : CLEAR;
+    });
+    expect(drawLogo(pixels, 60)).toBe('plain');
+  });
+});

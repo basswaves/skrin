@@ -34,6 +34,11 @@
  * colours that none of the above recognises. In white it is a blank square
  * (owner, 2026-11-25), so the studio's name is shown instead, in Skrin's own
  * lettering (`isBlock`).
+ *
+ * The same for a shape that is not a square: a shield of many colours, a disc
+ * with the name in it, a round badge. Its box has empty corners, so it is no
+ * block, but in white it is a blank shield: everything it said was inside
+ * (`isBlankShape`).
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
@@ -257,18 +262,129 @@ export function isBlock(pixels: Uint8ClampedArray, width: number): boolean {
   return shown / ((bottom - top + 1) * (right - left + 1)) >= BLOCK;
 }
 
+/** A solid shape: at least this much of what is inside its outline shows. */
+const SHAPE_FILL = 0.99;
+/** It is the logo: a name beside or under it would still be readable. */
+const SHAPE_WHOLE = 0.9;
+/** A colour this far from the one two pixels on is a line inside the logo. */
+const LINE = 70;
+/**
+ * The lines inside, for each pixel of outline left. Of a library's 480 studio
+ * logos, the blank shapes measured 4.8–15.8; the most among the rest was 2.5.
+ */
+const LINES_LOST = 3.5;
+
+/** The pixels joined to `from` that `take` accepts, each taken once (it says so in `done`). */
+function joined(
+  from: number[],
+  width: number,
+  done: Uint8Array,
+  take: (i: number) => boolean
+): number[] {
+  const found: number[] = [];
+  const add = (i: number) => {
+    if (i < 0 || i >= done.length || done[i] || !take(i)) return;
+    done[i] = 1;
+    found.push(i);
+  };
+  from.forEach(add);
+  for (let at = 0; at < found.length; at++) {
+    const i = found[at];
+    if (i % width > 0) add(i - 1);
+    if (i % width < width - 1) add(i + 1);
+    add(i - width);
+    add(i + width);
+  }
+  return found;
+}
+
+/**
+ * Whether the logo is one solid shape in white with what it said lost inside:
+ * `drawn` (RGBA, `width` wide) is what would show, `original` the logo itself.
+ */
+export function isBlankShape(
+  original: Uint8ClampedArray,
+  drawn: Uint8ClampedArray,
+  width: number
+): boolean {
+  const height = Math.floor(drawn.length / 4 / width);
+  const n = width * height;
+  const solid = (i: number) => drawn[i * 4 + 3] >= SOLID;
+
+  // See-through reached from the picture's edge is outside every outline.
+  const outside = new Uint8Array(n);
+  const rim: number[] = [];
+  for (let x = 0; x < width; x++) rim.push(x, n - width + x);
+  for (let y = 0; y < height; y++) rim.push(y * width, y * width + width - 1);
+  joined(rim, width, outside, (i) => !solid(i));
+
+  // The biggest piece of what is left.
+  const seen = outside.slice();
+  let inside = 0;
+  let shape: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (seen[i]) continue;
+    const piece = joined([i], width, seen, () => true);
+    inside += piece.length;
+    if (piece.length > shape.length) shape = piece;
+  }
+  if (shape.length < 50 || shape.length / inside < SHAPE_WHOLE) return false;
+
+  const outline = new Uint8Array(n);
+  let outlines = 0;
+  let shown = 0;
+  for (const i of shape) {
+    if (!solid(i)) continue;
+    shown++;
+    const x = i % width;
+    if (
+      x === 0 ||
+      x === width - 1 ||
+      i < width ||
+      i >= n - width ||
+      !solid(i - 1) ||
+      !solid(i + 1) ||
+      !solid(i - width) ||
+      !solid(i + width)
+    ) {
+      outline[i] = 1;
+      outlines++;
+    }
+  }
+  if (shown / shape.length < SHAPE_FILL) return false;
+
+  const apart = (i: number, j: number) =>
+    Math.hypot(
+      original[i * 4] - original[j * 4],
+      original[i * 4 + 1] - original[j * 4 + 1],
+      original[i * 4 + 2] - original[j * 4 + 2]
+    ) > LINE;
+  const within = (j: number) => solid(j) && !outline[j];
+  const near = [0, -1, 1, -width, width, -2, 2, -2 * width, 2 * width, 3, 3 * width];
+  let lines = 0;
+  for (const i of shape) {
+    const x = i % width;
+    // Clear of the outline and its soft edge, which are not lines inside.
+    if (x < 2 || x > width - 4 || i < 2 * width || i >= n - 3 * width) continue;
+    if (!near.every((step) => within(i + step))) continue;
+    if (apart(i, i + 2) || apart(i, i + 2 * width)) lines++;
+  }
+  return lines / Math.max(1, outlines) >= LINES_LOST;
+}
+
 /**
  * How a logo is shown, its `pixels` (RGBA, `width` wide) changed in place when
  * that is `changed`: `plain` white as it is, or the studio's `name` instead.
  */
 export function drawLogo(pixels: Uint8ClampedArray, width: number): 'plain' | 'changed' | 'name' {
+  const original = pixels.slice();
   const split = letteringSplit(pixels);
   const enclosed = split === null ? enclosedPlateSplit(pixels, width) : null;
   const plate = split === null && enclosed === null ? plateBrightness(pixels) : null;
   if (split !== null) cutOut(pixels, split);
   else if (enclosed !== null) keepLight(pixels, enclosed);
   else if (plate !== null) removePlate(pixels, plate);
-  if (isBlock(pixels, width)) return 'name';
+  if (isBlock(pixels, width) || isBlankShape(original, pixels, width)) return 'name';
   return split === null && enclosed === null && plate === null ? 'plain' : 'changed';
 }
 
