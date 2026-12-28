@@ -95,6 +95,35 @@ test('needs attention: one press answers a file, and a held OK does not answer t
   await expect(page.locator('.fm-row', { hasText: 'Sample Series' })).toHaveCount(1);
 });
 
+// INBOX 121: a search that failed said "Try again" with nothing to press, and
+// the file was never asked about again.
+test('needs attention: a failed search has a Try again that asks once more', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('kinemaMockReview', 'items');
+    // A search that takes a while, so the ring is seen while it looks.
+    localStorage.setItem('kinemaMockSlowSearch', '1');
+  });
+  await open(page, 'windows');
+  await openReview(page);
+  const failed = page.locator('.fm-main .fixmatch-error');
+  await expect(failed).toBeVisible();
+  await press(page, 'ArrowRight');
+  await expect.poll(() => focused(page)).toBe('Try again');
+
+  // Still no answer: the words come back, the ring has not moved.
+  await press(page, 'Enter');
+  await expect.poll(() => focused(page)).toBe('Trying…');
+  await expect.poll(() => focused(page)).toBe('Try again');
+  await expect(failed).toBeVisible();
+
+  // The service answers: the covers, with the ring on the first.
+  await page.evaluate(() => localStorage.setItem('kinemaMockTmdb', '1'));
+  await press(page, 'Enter');
+  await expect(page.locator('.fm-cover-column b').first()).toHaveText('Example Film');
+  await expect.poll(() => focused(page)).toContain('no poster');
+  await expect(failed).toHaveCount(0);
+});
+
 // Round 8 L3: Worth a look. Matches an older version made that today's rules
 // read differently wait at the top of Needs attention, each saying why;
 // "Keep as it is" takes one off and the ring goes to the next, by keys alone.

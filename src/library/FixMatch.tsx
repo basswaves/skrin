@@ -110,13 +110,14 @@ function GuideLink() {
 /** A group's row in the list, and the first cover of what it could be. */
 const rowKey = (group: FileGroup) => `fixmatch-row:${group.key}`;
 const COVER_KEY = 'fixmatch-cover';
+const RETRY_KEY = 'fixmatch-retry';
 const WORTH = 'worth';
 /** How many covers are offered before searching by hand. */
 const COVERS = 3;
 
 /** What the lookup for a group answered. */
 type Found =
-  | { at: 'looking' }
+  | { at: 'looking'; again?: boolean }
   | { at: 'found'; provider: Provider; candidates: Candidate[] }
   | { at: 'failed'; words: string };
 
@@ -205,35 +206,42 @@ export default function FixMatch({ onChanged, onBack }: Props) {
   const groupKey = group?.key;
   const shownGroup = useRef<FileGroup | null>(null);
   const asked = useRef(new Set<string>());
-  useLayoutEffect(() => {
-    shownGroup.current = group;
-  });
-  useEffect(() => {
-    const g = shownGroup.current;
-    if (!g || g.untitled || asked.current.has(g.key)) return;
-    asked.current.add(g.key);
-    void (async () => {
-      let answer: Found;
-      try {
-        setFound((all) => ({ ...all, [g.key]: { at: 'looking' } }));
-        const keys = await loadProviderKeys();
-        const provider = providerForKind(g.isSeries, keys);
-        // No year, as a search by hand: the year is often what failed.
-        const all = await searchProvider(provider, keys, groupName(g), null, g.isSeries);
-        answer = { at: 'found', provider, candidates: all.slice(0, COVERS) };
-      } catch (e) {
-        answer = { at: 'failed', words: await describeFailure(e) };
-      }
-      setFound((all) => ({ ...all, [g.key]: answer }));
-    })();
-  }, [groupKey]);
-
   /**
    * The ring onto a file's row, then onto its first cover when the covers are
    * there and nothing else has been done: one press answers one file, and a
    * press made while the covers were coming answers nothing.
    */
   const wanted = useRef<'row' | 'cover' | null>('row');
+  useLayoutEffect(() => {
+    shownGroup.current = group;
+  });
+  const ask = useCallback(async (g: FileGroup, again = false) => {
+    let answer: Found;
+    try {
+      setFound((all) => ({ ...all, [g.key]: { at: 'looking', again } }));
+      const keys = await loadProviderKeys();
+      const provider = providerForKind(g.isSeries, keys);
+      // No year, as a search by hand: the year is often what failed.
+      const all = await searchProvider(provider, keys, groupName(g), null, g.isSeries);
+      answer = { at: 'found', provider, candidates: all.slice(0, COVERS) };
+    } catch (e) {
+      answer = { at: 'failed', words: await describeFailure(e) };
+    }
+    // Try again goes with its answer: the ring back to the file's row, and
+    // from there to the first cover, as for the first look.
+    if (answer.at === 'found' && navFocused() === RETRY_KEY && shownGroup.current?.key === g.key) {
+      navFocus(rowKey(g));
+      wanted.current = 'cover';
+    }
+    setFound((all) => ({ ...all, [g.key]: answer }));
+  }, []);
+  useEffect(() => {
+    const g = shownGroup.current;
+    if (!g || g.untitled || asked.current.has(g.key)) return;
+    asked.current.add(g.key);
+    void ask(g);
+  }, [groupKey, ask]);
+
   const answer = groupKey ? found[groupKey] : undefined;
   const covers = answer?.at === 'found' ? answer.candidates.length : 0;
   useLayoutEffect(() => {
@@ -484,6 +492,9 @@ export default function FixMatch({ onChanged, onBack }: Props) {
             group={group}
             found={found[group.key]}
             busy={busy}
+            onRetry={() => {
+              if (found[group.key]?.at === 'failed') void ask(group, true);
+            }}
             onLink={(provider, candidate, isSeries) => void link(group, provider, candidate, isSeries)}
             onLinkAs={(provider, candidate) => void linkAs(group, provider, candidate)}
             onSameAgain={(to) =>
@@ -621,6 +632,7 @@ function Detail({
   group,
   found,
   busy,
+  onRetry,
   onLink,
   onLinkAs,
   onSameAgain,
@@ -630,6 +642,8 @@ function Detail({
   group: FileGroup;
   found: Found | undefined;
   busy: boolean;
+  /** The search for the covers again, after it failed. */
+  onRetry: () => void;
   onLink: (provider: Provider, candidate: Candidate, isSeries: boolean) => void;
   /** A show: choose the season and numbers before linking (#14). */
   onLinkAs: (provider: Provider, candidate: Candidate) => void;
@@ -715,6 +729,9 @@ function Detail({
     ? 'Skrin could not read a title from this file or the folders around it. Search for what it is below.'
     : adviceFor(reason, found?.at === 'found' ? found.candidates.length : null);
   const many = group.files.length;
+  /** Try again's words, while the search for the covers has failed. */
+  const retry =
+    found?.at === 'failed' ? 'Try again' : found?.at === 'looking' && found.again ? 'Trying…' : null;
 
   return (
     <>
@@ -787,7 +804,14 @@ function Detail({
 
       <FocusGroup kind="row" className="fm-none">
         {open && !group.untitled && <i data-fm-open hidden />}
-        {!group.untitled && <span>None of these?</span>}
+        {!group.untitled && !retry && <span>None of these?</span>}
+        {/* First in this row, not on a line of its own: under a lone button
+            there is nothing, and Down from it went to the list of files. */}
+        {retry && (
+          <FocusButton focusKey={RETRY_KEY} onSelect={onRetry}>
+            {retry}
+          </FocusButton>
+        )}
         <FocusButton
           focusKey="fm-none:search"
           pressed={open === 'search'}

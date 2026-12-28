@@ -1791,6 +1791,13 @@ rendered by `MissingEpisodeRow` with no focusable at all — a container whose
 children are all unfocusable becomes a landing spot that swallows focus and
 answers nothing, which looks exactly like the dead-key hang above.
 
+### A button alone on its line: Down goes to the column beside it
+
+Under a lone "Try again" nothing lay straight below, so Down jumped to the list
+of files at the side, and Up from the row under it went to the button in Edge
+and to the top bar in WebKit. No error; only the navigation map and a
+measurement showed it. **Do:** put such a button in the row of its neighbours.
+
 ### A bare `<button>` is invisible to a remote
 
 `useFocusable` is what puts a control in the focus tree. A plain `<button>`
