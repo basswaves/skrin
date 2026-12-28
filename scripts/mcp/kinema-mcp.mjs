@@ -720,7 +720,7 @@ const TOOLS = [
   {
     name: 'kinema_screenshot',
     description:
-      "A picture of Kinema's window only (with the video under the page and any popup over it), for testing; never for the README. `scale` 0.1-1, default 0.5.",
+      "A picture of Kinema's own window (with the video under the page; a popup in a window of its own is not in it), for testing; never for the README. `scale` 0.1-1, default 0.5.",
     inputSchema: { type: 'object', properties: { scale: { type: 'number' } } },
     image: true,
     run: screenshot,
