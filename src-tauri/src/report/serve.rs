@@ -2,7 +2,8 @@
 //! nothing on it takes a file, so the report's card shows a QR code and the
 //! phone fetches the zip from Skrin itself.
 //!
-//! It listens only while the card is open, [`OPEN_FOR`] at most, and has two
+//! It listens only while the card is open, [`OPEN_FOR`] at most, on the one
+//! address the code shows and no other network of the TV's, and has two
 //! things to give: a small page and the one zip `make_report` saved. Nothing is
 //! received and no other path is read. The address ends in six digits, so the
 //! one a phone scans is also short enough to type; [`TRIES`] different wrong
@@ -25,11 +26,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// To the home network; a test stays on this computer (copying.rs says why).
-#[cfg(not(test))]
-const LISTEN_ON: Ipv4Addr = Ipv4Addr::UNSPECIFIED;
-#[cfg(test)]
-const LISTEN_ON: Ipv4Addr = Ipv4Addr::LOCALHOST;
 /// How long a card left open goes on handing the report out.
 const OPEN_FOR: Duration = Duration::from_secs(10 * 60);
 /// The card asks how it goes once a second. When nobody has for this long, there
@@ -83,8 +79,10 @@ struct Server {
 }
 
 impl Server {
-    fn start(file: &Path, code: &str, open_for: Duration) -> std::io::Result<Server> {
-        let listener = TcpListener::bind((LISTEN_ON, 0))?;
+    /// Listens on `ip` alone: the address in the code (a test's stays on this
+    /// computer, as copying.rs's do).
+    fn start(ip: Ipv4Addr, file: &Path, code: &str, open_for: Duration) -> std::io::Result<Server> {
+        let listener = TcpListener::bind((ip, 0))?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let shared = Arc::new(Mutex::new(Shared {
@@ -389,7 +387,7 @@ pub fn report_serve_start(path: String, addresses: Vec<String>) -> Result<Option
         return Ok(None);
     };
     let code = format!("{:06}", crate::copying::random() % 1_000_000);
-    let server = Server::start(path, &code, OPEN_FOR).map_err(|e| format!("Skrin could not listen on this network: {e}"))?;
+    let server = Server::start(ip, path, &code, OPEN_FOR).map_err(|e| format!("Skrin could not listen on this network: {e}"))?;
     crate::log!("report: handing it out on port {}", server.port);
     let out = handing(&server, ip)?;
     *slot = Some(server);
@@ -456,7 +454,7 @@ mod tests {
         let bytes: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
         let file = dir.join("skrin-report-1.zip");
         std::fs::write(&file, &bytes).unwrap();
-        Made { server: Server::start(&file, CODE, open_for).unwrap(), dir, bytes }
+        Made { server: Server::start(Ipv4Addr::LOCALHOST, &file, CODE, open_for).unwrap(), dir, bytes }
     }
 
     fn connect(m: &Made) -> TcpStream {
@@ -604,6 +602,17 @@ mod tests {
         assert!(rest.ends_with(&m.bytes[m.bytes.len() - 1000..]));
         drop(s);
         until(|| phase(&m) == Phase::Expired);
+    }
+
+    /// Not on every network the device is on (INBOX 111). Another address of
+    /// this computer's stands for another network.
+    #[test]
+    #[cfg(any(windows, target_os = "linux"))]
+    fn it_listens_on_the_address_shown_and_no_other() {
+        let m = made("one-address", 10, OPEN_FOR);
+        let other = (Ipv4Addr::new(127, 0, 0, 2), m.server.port);
+        assert!(TcpStream::connect_timeout(&other.into(), Duration::from_secs(5)).is_err());
+        drop(connect(&m));
     }
 
     #[test]

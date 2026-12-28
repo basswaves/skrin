@@ -32,6 +32,7 @@ makes no stability promises.
 - **No Skip or Up next button flashes up for a file that is cut off.** Resumed beyond the place where a half-copied .mp4 stops, the buttons for that place showed for half a second before Skrin said what was wrong.
 - **A subtitle file you open yourself may say its language with `da`, `de` or `el`** although the file is named quite unlike the film, as in `words.da.srt`. It was listed with no language, because each is a word too.
 - **The file browser is seen by both eyes in 3D.** Opened from a 3D film, the list for a subtitle file was drawn once across the whole screen, half in each eye.
+- **A TV hands out its report on one network only.** While the QR code is up, Skrin listens at the address in the code and on no other network the TV is on.
 - After the update, files Skrin had refused are read once more, and an episode that was already linked to something else is listed under "Worth a look" in Needs attention. The files of one show are one row there, whatever each was linked to, so a whole season is put right with one search and one link. Nothing already linked is changed for you.
 
 ## [0.28.0] — 2026-12-27
