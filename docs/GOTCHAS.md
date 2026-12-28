@@ -4390,13 +4390,16 @@ before it has put the page on its list, and an answer to a page it no longer fin
 What is asked once and kept (`x ??= invoke(…)`) then waits for good, and so does
 everything behind it. With only the first `capabilities` lost on the emulator, Home
 looked right and every film was a black player: nothing said, nothing in Media3's log.
-A question asked anew for each film (`get_progress`, `subtitle_files`) lost once costs
-that film only. Everything the first view waits for is the same: the video to open,
+A question asked anew for each film (`get_progress`, `subtitle_files`, `open` itself,
+`set_paused`) lost once cost that film only, and Media3's listener lost once left the
+clock at --:--; since round 24 they are asked again too (`media3.ts`). Everything the first view waits for is the same: the video to open,
 whether the last page ended, the self-test's plan, the profiles, a child's folders and
 country. One of them lost was "Skrin is starting…" until the app was closed.
 **Do:** a kept promise, and whatever a start waits for, goes through `askUntilAnswered`
 (`src/askAgain.ts`). Only for what may be asked twice: a listener asked for twice is
-heard twice, and a command that hands something over once and forgets it loses it with
+heard twice, so only the first one that hears anything counts; `open` carries a name
+for the asking, and the same name again is not a second start; what the person wants
+(pause, volume) is asked again with the newest wish, never the old one. A command that hands something over once and forgets it loses it with
 the answer. Such a command remembers which page it told (`Told` in `page_life.rs`): the
 same page hears it again, a reloaded one does not. A refusal is an answer, except about
 profiles: what cannot be read must not become "no child here". What is only put away

@@ -198,7 +198,12 @@ function record(name: string, args: Record<string, unknown>): void {
   state.commands.push({ name, args });
 }
 
+let lastAsk: unknown;
+
 export function open(args: Record<string, unknown>): null {
+  // The same asking again: its answer was lost, and the film is open (Media3Plugin.kt).
+  if (args.ask !== undefined && args.ask === lastAsk) return null;
+  lastAsk = args.ask;
   record('open', args);
   state.path = String(args.path);
   state.url = typeof args.url === 'string' ? args.url : null;

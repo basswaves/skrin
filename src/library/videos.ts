@@ -4,6 +4,7 @@
  * how a page names, dates and groups the files.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { askUntilAnswered } from '../askAgain';
 import type { PlaybackTarget, TitlePrefs } from '../player/api';
 import { fold } from '../ui/search';
 import type { LibraryRoot } from './api';
@@ -33,7 +34,8 @@ export interface FolderPicture {
 /** Up to four files spread through each Videos folder, for its tile on the Library page. */
 export const folderPictures = () =>
   invoke<{ root_id: number; pictures: FolderPicture[] }[]>('folder_pictures');
-export const getVideoPrefs = (fileId: number) => invoke<TitlePrefs>('get_video_prefs', { fileId });
+export const getVideoPrefs = (fileId: number) =>
+  askUntilAnswered('get_video_prefs', () => invoke<TitlePrefs>('get_video_prefs', { fileId }));
 export const setVideoPrefs = (fileId: number, prefs: TitlePrefs) =>
   invoke<void>('set_video_prefs', { fileId, prefs });
 export const dismissContinueVideo = (fileId: number) =>

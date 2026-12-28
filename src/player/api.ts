@@ -1,6 +1,7 @@
 /** Typed wrappers around the Rust playback commands. */
 import { videoName } from '../library/videos';
 import { invoke } from '@tauri-apps/api/core';
+import { askUntilAnswered } from '../askAgain';
 
 export interface Progress {
   position_secs: number;
@@ -212,11 +213,13 @@ export const traktResumeSync = () => invoke<number>('trakt_resume_sync');
 export const shortRecording = (fileId: number, durationSecs: number) =>
   invoke<number | null>('short_recording', { fileId, durationSecs });
 
-export const getProgress = (fileId: number) => invoke<Progress | null>('get_progress', { fileId });
+/** A film's start waits for this one, so it is asked again when no answer comes (GOTCHAS). */
+export const getProgress = (fileId: number) =>
+  askUntilAnswered('get_progress', () => invoke<Progress | null>('get_progress', { fileId }));
 
 /** The resume point of a video that is not in the library, by path and size. */
 export const getLooseProgress = (path: string) =>
-  invoke<Progress | null>('get_loose_progress', { path });
+  askUntilAnswered('get_loose_progress', () => invoke<Progress | null>('get_loose_progress', { path }));
 
 export const saveLooseProgress = (path: string, positionSecs: number, durationSecs: number | null) =>
   invoke<void>('save_loose_progress', { path, positionSecs, durationSecs });
@@ -267,11 +270,13 @@ export const firstUnwatchedEpisode = (titleId: number) =>
   invoke<EpisodeRef | null>('first_unwatched_episode', { titleId });
 
 export const getTitlePrefs = (titleId: number) =>
-  invoke<TitlePrefs>('get_title_prefs', { titleId });
+  askUntilAnswered('get_title_prefs', () => invoke<TitlePrefs>('get_title_prefs', { titleId }));
 
 /** The language a film or show was made in (TMDB's code), when known. */
 export const originalLanguageOf = (titleId: number) =>
-  invoke<string | null>('get_original_language', { titleId });
+  askUntilAnswered('get_original_language', () =>
+    invoke<string | null>('get_original_language', { titleId })
+  );
 
 export const setTitlePrefs = (titleId: number, prefs: TitlePrefs) =>
   invoke<void>('set_title_prefs', { titleId, prefs });

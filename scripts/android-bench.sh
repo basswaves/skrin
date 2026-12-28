@@ -35,6 +35,7 @@
 #                                             start [N] (N cold starts, timed; 5)
 #                                             blankstart (unpainted page, restart by remote; emulator only)
 #                                             loststart (each message the start waits for lost once)
+#                                             lostfilm (each message a film's start waits for lost once)
 #                                             hungstart (one lost for good: words, then Restart Skrin; emulator only)
 #                                             reconfig (screen density and text size change mid-film)
 #                                             broken (a film cut short, and one damaged in the middle)
@@ -1231,6 +1232,32 @@ check_loststart() {
   done
 }
 
+# The same for a film: each message its start waits for lost once (media3.ts). It must play, and the
+# page must hear it: the clock it shows is the player's only when the listener is there.
+check_lostfilm() {
+  local row cmd a b lost before shown opens
+  copy_ready
+  row="$(kit_file "Kit Clip")"; [ -n "$row" ] || { fail "lostfilm: no clip in the library"; return; }
+  for cmd in get_progress subtitle_files 'plugin:media3|register_listener#playback' 'plugin:media3|open' 'plugin:media3|set_paused'; do
+    page lose "$cmd" once >/dev/null
+    wait_page "window.__kinemaSelfTest && window.__kinemaSelfTest.screen && document.querySelector('.top-nav')" 40 || { fail "lostfilm: no Home with $cmd to lose"; continue; }
+    sleep 2
+    before="$(page eval 'window.kitLost')"
+    open_film "$row" || { fail "lostfilm: $cmd lost, no first frame"; leave_film; continue; }
+    lost=$(( $(page eval 'window.kitLost') - before ))
+    sleep 4; a="$(position)"
+    # The page's own clock, drawn from what it heard, not asked for; a key brings the controls up.
+    page keys ArrowDown >/dev/null; sleep 1
+    shown="$(page eval "document.querySelector('.player-time')?.textContent ?? 'none'")"
+    sleep 3; b="$(position)"
+    opens="$(dev_q logcat -d -s KinemaPerf:I | grep -c 'event=open' || true)"
+    if [ "$lost" = 1 ] && [ "${b:-0}" -gt "${a:-0}" ] && [ "$shown" != none ] && [ "$shown" != "--:--" ] && [ "$shown" != "0:00" ]; then
+      pass "lostfilm: $cmd lost, the film plays ($a s, then $b s) and the page shows $shown; opened $opens times"
+    else fail "lostfilm: $cmd (lost: $lost), at ${a:-?} s then ${b:-?} s, the page shows $shown, opened $opens times"; fi
+    leave_film
+  done
+}
+
 # A start that hangs with its words up: they are a picture, and Restart Skrin must come all
 # the same, once nothing has been heard for a while (OpeningPage.kt), and not before.
 check_hungstart() {
@@ -1441,7 +1468,7 @@ check_webview() {
 
 kit_check() {
   local name="${1:-}" started; started="$(date +%s)"
-  [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|blankstart|loststart|hungstart|deaddrive|reconfig|netdrop|broken|all|nightly"
+  [ -n "$name" ] || die "check play|subtitles|sublift|keepon|resume|seeks|walk|scan|webview|start|slowstart|blankstart|loststart|lostfilm|hungstart|deaddrive|reconfig|netdrop|broken|all|nightly"
   export adb_limit=300 # seconds
   need_tv_free "a check runs: films, keys, and the screen going dark"
   is_real_device || keep_memory_down "$(tv_of_serial "$(serial)")"
@@ -1462,7 +1489,7 @@ kit_check() {
     broken) check_broken ;;
     start) check_start "${2:-5}" ;;
     scan) check_scan "${2:-8000}" ;;
-    play|subtitles|sublift|keepon|resume|seeks|walk|webview|reconfig|netdrop) [ "$name" = play ] || [ "$name" = webview ] || [ -n "$(lib_query "select 1 from media_files where path like '%/kit/%' limit 1")" ] || lib_prepare clips >/dev/null; "check_$name" ;;
+    play|subtitles|sublift|keepon|resume|seeks|walk|webview|reconfig|netdrop|lostfilm) [ "$name" = play ] || [ "$name" = webview ] || [ -n "$(lib_query "select 1 from media_files where path like '%/kit/%' limit 1")" ] || lib_prepare clips >/dev/null; "check_$name" ;;
     *) die "no check called $name" ;;
   esac
   echo "check $name: $passed passed, $failed failed, $(( $(date +%s) - started )) s; photos in $(win_path "$shots")"

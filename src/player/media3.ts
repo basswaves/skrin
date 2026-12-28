@@ -8,6 +8,7 @@
  * output check, the track internals) have no Media3 counterpart here yet.
  */
 import { addPluginListener, invoke } from '@tauri-apps/api/core';
+import { askUntilAnswered, THIS_PAGE } from '../askAgain';
 import type { PlaybackEvent, Track } from './engine';
 import type { Film, Screen } from './displayMode';
 import { givenTitle, type SubtitleFile } from './subtitlesBeside';
@@ -29,6 +30,34 @@ const call = <T = void>(command: string, args?: Record<string, unknown>) =>
     throw inWords(e);
   });
 
+/**
+ * A command that may be asked twice, asked again until it is answered: an
+ * answer can be lost on Android, and a film's start waits for each of these
+ * (GOTCHAS, "One lost answer…").
+ */
+const sure = <T = void>(command: string, args?: Record<string, unknown>, firstWait?: number) =>
+  askUntilAnswered(`media3: ${command}`, () => call<T>(command, args), firstWait);
+
+/** Reading a folder on a drive that has gone to sleep takes this long by itself. */
+const DRIVE_WAIT_MS = 6_000;
+/** The plugin itself answers `set_mode` after six seconds at the latest. */
+const MODE_WAIT_MS = 8_000;
+
+/** The film asked for last, or none: a repeat never reaches into the next one. */
+let film = 0;
+/** What each of these was last set to: a repeat says that, not what it said first. */
+const wishes = new Map<string, Record<string, unknown>>();
+
+/** Something set for good or for the film that is open, sent again until it is answered. */
+function set(command: string, args: Record<string, unknown>, name = command, ofFilm = false): Promise<void> {
+  const mine = film;
+  wishes.set(name, args);
+  return askUntilAnswered(`media3: ${command}`, async () => {
+    if (ofFilm && mine !== film) return;
+    await call(command, wishes.get(name));
+  });
+}
+
 /** Everyone listening now; the one plugin listener below hands each event to all of them. */
 const handlers = new Set<(event: PlaybackEvent) => void>();
 let attached: Promise<unknown> | null = null;
@@ -38,10 +67,20 @@ let attached: Promise<unknown> | null = null;
  * never lets go of one: `unregister()` only tells the plugin to stop, while
  * the page's callback and the core's Channel stay registered for good, so a
  * listener per film would leave one more behind for every film played.
+ *
+ * Asked for again when no answer comes. If only the answer was lost, both
+ * listeners are there and each hears everything, so the first one that hears
+ * anything is the one listened to.
  */
 function attach(): Promise<unknown> {
-  attached ??= addPluginListener<PlaybackEvent>('media3', 'playback', (event) => {
-    for (const handle of [...handlers]) handle(event);
+  let made = 0;
+  let heard: number | null = null;
+  attached ??= askUntilAnswered('media3: listening', () => {
+    const mine = ++made;
+    return addPluginListener<PlaybackEvent>('media3', 'playback', (event) => {
+      heard ??= mine;
+      if (heard === mine) for (const handle of [...handlers]) handle(event);
+    });
   }).catch((e: unknown) => {
     attached = null; // not made; the next listen tries again
     throw e;
@@ -61,7 +100,9 @@ export async function listen(handle: (event: PlaybackEvent) => void): Promise<()
  */
 const isShare = (path: string) => /^smb:/i.test(path);
 const readable = (path: string) =>
-  isShare(path) ? invoke<string>('stream_address', { path }) : Promise.resolve(path);
+  isShare(path)
+    ? askUntilAnswered('media3: stream_address', () => invoke<string>('stream_address', { path }))
+    : Promise.resolve(path);
 
 /**
  * Open a film, with the subtitle files beside it: Media3 takes them only as
@@ -73,7 +114,11 @@ const readable = (path: string) =>
  * film is chosen meanwhile, and the film is then not opened: it would play
  * behind Home, or over the newer one. An `open` already sent needs no such
  * care: Tauri hands the plugin its calls one after another, so a `stop` sent
- * later closes it.
+ * later closes it. One whose answer is lost is sent again only while it is
+ * wanted, and the plugin knows it by `ask` if it had come through after all.
+ *
+ * The listener comes first: what Media3 says of a film nobody listened to
+ * is not said again.
  */
 export async function open(
   path: string,
@@ -81,9 +126,16 @@ export async function open(
   share: number | null,
   wanted: () => boolean
 ): Promise<void> {
+  const ask = `${THIS_PAGE}-${++film}`;
+  await attach().catch((e: unknown) => console.warn('media3: opened with nobody listening', e));
+  if (!wanted()) return;
   const url = isShare(path) ? await readable(path) : null;
   if (!wanted()) return;
-  const found = await invoke<SubtitleFile[]>('subtitle_files', { path }).catch((e) => {
+  const found = await askUntilAnswered(
+    'media3: subtitle_files',
+    () => invoke<SubtitleFile[]>('subtitle_files', { path }),
+    DRIVE_WAIT_MS
+  ).catch((e) => {
     console.warn('media3: subtitle files beside the film not looked for', e);
     return [];
   });
@@ -98,7 +150,9 @@ export async function open(
     }))
   );
   if (!wanted()) return;
-  return call('open', { path, start, startShare: share, url, subtitles });
+  return askUntilAnswered('media3: open', async () => {
+    if (wanted()) await call('open', { path, start, startShare: share, url, subtitles, ask });
+  });
 }
 
 /**
@@ -107,22 +161,26 @@ export async function open(
  */
 export const addSubtitle = (path: string, language: string, label: string) =>
   call('add_subtitle', { uri: path, language, label });
-export const stop = () => call('stop');
-export const setPaused = (paused: boolean) => call('set_paused', { paused });
+export function stop(): Promise<void> {
+  film += 1;
+  return set('stop', {}, 'stop', true);
+}
+export const setPaused = (paused: boolean) => set('set_paused', { paused });
 export const seek = (seconds: number, relative: boolean, quick = false) =>
   call('seek', { seconds, relative, quick });
 /** 0–100, on the same curve as mpv's; kept by the plugin across files. */
-export const setVolume = (level: number) => call('set_volume', { level });
-export const setMuted = (muted: boolean) => call('set_muted', { muted });
+export const setVolume = (level: number) => set('set_volume', { level });
+export const setMuted = (muted: boolean) => set('set_muted', { muted });
 
 /** The open file's tracks, already in Skrin's terms (FFmpeg's format names). */
-export const tracks = () => call<{ tracks: Track[] }>('tracks').then((r) => r.tracks);
+export const tracks = () => sure<{ tracks: Track[] }>('tracks').then((r) => r.tracks);
 /** Answers once Media3 has made the choice, so tracks read after it say so. */
-export const selectTrack = (kind: 'audio' | 'sub', id: number) => call('select_track', { kind, id });
-export const showSubtitles = (visible: boolean) => call('show_subtitles', { visible });
-export const setSubtitleBox = (box: boolean) => call('set_subtitle_box', { box });
+export const selectTrack = (kind: 'audio' | 'sub', id: number) =>
+  set('select_track', { kind, id }, `select_track ${kind}`, true);
+export const showSubtitles = (visible: boolean) => set('show_subtitles', { visible });
+export const setSubtitleBox = (box: boolean) => set('set_subtitle_box', { box });
 /** The subtitle layer moved up by this share of its height, 0–1 (GitHub #32). */
-export const setSubtitleLift = (share: number) => call('set_subtitle_lift', { share });
+export const setSubtitleLift = (share: number) => set('set_subtitle_lift', { share });
 
 export interface State {
   path: string | null;
@@ -140,7 +198,7 @@ export interface State {
   subtitlesShown: boolean;
 }
 
-export const state = () => call<State>('state');
+export const state = () => sure<State>('state');
 
 /** What Media3 says it is doing, for the details panel (statsMedia3.ts). */
 export interface Facts {
@@ -216,21 +274,21 @@ export interface Facts {
   };
 }
 
-export const facts = () => call<Facts>('facts');
+export const facts = () => sure<Facts>('facts');
 
 /** The screen and the modes Android offers for it. */
-export const screen = () => call<Screen>('screen');
+export const screen = () => sure<Screen>('screen');
 /** Ask Android for a mode; answers with the mode the screen is in after. */
 export const setMode = (width: number, height: number, rate: number) =>
-  call<{ width: number; height: number; hz: number; rate: number }>('set_mode', {
-    width,
-    height,
-    rate,
-  });
+  sure<{ width: number; height: number; hz: number; rate: number }>(
+    'set_mode',
+    { width, height, rate },
+    MODE_WAIT_MS
+  );
 export const restoreMode = () =>
-  call<{ restored: boolean }>('restore_mode').then((r) => r.restored);
+  sure<{ restored: boolean }>('restore_mode').then((r) => r.restored);
 /** What the TV and the receiver take, as Android reports it. */
-export const output = () => call<SystemOutput>('output');
+export const output = () => sure<SystemOutput>('output');
 
 /**
  * The highest bitrate Android says the device's own video decoders are made
@@ -242,4 +300,4 @@ export interface DecoderLimits {
   avc: number | null;
 }
 
-export const decoderLimits = () => call<DecoderLimits>('decoder_limits');
+export const decoderLimits = () => sure<DecoderLimits>('decoder_limits');

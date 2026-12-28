@@ -8,7 +8,8 @@
 //       press: the focus ring is on an element, on screen, not covered. One line per fault and
 //       a summary. The player part runs only when a film is named: walk PATH
 //   android-page.mjs PORT lose CMD once|always   starts the page again with that message lost,
-//       the first or every one, as Android can lose it (GOTCHAS, "One lost answer…")
+//       the first or every one, as Android can lose it (GOTCHAS, "One lost answer…");
+//       CMD#EVENT for the listener of one event
 const [port, verb, ...args] = process.argv.slice(2);
 
 // A frozen page keeps its socket open and never answers. Exit code 3 says so.
@@ -167,7 +168,7 @@ try {
       Object.defineProperty = function (on, name, what) {
         if (name === 'postMessage' && typeof what?.value === 'function') {
           const real = what.value;
-          what = { ...what, value: (m) => (m.cmd === ${JSON.stringify(cmd)} && (${how === 'always'} || !window.kitLost) ? void window.kitLost++ : real(m)) };
+          what = { ...what, value: (m) => ([m.cmd, m.cmd + '#' + m.payload?.event].includes(${JSON.stringify(cmd)}) && (${how === 'always'} || !window.kitLost) ? void window.kitLost++ : real(m)) };
         }
         return define.call(this, on, name, what);
       }; })()`;

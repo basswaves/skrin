@@ -90,4 +90,38 @@ for (const lost of ['question', 'answer']) {
       expect(await shown()).not.toContain('Example Saga');
     });
   }
+
+  // Android's player: what a film's start waits for (media3.ts). The clock on the controls
+  // moves only when the page hears the player, and the film is opened once.
+  for (const cmd of [
+    'get_progress',
+    'subtitle_files',
+    'plugin:media3|register_listener#playback',
+    'plugin:media3|open',
+    'plugin:media3|state',
+    'plugin:media3|screen',
+    'plugin:media3|set_mode',
+    'plugin:media3|set_paused',
+    'plugin:media3|tracks',
+  ]) {
+    test(`${lost} lost, ${cmd}: a film on Android plays, and the page hears it`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-10-02T12:00:00'));
+      await start(page, cmd, { kinemaMockSystem: 'android' });
+      await expect.poll(() => page.evaluate(() => document.querySelector('.focused')?.textContent ?? '')).toContain('Play');
+      await page.clock.setSystemTime(new Date('2026-10-02T12:00:00'));
+      await page.keyboard.press('Enter');
+      await expect(page.locator('.player')).toBeAttached();
+      await wasLost(page, cmd);
+      // The clock stands still while the controls are away, so a key brings them back.
+      await expect(async () => {
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator('.player-time').first()).toHaveText(/^0:(0[3-9]|[1-5])/, { timeout: 1_000 });
+      }).toPass({ timeout: 25_000 });
+      const fake = await page.evaluate(() => {
+        const f = (window as unknown as { __fakeMedia3: { path: string | null; wantPlaying: boolean; commands: { name: string }[] } }).__fakeMedia3;
+        return { path: f.path, playing: f.wantPlaying, opens: f.commands.filter((c) => c.name === 'open').length };
+      });
+      expect(fake).toEqual({ path: expect.stringContaining('Example Film') as unknown, playing: true, opens: 1 });
+    });
+  }
 }

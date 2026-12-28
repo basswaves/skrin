@@ -92,6 +92,8 @@ class OpenArgs {
   var startShare: Double? = null
   /** Subtitle files of its own beside the film, found by the core (subtitle_files.rs). */
   var subtitles: Array<SubtitleArg> = arrayOf()
+  /** This one asking, by a name of its own: the same again means its answer was lost. */
+  var ask: String? = null
 }
 
 /** A subtitle file, beside the film or fetched, as `open` and `add_subtitle` take one. */
@@ -281,6 +283,8 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
    * next film is not refused the same way first.
    */
   private var smallSoundBuffer = false
+  /** The `ask` of the last film opened. */
+  private var lastAsk: String? = null
   /** The film's picture, once Media3 has chosen its video track and its frame rate is known or given up on. */
   private var video: JSObject? = null
   /** The chosen video track's format, for `video`. */
@@ -1276,6 +1280,12 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
   fun open(invoke: Invoke) {
     val args = invoke.parseArgs(OpenArgs::class.java)
     main.post {
+      // Its answer was lost on the way and the page asks again: it is open already.
+      if (args.ask != null && args.ask == lastAsk) {
+        Say.i("Kinema", "media3: asked twice to open the same film; it is open")
+        invoke.resolve()
+        return@post
+      }
       try {
         // Each file starts with the sound played as Android says it can, and its index used.
         if (audioStep != 0 || withoutIndex) {
@@ -1335,6 +1345,7 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
         lastPosition = -1
         main.removeCallbacks(ticker)
         main.post(ticker)
+        lastAsk = args.ask
         invoke.resolve()
       } catch (e: Exception) {
         invoke.reject(e.message ?: e.toString())

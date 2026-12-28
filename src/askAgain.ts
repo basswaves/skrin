@@ -7,7 +7,8 @@
  * the same page the same answer again (`THIS_PAGE`).
  */
 
-/** Unanswered for this long, it is asked for again; each wait is twice the last, up to a minute. */
+/** Unanswered for this long, it is asked for again; each wait is twice the last, up to a minute.
+ * What may take longer by itself (a drive waking up, a screen changing mode) brings its own. */
 const FIRST_WAIT_MS = 2_000;
 const LONGEST_WAIT_MS = 60_000;
 
@@ -18,7 +19,11 @@ const LONGEST_WAIT_MS = 60_000;
 export const THIS_PAGE = `${Date.now()}-${Math.random()}`;
 
 /** The first answer to come, or the first refusal. `what` is for the log. */
-export function askUntilAnswered<T>(what: string, ask: () => Promise<T>): Promise<T> {
+export function askUntilAnswered<T>(
+  what: string,
+  ask: () => Promise<T>,
+  firstWait = FIRST_WAIT_MS
+): Promise<T> {
   return new Promise((answer, refuse) => {
     let timer: ReturnType<typeof setTimeout>;
     const over = () => clearTimeout(timer);
@@ -38,7 +43,7 @@ export function askUntilAnswered<T>(what: string, ask: () => Promise<T>): Promis
         askFor(Math.min(wait * 2, LONGEST_WAIT_MS));
       }, wait);
     };
-    askFor(FIRST_WAIT_MS);
+    askFor(firstWait);
   });
 }
 

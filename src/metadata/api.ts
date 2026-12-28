@@ -1,6 +1,7 @@
 /** Typed wrappers around the Rust metadata and settings commands. */
 import type { Placement } from '../library/placing';
 import { invoke } from '@tauri-apps/api/core';
+import { askUntilAnswered } from '../askAgain';
 import type { MediaFile } from '../library/api';
 import type { EpisodeMetadata, TitleMetadata } from './providers';
 
@@ -40,7 +41,9 @@ export interface TrailerTarget {
   kind: string;
 }
 
-export const getSetting = (key: string) => invoke<string | null>('get_setting', { key });
+/** Asked again when no answer comes: a film's start reads settings on its way (GOTCHAS). */
+export const getSetting = (key: string) =>
+  askUntilAnswered(`setting ${key}`, () => invoke<string | null>('get_setting', { key }));
 
 export const setSetting = (key: string, value: string) =>
   invoke<void>('set_setting', { key, value });

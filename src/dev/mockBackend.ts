@@ -65,14 +65,16 @@ export const mockHandlersForTests: Readonly<Record<string, Handler>> = handlers;
 /**
  * `kinemaMockLose`, "question:list_profiles answer:page_recovery": the first of
  * each is lost, as Android can lose one (GOTCHAS, "One lost answer…"). A lost
- * question never reaches the handler; a lost answer has been given.
+ * question never reaches the handler; a lost answer has been given. A listener is
+ * named with its event, `question:plugin:media3|register_listener#playback`.
  */
 const toLose = ((typeof localStorage !== 'undefined' && localStorage.getItem('kinemaMockLose')) || '')
   .split(' ')
   .filter(Boolean);
 
-function losing(cmd: string): 'question' | 'answer' | null {
-  const at = toLose.findIndex((l) => l.slice(l.indexOf(':') + 1) === cmd);
+function losing(cmd: string, payload: Args | undefined): 'question' | 'answer' | null {
+  const named = [cmd, `${cmd}#${String(payload?.event)}`];
+  const at = toLose.findIndex((l) => named.includes(l.slice(l.indexOf(':') + 1)));
   if (at < 0) return null;
   const [lost] = toLose.splice(at, 1);
   (window as unknown as { __mockLost?: string[] }).__mockLost = [
@@ -91,7 +93,7 @@ export function installMockBackend(): void {
       // would otherwise look like the UI simply not doing anything.
       throw new Error(`mock backend: no handler for ${cmd}`);
     }
-    const lost = losing(cmd);
+    const lost = losing(cmd, payload as Args | undefined);
     if (lost === 'question') return new Promise<never>(() => undefined);
     const answer = handler((payload ?? {}) as Args);
     return lost === 'answer' ? new Promise<never>(() => undefined) : answer;
