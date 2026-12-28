@@ -21,7 +21,8 @@
 //! The row by path stays: it is how a place is known to be for these bytes
 //! (`playback::progress`). "Not watched" by hand deletes both.
 
-use crate::playback::{kept_for, short_of_runtime, store_progress, MIN_RESUME_SECS};
+use crate::history::TitlesById;
+use crate::playback::{kept_for, short_of_runtime, store_progress, Kept, KeptPlaces, MIN_RESUME_SECS};
 use crate::profiles::{current, folder_allowed};
 use rusqlite::{named_params, params, Connection, OptionalExtension};
 use std::collections::HashMap;
@@ -101,35 +102,69 @@ fn take_later(conn: &Connection, path: Option<&str>) -> rusqlite::Result<usize> 
     take(conn, &files)
 }
 
+/// From this many files on, places and titles are read once for all of them.
+const MANY: usize = 20;
+
 /// Each of `files` takes the later place kept by its path, if there is one, for
 /// the current profile.
 pub fn take(conn: &Connection, files: &[i64]) -> rusqlite::Result<usize> {
     if cfg!(target_os = "android") {
         return Ok(0);
     }
-    let mut taken = 0;
+    // Most files have none, and are only looked at.
+    let mut with_place = Vec::new();
+    let all = if files.len() > MANY { Some(KeptPlaces::read(conn, None)?) } else { None };
     for &file_id in files {
-        // Most files have none, and are only looked at.
-        if kept_for(conn, file_id)?.is_none() {
-            continue;
+        let kept = match &all {
+            Some(all) => all.of_file(conn, file_id)?,
+            None => kept_for(conn, file_id)?,
+        };
+        with_place.extend(kept.map(|kept| (file_id, kept)));
+    }
+    if with_place.is_empty() {
+        return Ok(0);
+    }
+    // This runs before the first picture, too, so many at once must be quick:
+    // the titles read once, and one write to the disk instead of one each.
+    let titles = if with_place.len() > MANY { Some(TitlesById::read(conn)?) } else { None };
+    let own = conn.is_autocommit();
+    if own {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+    }
+    let taken = take_each(conn, &with_place, titles.as_ref());
+    if own {
+        // What was taken before one failed is whole, and is kept.
+        if let Err(e) = conn.execute_batch("COMMIT") {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(e);
         }
-        // The place and the history together, or neither.
-        let own = conn.is_autocommit();
-        conn.execute_batch(if own { "BEGIN IMMEDIATE" } else { "SAVEPOINT kept_place" })?;
-        let done = take_one(conn, file_id);
-        conn.execute_batch(match (&done, own) {
-            (Ok(_), true) => "COMMIT",
-            (Ok(_), false) => "RELEASE kept_place",
-            (Err(_), true) => "ROLLBACK",
-            (Err(_), false) => "ROLLBACK TO kept_place; RELEASE kept_place",
+    }
+    taken
+}
+
+/// Each place and its history together, or neither.
+fn take_each(conn: &Connection, files: &[(i64, Kept)], titles: Option<&TitlesById>) -> rusqlite::Result<usize> {
+    let mut taken = 0;
+    for (file_id, kept) in files {
+        conn.execute_batch("SAVEPOINT kept_place")?;
+        let done = take_one(conn, *file_id, kept, titles);
+        conn.execute_batch(match done {
+            Ok(_) => "RELEASE kept_place",
+            Err(_) => "ROLLBACK TO kept_place; RELEASE kept_place",
         })?;
         taken += done? as usize;
     }
     Ok(taken)
 }
 
-fn take_one(conn: &Connection, file_id: i64) -> rusqlite::Result<bool> {
-    let Some(kept) = kept_for(conn, file_id)? else { return Ok(false) };
+/// `kept` as read a moment ago. Had a later one been saved by path since, that
+/// save took it (`take_path`), and here the later of the two still wins.
+fn take_one(
+    conn: &Connection,
+    file_id: i64,
+    kept: &Kept,
+    titles: Option<&TitlesById>,
+) -> rusqlite::Result<bool> {
     let may: bool = conn.query_row(
         &format!("SELECT EXISTS (SELECT 1 FROM media_files m WHERE m.id = :file AND {MAY_TAKE})"),
         named_params! { ":file": file_id, ":profile": current() },
@@ -166,7 +201,7 @@ fn take_one(conn: &Connection, file_id: i64) -> rusqlite::Result<bool> {
         return Ok(false);
     }
     store_progress(conn, file_id, kept.position_secs, kept.duration_secs, completed, kept.updated_at)?;
-    crate::history::remember_quietly(conn, file_id)?;
+    crate::history::remember_quietly(conn, file_id, titles)?;
     Ok(true)
 }
 

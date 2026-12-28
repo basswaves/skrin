@@ -212,7 +212,12 @@ fn a_save_by_path_reaches_the_file_the_library_has() {
 #[test]
 #[ignore = "a measurement"]
 fn ten_thousand_files() {
-    let mut conn = library();
+    // On disk, as the start has it: every place is a write of its own.
+    let dir = std::env::temp_dir().join(format!("skrin-kept-places-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    library().execute("VACUUM INTO ?1", [dir.join("library.db").to_str().unwrap()]).unwrap();
+    let mut conn = crate::db::open(&dir.join("library.db")).unwrap();
     let tx = conn.transaction().unwrap();
     for i in 100..10_100_i64 {
         tx.execute(
@@ -248,4 +253,6 @@ fn ten_thousand_files() {
     timed("a save by path", &|| take_path(&conn, "D:/Films/f200.mkv").unwrap());
     timed("restore of 1000 files", &|| crate::history::restore(&conn, &(5_000..6_000).collect::<Vec<_>>()).unwrap());
     timed("Continue Watching after", &|| continue_list(&conn, "x", 20).unwrap().len());
+    drop(conn);
+    let _ = std::fs::remove_dir_all(&dir);
 }

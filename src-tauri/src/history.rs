@@ -50,6 +50,7 @@
 //! only their own `playback_state`, as before.
 
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::HashMap;
 
 /// What one file shows: a film, or one episode of a series. A file holding
 /// `S01E01E02` shows two.
@@ -204,36 +205,93 @@ fn set_own_state(conn: &Connection, file_id: i64, state: State) -> rusqlite::Res
     Ok(())
 }
 
+/// Every title by each id it has. Finding an item's titles in the table is a
+/// pass over all of them: nothing for one file, 1.3 s for a thousand in a
+/// library of ten thousand. Work on many files reads them once, into this. Good
+/// only while no title is added or matched anew.
+pub struct TitlesById(HashMap<(String, &'static str, String), Vec<i64>>);
+
+impl TitlesById {
+    pub fn read(conn: &Connection) -> rusqlite::Result<Self> {
+        let mut by_id: HashMap<_, Vec<i64>> = HashMap::new();
+        let mut stmt = conn.prepare("SELECT id, kind, imdb_id, tmdb_id, provider, provider_id FROM titles")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let (id, kind): (i64, String) = (r.get(0)?, r.get(1)?);
+            let provider: String = r.get(4)?;
+            let own = format!("{provider}\n{}", r.get::<_, String>(5)?);
+            for (which, value) in [("imdb", r.get(2)?), ("tmdb", r.get(3)?), ("own", Some(own))] {
+                if let Some(value) = value {
+                    by_id.entry((kind.clone(), which, value)).or_default().push(id);
+                }
+            }
+        }
+        Ok(Self(by_id))
+    }
+
+    fn of(&self, item: &Item) -> Vec<i64> {
+        let own = format!("{}\n{}", item.provider, item.provider_id);
+        [("imdb", item.imdb_id.clone()), ("tmdb", item.tmdb_id.clone()), ("own", Some(own))]
+            .into_iter()
+            .filter_map(|(which, value)| self.0.get(&(item.kind.clone(), which, value?)))
+            .flatten()
+            .copied()
+            .collect()
+    }
+}
+
+/// The titles that are an item's, by any id they share.
+fn titles_of(conn: &Connection, item: &Item) -> rusqlite::Result<Vec<i64>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM titles
+          WHERE kind = :kind
+            AND ((:imdb IS NOT NULL AND imdb_id = :imdb)
+              OR (:tmdb IS NOT NULL AND tmdb_id = :tmdb)
+              OR (provider = :provider AND provider_id = :provider_id))",
+    )?;
+    let ids = stmt.query_map(
+        rusqlite::named_params! {
+            ":kind": item.kind, ":imdb": item.imdb_id, ":tmdb": item.tmdb_id,
+            ":provider": item.provider, ":provider_id": item.provider_id,
+        },
+        |r| r.get(0),
+    )?;
+    ids.collect()
+}
+
 /// Other present or missing files showing any of the same items — the other
 /// copies of this episode or film.
-fn copies_of(conn: &Connection, file_id: i64, items: &[Item]) -> rusqlite::Result<Vec<i64>> {
-    let mut stmt = conn.prepare(
-        "SELECT m.id FROM media_files m
-           JOIN titles t ON t.id = m.title_id
-          WHERE m.id <> :file AND t.kind = :kind
-            AND ((:imdb IS NOT NULL AND t.imdb_id = :imdb)
-              OR (:tmdb IS NOT NULL AND t.tmdb_id = :tmdb)
-              OR (t.provider = :provider AND t.provider_id = :provider_id))
+fn copies_of(
+    conn: &Connection,
+    file_id: i64,
+    items: &[Item],
+    titles: Option<&TitlesById>,
+) -> rusqlite::Result<Vec<i64>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM media_files
+          WHERE title_id = :title AND id <> :file
             AND (:season IS NULL
-              OR (m.parsed_season = :season
-                  AND :episode BETWEEN m.parsed_episode
-                                   AND COALESCE(m.parsed_episode_last, m.parsed_episode)))",
+              OR (parsed_season = :season
+                  AND :episode BETWEEN parsed_episode AND COALESCE(parsed_episode_last, parsed_episode)))",
     )?;
     let mut found = Vec::new();
     for item in items {
-        let ids = stmt.query_map(
-            rusqlite::named_params! {
-                ":file": file_id, ":kind": item.kind,
-                ":imdb": item.imdb_id, ":tmdb": item.tmdb_id,
-                ":provider": item.provider, ":provider_id": item.provider_id,
-                ":season": item.season, ":episode": item.episode,
-            },
-            |r| r.get::<_, i64>(0),
-        )?;
-        for id in ids {
-            let id = id?;
-            if !found.contains(&id) {
-                found.push(id);
+        let same = match titles {
+            Some(titles) => titles.of(item),
+            None => titles_of(conn, item)?,
+        };
+        for title in same {
+            let ids = stmt.query_map(
+                rusqlite::named_params! {
+                    ":title": title, ":file": file_id, ":season": item.season, ":episode": item.episode,
+                },
+                |r| r.get::<_, i64>(0),
+            )?;
+            for id in ids {
+                let id = id?;
+                if !found.contains(&id) {
+                    found.push(id);
+                }
             }
         }
     }
@@ -255,16 +313,22 @@ fn copies_of(conn: &Connection, file_id: i64, items: &[Item]) -> rusqlite::Resul
 /// Only the change counts: saving progress again on something already
 /// watched queues nothing, and un-watching sends nothing either way.
 pub fn remember(conn: &Connection, file_id: i64) -> rusqlite::Result<usize> {
-    remember_state(conn, file_id, true)
+    remember_state(conn, file_id, true, None)
 }
 
 /// [`remember`] for what was watched before now and is only written down now
-/// (`kept_places.rs`): nothing is queued, now or at the next save.
-pub fn remember_quietly(conn: &Connection, file_id: i64) -> rusqlite::Result<()> {
-    remember_state(conn, file_id, false).map(|_| ())
+/// (`kept_places.rs`): nothing is queued, now or at the next save. `titles`
+/// when there are many files to do.
+pub fn remember_quietly(conn: &Connection, file_id: i64, titles: Option<&TitlesById>) -> rusqlite::Result<()> {
+    remember_state(conn, file_id, false, titles).map(|_| ())
 }
 
-fn remember_state(conn: &Connection, file_id: i64, news: bool) -> rusqlite::Result<usize> {
+fn remember_state(
+    conn: &Connection,
+    file_id: i64,
+    news: bool,
+    titles: Option<&TitlesById>,
+) -> rusqlite::Result<usize> {
     let items = items_of(conn, file_id)?;
     if items.is_empty() {
         return Ok(0);
@@ -320,7 +384,7 @@ fn remember_state(conn: &Connection, file_id: i64, news: bool) -> rusqlite::Resu
         }
     }
 
-    for copy in copies_of(conn, file_id, &items)? {
+    for copy in copies_of(conn, file_id, &items, titles)? {
         match state {
             Some(s) => set_own_state(conn, copy, s)?,
             None => {
@@ -531,7 +595,7 @@ pub fn merge_skrin(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
 /// there is none, and a watch only sets the tick, marked undated.
 fn merge_undated(conn: &Connection, c: &Carried) -> rusqlite::Result<Merged> {
     let item = item_of(c);
-    let copies = copies_of(conn, 0, std::slice::from_ref(&item))?;
+    let copies = copies_of(conn, 0, std::slice::from_ref(&item), None)?;
     let existing = find(conn, &item)?;
     if existing.is_some_and(|(_, s)| s.completed) {
         return Ok(Merged::Kept);
@@ -632,7 +696,7 @@ fn merge_history(conn: &Connection, c: &Carried, skrin: bool) -> rusqlite::Resul
     // A place can be newer on the file alone: Trakt's are, until it is played
     // here. It stays, and the tick goes with it, as in `merge_undated`.
     if c.completed && !existing.is_some_and(|(_, s)| s.completed) {
-        let copies = copies_of(conn, 0, std::slice::from_ref(&item))?;
+        let copies = copies_of(conn, 0, std::slice::from_ref(&item), None)?;
         let mut newest: Option<State> = None;
         for &copy in &copies {
             if let Some(s) = own_state(conn, copy)?.filter(|s| newest.is_none_or(|n| s.updated_at > n.updated_at)) {
@@ -694,7 +758,7 @@ fn merge_history(conn: &Connection, c: &Carried, skrin: bool) -> rusqlite::Resul
         None => insert(conn, &item, c, position, at)?,
     }
     // Every copy in the library; file ids start at 1, so 0 excludes none.
-    let copies = copies_of(conn, 0, std::slice::from_ref(&item))?;
+    let copies = copies_of(conn, 0, std::slice::from_ref(&item), None)?;
     restore_here(conn, &copies)?;
     Ok(outcome)
 }
@@ -990,6 +1054,31 @@ mod tests {
         remember(&conn, 2).unwrap(); // marked unwatched on copy 2
         assert_eq!(state(&conn, 1), None, "un-watching is the episode's too");
         assert!(restore(&conn, &[1, 2]).unwrap() == 0, "and nothing brings it back");
+    }
+
+    /// The titles read once for many files are the ones the table gives, by
+    /// each id, and never the other kind's of the same number.
+    #[test]
+    fn titles_read_once_are_the_same_titles() {
+        let conn = library();
+        conn.execute_batch(
+            "INSERT INTO titles (id, kind, title, provider, provider_id, imdb_id, tmdb_id, fetched_at) VALUES
+                 (71, 'movie', 'A', 'tmdb', '71', 'tt71', '71', 0), (72, 'movie', 'A', 'tvmaze', '9', 'tt71', NULL, 0),
+                 (73, 'movie', 'A', 'omdb', 'x', '', '71', 0), (74, 'series', 'A', 'tmdb', '71', 'tt71', '71', 0),
+                 (75, 'movie', 'B', 'omdb', '71', '', NULL, 0);",
+        )
+        .unwrap();
+        let all = TitlesById::read(&conn).unwrap();
+        for (title, same) in [(71, vec![71, 72, 73]), (72, vec![71, 72]), (73, vec![71, 73]), (74, vec![74]), (75, vec![75])] {
+            file(&conn, 100 + title, Some(title), 1, 1);
+            let item = items_of(&conn, 100 + title).unwrap().remove(0);
+            let mut once = all.of(&item);
+            once.sort();
+            once.dedup();
+            let mut asked = titles_of(&conn, &item).unwrap();
+            asked.sort();
+            assert_eq!((once, asked), (same.clone(), same));
+        }
     }
 
     /// S01E01E02 in one file is both episodes; a lone E02 found later is

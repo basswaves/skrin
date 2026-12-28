@@ -515,19 +515,19 @@ pub async fn get_loose_progress(
     .await
 }
 
-/// The current profile's rows for `path` (of `size`, if given), the newest first, however each was
+/// The current profile's rows for `path`, the newest first, however each was
 /// written: the library may have `D:\/Films\a.mkv` (library.rs) where
 /// "Open with" gave `D:\Films\a.mkv`.
-fn loose_rows(conn: &rusqlite::Connection, path: &str, size: Option<i64>) -> rusqlite::Result<Vec<i64>> {
+fn loose_rows(conn: &rusqlite::Connection, path: &str) -> rusqlite::Result<Vec<i64>> {
     let name = crate::library::name_here(path);
     let wanted = crate::library::comparable_here(path);
     let mut stmt = conn.prepare_cached(
         "SELECT rowid, path FROM loose_playback
-          WHERE profile_id = ?1 AND (?4 IS NULL OR size = ?4)
+          WHERE profile_id = ?1
             AND (path = ?2 OR substr(path, -length(?3)) = ?3 COLLATE NOCASE)
           ORDER BY updated_at DESC, path = ?2 DESC, rowid DESC",
     )?;
-    let kept = stmt.query_map(params![crate::profiles::current(), path, name, size], |r| {
+    let kept = stmt.query_map(params![crate::profiles::current(), path, name], |r| {
         Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
     })?;
     let mut rows = Vec::new();
@@ -567,6 +567,7 @@ pub(crate) fn loose_progress(
 }
 
 /// A place kept by path, for a library file's bytes ([`kept_for`]).
+#[derive(Clone, Copy)]
 pub(crate) struct Kept {
     pub position_secs: f64,
     pub duration_secs: Option<f64>,
@@ -589,34 +590,60 @@ pub(crate) fn kept_for(conn: &rusqlite::Connection, file_id: i64) -> rusqlite::R
     if cfg!(target_os = "android") {
         return Ok(None);
     }
-    let file: Option<(String, i64)> = conn
-        .query_row("SELECT path, size_bytes FROM media_files WHERE id = ?1", [file_id], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .optional()?;
-    let Some((path, size)) = file else { return Ok(None) };
-    for row in loose_rows(conn, &path, Some(size))? {
-        let found = conn
-            .query_row(
-                "SELECT position_secs, duration_secs, completed, updated_at FROM loose_playback
-                  WHERE rowid = ?1 AND size = ?2 AND profile_id = ?3",
-                params![row, size, crate::profiles::current()],
-                |r| {
-                    Ok(Kept {
-                        position_secs: r.get(0)?,
-                        duration_secs: r.get(1)?,
-                        completed: r.get::<_, i64>(2)? != 0,
-                        updated_at: r.get(3)?,
-                        size,
-                    })
-                },
-            )
-            .optional()?;
-        if found.is_some() {
-            return Ok(found);
+    let Some((path, size)) = path_and_size(conn, file_id)? else { return Ok(None) };
+    Ok(KeptPlaces::read(conn, Some(size))?.of(&path, size))
+}
+
+fn path_and_size(conn: &rusqlite::Connection, file_id: i64) -> rusqlite::Result<Option<(String, i64)>> {
+    conn.prepare_cached("SELECT path, size_bytes FROM media_files WHERE id = ?1")?
+        .query_row([file_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+}
+
+/// The current profile's places kept by path, read once: of one size, or all of
+/// them where many files are looked at.
+pub(crate) struct KeptPlaces(std::collections::HashMap<i64, Vec<(String, Kept)>>);
+
+impl KeptPlaces {
+    pub(crate) fn read(conn: &rusqlite::Connection, size: Option<i64>) -> rusqlite::Result<Self> {
+        let mut stmt = conn.prepare_cached(
+            "SELECT path, position_secs, duration_secs, completed, updated_at, size FROM loose_playback
+              WHERE profile_id = ?1 AND (?2 IS NULL OR size = ?2)
+              ORDER BY updated_at DESC, rowid DESC",
+        )?;
+        let mut rows = stmt.query(params![crate::profiles::current(), size])?;
+        let mut by_size = std::collections::HashMap::<_, Vec<_>>::new();
+        while let Some(r) = rows.next()? {
+            let kept = Kept {
+                position_secs: r.get(1)?,
+                duration_secs: r.get(2)?,
+                completed: r.get::<_, i64>(3)? != 0,
+                updated_at: r.get(4)?,
+                size: r.get(5)?,
+            };
+            by_size.entry(kept.size).or_default().push((r.get(0)?, kept));
         }
+        Ok(Self(by_size))
     }
-    Ok(None)
+
+    /// [`kept_for`] for one of many files.
+    pub(crate) fn of_file(&self, conn: &rusqlite::Connection, file_id: i64) -> rusqlite::Result<Option<Kept>> {
+        Ok(path_and_size(conn, file_id)?.and_then(|(path, size)| self.of(&path, size)))
+    }
+
+    /// The place of the file at `path`, the latest first, however the path was
+    /// written ([`loose_rows`]); of two as late, the one written the same.
+    pub(crate) fn of(&self, path: &str, size: i64) -> Option<Kept> {
+        let places = self.0.get(&size)?;
+        // A share's address off Windows is written one way only.
+        let wanted = crate::library::name_here(path).map(|_| crate::library::comparable_here(path));
+        let first = places
+            .iter()
+            .position(|(p, _)| p == path || wanted.as_ref().is_some_and(|w| *w == crate::library::comparable_here(p)))?;
+        let at = places[first].1.updated_at;
+        let same = places.iter().position(|(p, k)| p == path && k.updated_at == at);
+        Some(places[same.unwrap_or(first)].1)
+    }
 }
 
 /// A library file was put back to "not watched": the place kept for it by its
@@ -627,7 +654,7 @@ pub(crate) fn forget_loose(conn: &rusqlite::Connection, file_id: i64) -> rusqlit
         .optional()?;
     let Some(path) = path else { return Ok(0) };
     let mut gone = 0;
-    for row in loose_rows(conn, &path, None)? {
+    for row in loose_rows(conn, &path)? {
         gone += conn.execute(
             "DELETE FROM loose_playback WHERE rowid = ?1 AND profile_id = ?2",
             [row, crate::profiles::current()],
