@@ -3,7 +3,7 @@
  * one whose player closed, or that another film replaced, while the files
  * beside it were looked for. And always the one that is wanted.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const FILM = 'smb://nas/films/one.mkv';
 const OTHER = 'smb://nas/films/two.mkv';
@@ -43,6 +43,13 @@ async function answer(question: string) {
   held.get(question)!();
   await settled();
 }
+
+// The first load reads and translates the player's modules: 452 of the first
+// test's 464 ms on an idle PC, 3 to 4 ms for each load after it. On a full PC it
+// went past that test's own 5 s, and nothing about the film is measured by it.
+beforeAll(async () => {
+  await player();
+}, 60_000);
 
 beforeEach(() => {
   asked = [];
