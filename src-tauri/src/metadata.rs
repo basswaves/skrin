@@ -1139,8 +1139,21 @@ fn adopt(conn: &rusqlite::Connection, id: i64, provider: &str, provider_id: &str
     )?;
     // watch_history has no unique key, so OR IGNORE kept nothing apart: an
     // episode both providers had a row for is now two rows under one id.
-    // The most recently touched stays, and takes along a tick with no date,
-    // which is never the most recent.
+    // The most recently touched stays. Where that is only a place, it takes
+    // along that the episode was watched, and the day; and where nobody knows
+    // the day, the tick alone.
+    tx.execute(
+        "UPDATE watch_history AS kept /* every profile: a title matched again is matched for all */
+            SET completed = 1, undated = 0, watched_at = o.day
+           FROM (SELECT profile_id, kind, season, episode, MAX(COALESCE(watched_at, updated_at)) AS day
+                   FROM watch_history
+                  WHERE provider = ?1 AND provider_id = ?2 AND completed = 1 AND undated = 0
+                  GROUP BY profile_id, kind, season, episode) o
+          WHERE provider = ?1 AND provider_id = ?2 AND completed = 0
+            AND o.profile_id = kept.profile_id AND o.kind = kept.kind
+            AND o.season IS kept.season AND o.episode IS kept.episode",
+        params![provider, provider_id],
+    )?;
     tx.execute(
         "UPDATE watch_history AS kept /* every profile: a title matched again is matched for all */
             SET completed = 1, undated = 1
@@ -1754,7 +1767,58 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(rows, vec![(101, 0, 600.0), (102, 0, 300.0)]);
+        // The newer place, and the watch it does not know of.
+        assert_eq!(rows, vec![(101, 1, 600.0), (102, 0, 300.0)]);
+    }
+
+    /// The watch goes along with its own day; a newer watch keeps its own; a
+    /// day that is known goes before one that is not; and nobody else's counts.
+    /// Nothing is queued for SIMKL or Trakt.
+    #[test]
+    fn rekeying_keeps_a_tick_and_its_day() {
+        let conn = library("adopt-dated");
+        conn.execute_batch(
+            "INSERT INTO titles (id, kind, provider, provider_id, title, fetched_at)
+                 VALUES (8, 'series', 'tvmaze', '88', 'Twice Show', 0);
+             INSERT INTO profiles (id, name, sort, created_at) VALUES (2, 'Other', 1, 0);
+             INSERT INTO watch_history (profile_id, kind, provider, provider_id, season, episode,
+                     position_secs, duration_secs, completed, updated_at, undated, watched_at)
+                 VALUES (1, 'series', 'tvmaze', '88',   1, 1, 0,   1200, 1, 10, 0, NULL),
+                        (1, 'series', 'tmdb',   '2000', 1, 1, 600, 1200, 0, 20, 0, NULL),
+                        (1, 'series', 'tvmaze', '88',   1, 2, 90,  1200, 1, 15, 0, 5),
+                        (1, 'series', 'tmdb',   '2000', 1, 2, 600, 1200, 0, 20, 0, NULL),
+                        (1, 'series', 'tvmaze', '88',   1, 3, 0,   1200, 1, 10, 0, 10),
+                        (1, 'series', 'tmdb',   '2000', 1, 3, 0,   1200, 1, 20, 0, 20),
+                        (1, 'series', 'tvmaze', '88',   1, 4, 0,   1200, 1, 0,  1, NULL),
+                        (1, 'series', 'tmdb',   '2000', 1, 4, 0,   1200, 1, 10, 0, 7),
+                        (1, 'series', 'tmdb',   '2000', 1, 4, 600, 1200, 0, 20, 0, NULL),
+                        (2, 'series', 'tvmaze', '88',   1, 5, 0,   1200, 1, 10, 0, 10),
+                        (1, 'series', 'tmdb',   '2000', 1, 5, 600, 1200, 0, 20, 0, NULL);",
+        )
+        .unwrap();
+        assert!(adopt(&conn, 8, "tmdb", "2000").unwrap());
+        let rows: Vec<(i64, i64, i64, i64, i64, Option<i64>)> = conn
+            .prepare("SELECT profile_id, episode, completed, undated, updated_at, watched_at FROM watch_history ORDER BY 2, 1")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (1, 1, 1, 0, 20, Some(10)),
+                (1, 2, 1, 0, 20, Some(5)),
+                (1, 3, 1, 0, 20, Some(20)),
+                (1, 4, 1, 0, 20, Some(7)),
+                (1, 5, 0, 0, 20, None),
+                (2, 5, 1, 0, 10, Some(10)),
+            ]
+        );
+        let queued: i64 = conn
+            .query_row("SELECT COUNT(*) FROM watch_outbox /* every profile: a test */", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(queued, 0);
     }
 
     /// A tick with no date is never the newest row, and must not go with it.

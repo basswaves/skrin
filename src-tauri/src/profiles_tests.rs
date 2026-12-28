@@ -14,12 +14,13 @@ use rusqlite::Connection;
 /// (`following::carry_dir`, every profile by intent; `moving.rs` CHOSEN, which
 /// adds `profile_id` for per-profile tables; `profiles::delete`). The
 /// isolation tests below go through Move's and the deleting paths.
-const EXCEPTIONS: [(&str, &str); 9] = [
+const EXCEPTIONS: [(&str, &str); 10] = [
     ("db.rs", "a clock fix"),
     ("db.rs", "a clock fix"),
     ("db.rs", "no copy keeps a sign-in"),
     ("history.rs", "the file changed, for everyone's tick"),
     ("history.rs", "lists them"),
+    ("metadata.rs", "a title matched again is matched for all"),
     ("metadata.rs", "a title matched again is matched for all"),
     ("metadata.rs", "a title matched again is matched for all"),
     ("metadata.rs", "a title matched again is matched for all"),
