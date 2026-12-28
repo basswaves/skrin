@@ -286,3 +286,6 @@ export const setTitlePrefs = (titleId: number, prefs: TitlePrefs) =>
  */
 export const getSkipMarkers = (path: string, fileId: number | null) =>
   invoke<SkipMarkers | null>('get_skip_markers', { path, fileId });
+/** Whether the file is an episode; false for a film and when nothing says so (skip.rs). */
+export const isEpisode = (path: string, fileId: number | null) =>
+  invoke<boolean>('is_episode', { path, fileId });

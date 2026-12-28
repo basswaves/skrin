@@ -59,6 +59,12 @@ export interface ActiveSkip {
    * usually one viewer's, and a film's credits were never skipped by itself).
    */
   toScene: boolean;
+  /**
+   * Offered only, never taken by automatic mode: an intro that a chapter names
+   * in a film (the owner, 2026-12-28). A film's opening titles run over the
+   * film itself more often than a show's do.
+   */
+  offerOnly?: boolean;
 }
 
 /**
@@ -200,14 +206,15 @@ export interface PromptInputs {
  *
  * In automatic mode the button still shows during a cold open, where
  * nothing will happen by itself until the intro begins — and over credits
- * with a scene after them, which automatic mode never jumps to.
+ * with a scene after them, which automatic mode never jumps to, and in a
+ * film's intro that only a chapter names.
  */
 export function skipPromptFor(
   active: ActiveSkip | null,
   { autoSkip, upNextShown, dismissed, hasNext }: PromptInputs
 ): ActiveSkip | null {
   const promptAllowed =
-    active !== null && (!autoSkip || !active.inSegment || active.toScene);
+    active !== null && (!autoSkip || !active.inSegment || active.toScene || active.offerOnly === true);
   return active && promptAllowed && !upNextShown && dismissed !== active.key
     ? // A credits prompt with nothing to move on to would be a button that
       // does nothing useful.

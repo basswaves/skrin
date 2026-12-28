@@ -665,6 +665,37 @@ fn local_markers(
     markers
 }
 
+/// Whether a file is an episode: what it is linked to says so, and for a file
+/// linked to nothing its name does. "Not known" is no: an intro that only a
+/// chapter names is then offered and never skipped by itself (`useSkipMarkers.ts`).
+fn episode_file(conn: &rusqlite::Connection, file_id: Option<i64>, path: &str) -> bool {
+    let said: Option<String> = file_id.and_then(|id| {
+        conn.query_row(
+            "SELECT COALESCE(t.kind, m.parsed_kind)
+               FROM media_files m LEFT JOIN titles t ON t.id = m.title_id
+              WHERE m.id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .ok()
+        .flatten()
+    });
+    match said {
+        // `numbered` is a run of numbers in a Movies folder: a film collection has those too.
+        Some(kind) => !matches!(kind.as_str(), "movie" | "numbered"),
+        None => {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            crate::subtitle_names::episode_in(name).is_some()
+        }
+    }
+}
+
+#[tauri::command]
+pub fn is_episode(db: tauri::State<Db>, path: String, file_id: Option<i64>) -> Result<bool, String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    Ok(episode_file(&conn, file_id, &path))
+}
+
 /// Markers for one video, or `None` when no source has anything to say.
 ///
 /// `file_id` is optional so an ad-hoc file (dragged in, not in the library)
@@ -1300,5 +1331,27 @@ mod tests {
         let cached = read_cache(&conn, 7).unwrap();
         assert_eq!(cached.markers, markers);
         assert_eq!(cached.local_key, "k");
+    }
+
+    /// Automatic skipping takes a chapter's word for an intro in an episode only.
+    #[test]
+    fn a_film_and_an_unknown_file_are_no_episodes() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE titles (id INTEGER, kind TEXT);
+             CREATE TABLE media_files (id INTEGER, title_id INTEGER, parsed_kind TEXT);
+             INSERT INTO titles VALUES (1, 'movie'), (2, 'series');
+             INSERT INTO media_files VALUES
+                (1, 1, 'episode'), (2, 2, 'movie'), (3, NULL, 'episode'), (4, NULL, 'movie'), (5, NULL, NULL);",
+        )
+        .unwrap();
+        let is = |id, path| episode_file(&conn, id, path);
+        assert!(!is(Some(1), "/a/x.S01E02.mkv"));
+        assert!(is(Some(2), "/a/x.mkv"));
+        assert!(is(Some(3), "/a/x.mkv"));
+        assert!(!is(Some(4), "/a/x.mkv"));
+        assert!(!is(Some(5), "/a/x.mkv"));
+        assert!(is(None, r"C:\S01E01\Show S01E02.mkv"));
+        assert!(!is(None, r"C:\Show S01E02\Some Film.mkv"));
     }
 }

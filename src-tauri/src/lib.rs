@@ -737,6 +737,7 @@ pub fn run() {
             videos::set_video_prefs,
             videos::dismiss_continue_video,
             skip::get_skip_markers,
+            skip::is_episode,
             detect::detect_intros,
             detect::auto_detect,
             detect::analysis_backlog,

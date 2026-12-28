@@ -111,4 +111,5 @@ export const playbackHandlers: Record<string, Handler> = {
     return null;
   },
   get_skip_markers: (a) => files.find((f) => f.path === a.path)?.markers ?? null,
+  is_episode: (a) => (files.find((f) => f.path === a.path)?.episode ?? null) !== null,
 };

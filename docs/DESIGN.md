@@ -589,7 +589,8 @@ never changes between segments — only which sources have anything to say does.
 **A chapter that names the intro** ("Opening", "Main Titles") sits between the two:
 it is in this very file, but people place chapters loosely, so it is used only where
 nothing measured has an intro (`withChapterIntro` in `skip.ts`). The whole name must
-fit, 15 to 120 seconds long, inside the window our own analysis looks in. Not on
+fit, 15 to 120 seconds long, inside the window our own analysis looks in. In a film
+(`is_episode` in `skip.rs`) it is only offered, never skipped by itself. Not on
 Android, where the player reads no chapters.
 
 **The app detects intros and credits itself.** `analyse.rs` fingerprints every

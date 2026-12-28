@@ -6372,4 +6372,5 @@ ended with the first. Touching pieces are now one.
   clearing the table: the old answer is used until the new one is there, and a drive
   that cannot be read leaves it alone.
 - **A chapter that names the intro** goes behind everything measured on the file: in
-  one real episode it ended 18 seconds before the opening did.
+  one real episode it ended 18 seconds before the opening did. In a film it only shows the
+  button, whatever the automatic setting (owner, 2026-12-28); an unknown file counts as one.

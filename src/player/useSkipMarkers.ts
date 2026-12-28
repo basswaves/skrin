@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import { askUntilAnswered } from '../askAgain';
 import { getSetting } from '../metadata/api';
-import { getSkipMarkers, type EpisodeRef, type PlaybackTarget, type SkipMarkers } from './api';
+import { getSkipMarkers, isEpisode, type EpisodeRef, type PlaybackTarget, type SkipMarkers } from './api';
 import { seekTo, type Chapter } from './engine';
 import { playedPlace } from './playedPlace';
 import { readUpNext } from './stillWatching';
@@ -55,6 +55,8 @@ export function useSkipMarkers({
    */
   const [markersFor, setMarkersFor] = useState<string | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  /** The path known to be an episode. Any other is taken for a film. */
+  const [episodeFor, setEpisodeFor] = useState<string | null>(null);
   const [autoSkip, setAutoSkip] = useState(false);
   const [creditsTailSecs, setCreditsTailSecs] = useState(DEFAULT_CREDITS_TAIL_SECS);
   /** Up next (stillWatching.ts); null until read, when the credits offer nothing. */
@@ -87,6 +89,12 @@ export function useSkipMarkers({
     // over would place a credits marker at a time that means nothing here.
     setChapters([]);
     autoHandled.current.clear();
+
+    void isEpisode(target.path, target.fileId)
+      .then((yes) => {
+        if (!cancelled) setEpisodeFor(yes ? target.path : null);
+      })
+      .catch((e) => console.warn('not known whether this is an episode', e));
 
     void (async () => {
       try {
@@ -206,10 +214,17 @@ export function useSkipMarkers({
   //
   // With Up next off the credits are nothing to act on, by a card, a button or
   // automatic mode; a scene after them still is, being part of the film.
+  //
+  // An intro that only a chapter names is skipped by itself in episodes only:
+  // in a film it is offered (`offerOnly`).
+  const film = episodeFor !== target.path;
   const active = useMemo(() => {
     const found = session.open && !playedPlace.waiting() ? activeSkip(resolved.markers, timePos) : null;
-    return found?.kind === 'credits' && !found.toScene && upNextOn !== true ? null : found;
-  }, [session.open, resolved.markers, timePos, upNextOn]);
+    if (found?.kind === 'credits' && !found.toScene && upNextOn !== true) return null;
+    return found?.kind === 'intro' && film && introSource === 'chapter'
+      ? { ...found, offerOnly: true }
+      : found;
+  }, [session.open, resolved.markers, timePos, upNextOn, film, introSource]);
   const activeKey = active?.key ?? null;
   /** The credits segment is the tail guess, not a marker or a chapter. */
   const guessedCredits = resolved.creditsSource === 'tail';
@@ -241,7 +256,7 @@ export function useSkipMarkers({
     if (!autoSkip || !active) return;
     // A scene after a film's credits is offered, never jumped to by itself:
     // see `ActiveSkip.toScene`.
-    if (active.toScene) return;
+    if (active.toScene || active.offerOnly) return;
     // Taking a credits segment *ends the file*. With nothing to move on to that
     // is not a skip, it is quitting a film a minute before the end. The prompt
     // path has always refused this; automatic mode did not, and the two new

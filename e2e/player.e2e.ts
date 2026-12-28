@@ -912,6 +912,27 @@ test('an intro named by a chapter is offered where nothing measured has one', as
   await expect(button).toHaveCount(0);
 });
 
+test('a film never skips an intro named by a chapter by itself, only when asked', async ({ page }) => {
+  await play(page, 'film', async (p) => {
+    await call(p, '/src/metadata/api.ts', 'setSetting', 'skip_mode', 'auto');
+    await p.evaluate(() => {
+      (window as unknown as { __fakeMpv: { chapters: { time: number; title: string }[] } }).__fakeMpv.chapters = [
+        { time: 0, title: 'Prologue' },
+        { time: 30, title: 'Main Titles' },
+        { time: 95, title: 'Part A' },
+      ];
+    });
+  });
+  await playheadTo(page, 40);
+  const button = page.locator('.skip-button');
+  await expect(button).toHaveText('Skip intro');
+  await pause(page, 2500, 'time on purpose: a skip that must not come');
+  expect((await mpv(page)).position).toBeLessThan(60);
+  await controlsHidden(page);
+  await press(page, 'Enter');
+  await expect.poll(async () => (await mpv(page)).position).toBeGreaterThanOrEqual(95);
+});
+
 test('automatic skipping takes the intro once, by itself', async ({ page }) => {
   await play(page, 'series', (p) => call(p, '/src/metadata/api.ts', 'setSetting', 'skip_mode', 'auto'));
   await expect.poll(async () => (await mpv(page)).position).toBeGreaterThanOrEqual(45.6);

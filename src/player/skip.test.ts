@@ -521,6 +521,11 @@ describe('skipPromptFor', () => {
     expect(skipPromptFor(active, { ...asking, autoSkip: true })).toBe(active);
   });
 
+  it('still offers what automatic mode must leave to a person', () => {
+    const active = intro({ offerOnly: true });
+    expect(skipPromptFor(active, { ...asking, autoSkip: true })).toBe(active);
+  });
+
   it('still offers a scene after the credits in automatic mode, which never jumps to it', () => {
     const active = credits({ toScene: true });
     expect(skipPromptFor(active, { ...asking, autoSkip: true })).toBe(active);
