@@ -14,6 +14,7 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::UNIX_EPOCH;
 
 use image::imageops::{self, FilterType};
@@ -83,11 +84,16 @@ async fn picture(base: PathBuf, name: String, width: u32) -> Option<Vec<u8>> {
     let stamp = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
     // By what the file is now, so a poster fetched again gets a new copy.
     let made = base.join(FOLDER).join(format!("{name}-{width}-{}-{stamp}.jpg", meta.len()));
-    if let Ok(bytes) = std::fs::read(&made) {
-        // Empty: this picture would not decode, and it was noted (`make`).
-        return (!bytes.is_empty()).then_some(bytes);
+    // Empty: this picture would not decode, and it was noted (`make`).
+    let kept = || std::fs::read(&made).ok().map(|bytes| (!bytes.is_empty()).then_some(bytes));
+    if let Some(answer) = kept() {
+        return answer;
     }
     let _turn = WORKERS.acquire().await.ok()?;
+    // The same picture may have been asked for twice, and made while this one waited.
+    if let Some(answer) = kept() {
+        return answer;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let _low = crate::jobs::background();
         make(&source, &made, &name, width)
@@ -108,21 +114,23 @@ fn make(source: &Path, made: &Path, name: &str, width: u32) -> Option<Vec<u8>> {
             Vec::new()
         }
     };
-    let part = made.with_extension("part");
+    // A name of its own: two making the same one must not write into one file.
+    static PART: AtomicU32 = AtomicU32::new(0);
+    let part = made.with_extension(format!("{}.part", PART.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&part, &bytes).ok()?;
     std::fs::rename(&part, made).ok()?;
     forget_older(folder, name, width, made);
     (!bytes.is_empty()).then_some(bytes)
 }
 
-/// The same picture and size from before it changed.
+/// The same picture and size from before it changed. Never one being written.
 fn forget_older(folder: &Path, name: &str, width: u32, made: &Path) {
     let start = format!("{name}-{width}-");
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for entry in entries.flatten() {
         let found = entry.file_name();
         let found = found.to_string_lossy();
-        if found.starts_with(&start) && entry.path() != made {
+        if found.starts_with(&start) && !found.ends_with(".part") && entry.path() != made {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -239,6 +247,25 @@ mod tests {
         assert!(make(&base.join("9.jpg"), &other, "9.jpg", 480).is_some());
         assert!(make(&base.join("9.jpg"), &newer, "9.jpg", 240).is_some());
         assert!(!older.exists() && other.exists() && newer.exists());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// Two of the same at once, over and over: with one name for both unfinished files, one
+    /// moved away what the other was writing.
+    #[test]
+    fn the_same_picture_made_twice_at_once_is_whole() {
+        let base = folder("twice");
+        let source = base.join("9.jpg");
+        std::fs::write(&source, jpeg(600, 900)).unwrap();
+        for i in 0..20 {
+            let made = base.join(FOLDER).join(format!("9.jpg-240-1-{i}.jpg"));
+            let made_both = std::thread::scope(|s| {
+                let two = [(); 2].map(|()| s.spawn(|| make(&source, &made, "9.jpg", 240).is_some()));
+                two.map(|t| t.join().unwrap())
+            });
+            assert_eq!(made_both, [true, true], "round {i}");
+            assert!(image::load_from_memory(&std::fs::read(&made).unwrap()).is_ok());
+        }
         let _ = std::fs::remove_dir_all(base);
     }
 }
