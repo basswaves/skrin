@@ -1117,7 +1117,7 @@ reaches neither refusals nor matched files.
 ### The parser in the built app is minified, and was another parser
 
 Every parser test passed and the file-name guide said how `Season 1/04 - Name.mkv`
-is read, while the app linked it to a show called "Name". guessit-js looks its
+is read, while the app linked it, and `S01E04 - Name.mkv`, to a show called "Name". guessit-js looks its
 rules up by `constructor.name`; minified, the names are gone, the rules run in
 another order, and the answer differs with no error. Vitest and `vite dev` run the
 package as it is. **Fixed** by keeping the names of that one package

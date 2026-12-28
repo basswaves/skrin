@@ -5963,9 +5963,18 @@ The larger half of the fault was in neither place. **The parser in the built app
 was not the one our tests run**: guessit's rules name each other by class name,
 minifying renames the classes, and `04 - Quiet Harbour` came out with the title
 "Quiet Harbour" where the package itself gives an episode's name. So in a TV folder
-too, `Show/Season 1/04 - Quiet Harbour.mkv` was a show called "Quiet Harbour", in
-0.28.0 and, as builds were always minified, most likely before. The build now keeps guessit's names (12 kB,
-`vite.config.ts`), and `builtParser.test.ts` builds it and compares the two.
+too, `Show/Season 1/04 - Quiet Harbour.mkv` was a show called "Quiet Harbour", and so
+were `S01E04 - `, `1x04 - `, `E04 - ` and `Episode 4 - Quiet Harbour`: every spaced name
+that leaves the show to its folder. Seen in the released 0.27.0 and in 0.28.0's code, and
+builds were always minified. The build now keeps guessit's names (12 kB,
+`vite.config.ts`), and `builtParser.test.ts` builds it and compares the two. No other
+bundled package, nor our own code, asks for a class's or function's name at run time
+(every module of the bundle looked through, 2026-12-28); on Android the shrinker's own
+rules keep what is looked up by name.
+
+What was watched under such a wrong title is written down for the right one as it is
+linked (`record_match`). The tick was on the file only: another copy did not have it,
+and the next minute played would have been told to SIMKL and Trakt as watched that day.
 
 - **A season folder settles it** (`showSigns.ts`): the file is read as it would be
   in a TV folder. So does `Show S01`; `Show Season 1` only when the file is not

@@ -2,7 +2,7 @@
 /**
  * The parser as it is built into the app answers as the one these tests run.
  * Minified, it did not: guessit orders its rules by the names of their classes,
- * and a numbered episode's own name became the title, in the app only.
+ * and in the app only, `S01E04 - The Name` gave the episode's name as the title.
  */
 import { guessit } from 'guessit-js';
 import { build, type Rollup } from 'vite';
@@ -11,6 +11,11 @@ import { expect, it } from 'vitest';
 const NAMES = [
   '04 - The Quiet Harbour.mkv',
   'S01E04 - The Quiet Harbour.mkv',
+  '1x04 - The Quiet Harbour.mkv',
+  'E04 - The Quiet Harbour.mkv',
+  'Episode 4 - The Quiet Harbour.mkv',
+  'S01E04 The Quiet Harbour.mkv',
+  'S01E04.The.Quiet.Harbour.1080p.WEB-DL.x264-GRP.mkv',
   '4. Two Bells 1080p.mkv',
   'Lantern Road - 12.mkv',
   'Lantern Road - S02E05 - The Lamp.mkv',

@@ -412,19 +412,34 @@ pub fn record_match(
     placements: Option<Vec<Placement>>,
 ) -> Result<usize, String> {
     let mut conn = db.0.lock().map_err(to_string_err)?;
+    link(&mut conn, &file_ids, title_id, confidence, reason.as_deref(), placements.as_deref().unwrap_or(&[]))
+        .map_err(to_string_err)
+}
+
+/// [`record_match`] without the app: the title, the places, and what was
+/// watched. How many files are linked and need no place from a person.
+fn link(
+    conn: &mut Connection,
+    file_ids: &[i64],
+    title_id: i64,
+    confidence: Option<f64>,
+    reason: Option<&str>,
+    places: &[Placement],
+) -> rusqlite::Result<usize> {
     // Counted through another show's seasons: this one's are counted anew.
-    counting::uncount(&mut conn, &file_ids).map_err(to_string_err)?;
-    let n = matched(&mut conn, &file_ids, title_id, confidence, reason.as_deref())
-        .map_err(to_string_err)?;
-    if let Some(places) = placements.filter(|p| !p.is_empty()) {
-        placed(&mut conn, &places, reason.as_deref()).map_err(to_string_err)?;
+    counting::uncount(conn, file_ids)?;
+    let n = matched(conn, file_ids, title_id, confidence, reason)?;
+    if !places.is_empty() {
+        placed(conn, places, reason)?;
     }
     // A name with no season gets its place now, or the file waits for a person.
-    let settled = counting::settle(&mut conn, Some(&file_ids), counting::When::Linked)
-        .map_err(to_string_err)?;
+    let settled = counting::settle(conn, Some(file_ids), counting::When::Linked)?;
     // Now that they are known, a moved, renamed, upgraded or re-added copy
     // picks up what was watched on the old one. See `history`.
-    crate::history::restore(&conn, &file_ids).map_err(to_string_err)?;
+    crate::history::restore(conn, file_ids)?;
+    // And the other way: seen while linked to a wrong title, it is written down
+    // as what it is now, or only this one file would know of it.
+    crate::history::keep_ticks(conn, file_ids)?;
     Ok(n - settled.waiting.len())
 }
 
@@ -525,6 +540,38 @@ mod tests {
         let sql = format!("SELECT m.id FROM media_files m WHERE {NEEDS_ATTENTION} ORDER BY m.id");
         let mut stmt = conn.prepare(&sql).expect("prepare");
         stmt.query_map([], |r| r.get(0)).expect("query").flatten().collect()
+    }
+
+    /// Watched while linked to an unrelated series of the episode's name, then
+    /// put right: a new copy of the episode knows it was seen, and so does the
+    /// library on another computer.
+    #[test]
+    fn what_was_watched_under_a_wrong_title_is_written_down_for_the_right_one() {
+        let mut conn = library(&[1, 2]);
+        conn.execute_batch(
+            "INSERT OR REPLACE INTO titles (id, kind, provider, provider_id, title, fetched_at) VALUES
+               (71, 'series', 'tmdb', '7100', 'Two Bells', 0), (72, 'series', 'tmdb', '7200', 'Lantern Road', 0);
+             UPDATE media_files SET parsed_kind = 'episode', parsed_season = 1, parsed_episode = 2 + id;",
+        )
+        .unwrap();
+        link(&mut conn, &[1, 2], 71, Some(1.0), Some("title 100%"), &[]).unwrap();
+        crate::playback::mark_watched(&conn, 1, true, 5000).unwrap();
+        let rows = |conn: &Connection| -> Vec<(String, i64, i64)> {
+            let mut q = conn
+                .prepare("SELECT provider_id, episode, watched_at FROM watch_history WHERE completed = 1 ORDER BY 1")
+                .unwrap();
+            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().flatten().collect()
+        };
+        assert_eq!(rows(&conn), vec![("7100".to_string(), 3, 5000)]);
+        let queued = |conn: &Connection| -> i64 {
+            conn.query_row("SELECT COUNT(*) FROM watch_outbox", [], |r| r.get(0)).unwrap()
+        };
+        let before = queued(&conn);
+
+        link(&mut conn, &[1, 2], 72, Some(1.0), Some("manual: “Lantern Road”"), &[]).unwrap();
+        // The one seen, on its own day; not the one beside it. Nobody is told.
+        assert_eq!(rows(&conn), vec![("7100".to_string(), 3, 5000), ("7200".to_string(), 3, 5000)]);
+        assert_eq!(queued(&conn), before);
     }
 
     #[test]
