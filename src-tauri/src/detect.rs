@@ -488,6 +488,7 @@ fn run_analysis(
         let results = crate::analyse::analyse_season(
             &ffmpeg_path,
             &season.episodes,
+            season.pass,
             jobs.detection_stop_flag(),
             |line| {
                 let _ = app.emit(
@@ -517,7 +518,7 @@ fn run_analysis(
             say("could not save results".into());
             return step("analyse", None, tail);
         };
-        if let Err(e) = crate::analyse::store(&conn, &season.episodes, &results, now_secs()) {
+        if let Err(e) = crate::analyse::store(&conn, &season.episodes, season.pass, &results, now_secs()) {
             say(format!("could not save {}: {e}", season.label));
         }
     }
@@ -1052,6 +1053,7 @@ mod tests {
     fn season(label: &str, mtimes: &[i64]) -> Season {
         Season {
             label: label.into(),
+            pass: crate::analyse::Pass::Whole,
             episodes: mtimes
                 .iter()
                 .map(|mtime| Episode {
@@ -1059,6 +1061,7 @@ mod tests {
                     path: String::new(),
                     size: 1,
                     mtime: *mtime,
+                    had_intro: false,
                 })
                 .collect(),
         }
@@ -1128,7 +1131,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.mkv");
         let writer = std::fs::File::create(&path).unwrap();
-        let ep = Episode { file_id: 0, path: path.to_string_lossy().into_owned(), size: 0, mtime: 0 };
+        let ep = Episode { file_id: 0, path: path.to_string_lossy().into_owned(), size: 0, mtime: 0, had_intro: false };
         assert!(super::open_by_a_writer(&ep.path));
         drop(writer);
         assert!(!super::open_by_a_writer(&ep.path));

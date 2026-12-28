@@ -600,6 +600,14 @@ episode and at least two *others* before it becomes a marker, and the reported
 time is the median of that cluster — one episode that happens to open on a
 similar chord cannot produce a marker on its own.
 
+**An opening matched in pieces is one opening.** The matching library cuts a match
+where the likeness changes, so touching pieces from the same other episode are
+joined before they are counted. The credits are not joined: their picture step
+below is judged against the season's own credits length, which that would stretch.
+A stored row carries the number of the method that made it (`METHOD`): an older one
+counts as not analysed, stays in use until it is replaced, and costs a pass over
+the openings only.
+
 **The picture gets the last word on where the credits start.** Audio finds where
 the closing theme begins; a viewer sees the credits begin at the fade to black
 just before it. A second ffmpeg pass moves the marker onto that fade, and where

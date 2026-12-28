@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use std::path::Path;
 
 /// The schema this build understands. Bump it with every new `SCHEMA_V*`.
-pub const SCHEMA_VERSION: i64 = 50;
+pub const SCHEMA_VERSION: i64 = 51;
 
 /// What can go wrong opening the library.
 ///
@@ -1444,6 +1444,13 @@ const SCHEMA_V50: &str = r#"
 ALTER TABLE watch_history ADD COLUMN watched_at INTEGER;
 "#;
 
+/// Which way of working out the segments a row comes from (`analyse::METHOD`).
+/// Only added: every row there is stays in use as the first method's answer
+/// until its season has been listened to again.
+const SCHEMA_V51: &str = r#"
+ALTER TABLE analysed_segments ADD COLUMN method INTEGER NOT NULL DEFAULT 1;
+"#;
+
 /// The step that makes `titles` again, and so runs without foreign keys.
 const TITLES_REBUILT: i64 = 46;
 
@@ -1472,7 +1479,7 @@ fn cache_kib() -> i64 {
     })
 }
 
-fn configure(conn: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn configure(conn: &Connection) -> rusqlite::Result<()> {
     // WAL is what lets the UI keep reading while the scanner writes. PRAGMA
     // journal_mode returns a row, so it must be queried rather than executed.
     let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
@@ -2000,6 +2007,7 @@ pub(crate) const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
     SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37, SCHEMA_V38,
     SCHEMA_V39, SCHEMA_V40, SCHEMA_V41, SCHEMA_V42, SCHEMA_V43,
     SCHEMA_V44, SCHEMA_V45, SCHEMA_V46, SCHEMA_V47, SCHEMA_V48, SCHEMA_V49, SCHEMA_V50,
+    SCHEMA_V51,
 ];
 
 /// Bring the database up to [`SCHEMA_VERSION`].
@@ -2128,6 +2136,48 @@ mod tests {
             assert_eq!((version_of(&conn), rows()), (SCHEMA_VERSION, before));
             let told: Vec<_> = crate::tracking::finished_history(&conn).unwrap().iter().map(|f| f.watched_at).collect();
             assert_eq!(told, [Some(1_700_000_000)]);
+        }
+    }
+
+    /// Version 51 only adds: every stored intro and credits is the one it was,
+    /// from 49 (0.28.0) and from 50, and is known as the first method's. An
+    /// upgrade stopped halfway is made whole at the next start.
+    #[test]
+    fn v51_leaves_every_stored_segment_as_it_was() {
+        for from in [49, 50] {
+            let conn = at_version(from);
+            conn.execute_batch(
+                "INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, 'C:/tv', 'tv', 0);
+                 INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension,
+                         size_bytes, modified_at, first_seen_at, last_seen_at)
+                     VALUES (1, 1, 'C:/tv/a.mkv', 'C:/tv', 'a.mkv', 'mkv', 7, 8, 0, 0),
+                            (2, 1, 'C:/tv/b.mkv', 'C:/tv', 'b.mkv', 'mkv', 7, 8, 0, 0);
+                 INSERT INTO analysed_segments VALUES (1, 1.5, 40.25, 1300.0, 1400.0, 7, 8, 1700000000),
+                                                      (2, NULL, NULL, NULL, NULL, 7, 8, 1700000000);",
+            )
+            .unwrap();
+            let rows = || -> Vec<String> {
+                let mut s = conn
+                    .prepare(
+                        "SELECT concat_ws('|', file_id, ifnull(intro_start, '-'), ifnull(intro_end, '-'),
+                                ifnull(credits_start, '-'), ifnull(credits_end, '-'), file_size, file_mtime,
+                                analysed_at) FROM analysed_segments ORDER BY file_id",
+                    )
+                    .unwrap();
+                s.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+            };
+            let before = rows();
+            {
+                let tx = conn.unchecked_transaction().unwrap();
+                tx.execute_batch(MIGRATIONS[from as usize]).unwrap();
+            }
+            assert_eq!((version_of(&conn), rows()), (from, before.clone()));
+            migrate(&conn).unwrap();
+            assert_eq!((version_of(&conn), rows()), (SCHEMA_VERSION, before));
+            let first: i64 = conn
+                .query_row("SELECT COUNT(*) FROM analysed_segments WHERE method = 1", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(first, 2);
         }
     }
 

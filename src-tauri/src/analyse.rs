@@ -74,6 +74,24 @@ const MAX_SCORE: f64 = 8.0;
 /// vary by a frame or two either way.
 const CLUSTER_TOLERANCE_SECS: f64 = 3.0;
 
+/// How far apart two pieces of one match may be and still touch.
+///
+/// The matching library compares two episodes at one shift only, and cuts the
+/// match wherever the likeness changes — where one of them has a voice over the
+/// theme, say. The pieces then meet to the item (0.124 s); this is that, with
+/// room for rounding.
+const TOUCHING_SECS: f64 = 0.2;
+
+/// Which way of working out a season a stored row comes from. Raise it when a
+/// change here should reach seasons that are already analysed: rows with a lower
+/// number count as not analysed, and stay in use until they are replaced.
+///
+/// 1: every piece of a match counted alone, so an intro could end inside the
+/// opening. 2: touching pieces of an opening are one ([`joined`]). The credits
+/// are the same in both, which is why [`Pass::Openings`] is enough for a row
+/// from 1; a later method that changes them needs [`Pass::Whole`].
+const METHOD: i64 = 2;
+
 // ---- refining the credits boundary against the picture ----------------------
 //
 // The audio answer says where the closing *theme* starts. What the viewer sees
@@ -205,6 +223,8 @@ pub struct Episode {
     /// rather than keeping markers measured against bytes that are gone.
     pub size: i64,
     pub mtime: i64,
+    /// An intro is stored for these bytes.
+    pub had_intro: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -284,6 +304,40 @@ struct Candidate {
     start: f64,
     end: f64,
     other: usize,
+}
+
+/// The touching pieces of each match put together, for an opening.
+///
+/// A piece joins the one before it when both are from the same other episode and
+/// the first ends where the second starts, unless together they are longer than
+/// `max_len`. `pieces` holds each episode's pieces in order, as [`candidates`]
+/// gives them. **Not for the credits**: [`accept_refined`] judges the picture's
+/// answer by the season's own credits length, which joining would stretch.
+fn joined(pieces: &[Candidate], max_len: f64) -> Vec<Candidate> {
+    let mut out: Vec<Candidate> = Vec::new();
+    for piece in pieces {
+        match out.last_mut() {
+            Some(last)
+                if last.other == piece.other
+                    && (piece.start - last.end).abs() <= TOUCHING_SECS
+                    && piece.end - last.start <= max_len =>
+            {
+                last.end = piece.end;
+            }
+            _ => out.push(*piece),
+        }
+    }
+    out
+}
+
+/// The opening the other episodes agree on.
+///
+/// Joining can move a match's start, and so split a group that agreed before.
+/// Where the joined matches agree on nothing, the pieces are asked as they are:
+/// an answer there was is never lost to the joining.
+fn opening(pieces: Vec<Candidate>, support: usize) -> Option<(f64, f64)> {
+    consensus(joined(&pieces, INTRO_MAX_SECS), support, INTRO_MIN_SECS, INTRO_MAX_SECS)
+        .or_else(|| consensus(pieces, support, INTRO_MIN_SECS, INTRO_MAX_SECS))
 }
 
 /// Every segment that `index` shares with any other episode, in file seconds.
@@ -383,7 +437,20 @@ fn consensus(
     Some((median(&mut starts), median(&mut ends)))
 }
 
+/// How much of a season has to be listened to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pass {
+    /// Both ends, and the picture at the credits.
+    Whole,
+    /// The openings only: the files are the ones already analysed, by an older
+    /// [`METHOD`], and their credits stand.
+    Openings,
+}
+
 /// Analyse one season's worth of episodes together.
+///
+/// With [`Pass::Openings`] every `credits` is `None` and means "not looked at";
+/// [`store`] leaves the stored ones alone.
 ///
 /// Returns one [`Analysis`] per episode, in the order given. An episode whose
 /// audio could not be read gets an empty one rather than aborting the season —
@@ -399,6 +466,7 @@ fn consensus(
 pub fn analyse_season(
     ffmpeg_path: &Path,
     episodes: &[Episode],
+    pass: Pass,
     stop: &AtomicBool,
     mut progress: impl FnMut(String),
 ) -> Option<Vec<Analysis>> {
@@ -448,7 +516,7 @@ pub fn analyse_season(
             Err(e) => progress(format!("skipped: {e}")),
         }
 
-        if let Some(tail) = windows.tail {
+        if let Some(tail) = windows.tail.filter(|_| pass == Pass::Whole) {
             tail_starts[i] = Some(tail.0);
             match fingerprint(ffmpeg_path, video, tail, &config) {
                 Ok(print) => {
@@ -460,16 +528,27 @@ pub fn analyse_season(
         }
     }
 
+    // Stored answers are only replaced by a season that could be read. These
+    // files were read before, byte for byte: one that had an intro and cannot be
+    // read now, or is not there, is a drive that went away, and the season is
+    // left as it is for the next run.
+    if pass == Pass::Openings {
+        let lost = episodes.iter().zip(&head_prints).find(|(episode, print)| {
+            print.is_empty()
+                && (episode.had_intro || std::fs::metadata(&episode.path).is_err())
+        });
+        if let Some((episode, _)) = lost {
+            progress(format!("could not be read now, so the season waits: {}", episode.path));
+            return Some(Vec::new());
+        }
+    }
+
     progress(format!("comparing {count} episodes"));
     let support = min_support(count);
 
     for i in 0..count {
-        results[i].intro = consensus(
-            candidates(i, &head_prints, head_offsets[i], &config),
-            support,
-            INTRO_MIN_SECS,
-            INTRO_MAX_SECS,
-        );
+        results[i].intro =
+            opening(candidates(i, &head_prints, head_offsets[i], &config), support);
         results[i].credits = consensus(
             candidates(i, &tail_prints, tail_offsets[i], &config),
             support,
@@ -543,6 +622,7 @@ pub fn analyse_season(
 /// One season's files, in episode order.
 pub struct Season {
     pub label: String,
+    pub pass: Pass,
     pub episodes: Vec<Episode>,
 }
 
@@ -563,7 +643,8 @@ pub fn seasons_in_root(conn: &rusqlite::Connection, root_id: i64) -> rusqlite::R
                 m.title_id, m.parsed_title, m.parsed_season, m.parsed_episode,
                 a.file_id IS NOT NULL
                   AND a.file_size = m.size_bytes
-                  AND a.file_mtime = m.modified_at AS fresh
+                  AND a.file_mtime = m.modified_at AS fresh,
+                a.method, a.intro_end IS NOT NULL
            FROM media_files m
            LEFT JOIN analysed_segments a ON a.file_id = m.id
           WHERE m.root_id = ?1
@@ -576,6 +657,8 @@ pub fn seasons_in_root(conn: &rusqlite::Connection, root_id: i64) -> rusqlite::R
         episode: Episode,
         key: String,
         fresh: bool,
+        /// Analysed by an older [`METHOD`].
+        old_method: bool,
     }
 
     let rows = statement.query_map([root_id], |r| {
@@ -586,40 +669,47 @@ pub fn seasons_in_root(conn: &rusqlite::Connection, root_id: i64) -> rusqlite::R
             Some(id) => format!("title:{id}|s{season}"),
             None => format!("name:{}|s{season}", parsed_title.unwrap_or_default()),
         };
+        let fresh: bool = r.get(8)?;
+        let method: Option<i64> = r.get(9)?;
         Ok(Row {
             episode: Episode {
                 file_id: r.get(0)?,
                 path: r.get(1)?,
                 size: r.get(2)?,
                 mtime: r.get(3)?,
+                had_intro: fresh && r.get(10)?,
             },
             key,
-            fresh: r.get(8)?,
+            fresh,
+            old_method: method.is_some_and(|m| m < METHOD),
         })
     })?;
 
     let mut order: Vec<String> = Vec::new();
-    let mut grouped: std::collections::HashMap<String, (Vec<Episode>, bool)> =
+    let mut grouped: std::collections::HashMap<String, (Vec<Episode>, bool, bool)> =
         std::collections::HashMap::new();
 
     for row in rows.flatten() {
         let entry = grouped.entry(row.key.clone()).or_insert_with(|| {
             order.push(row.key.clone());
-            (Vec::new(), true)
+            (Vec::new(), true, false)
         });
         // A season is skipped only when *every* file in it is already analysed
         // against its current bytes. Analysis is a whole-season operation —
         // there is nothing to compare one new episode against on its own.
         entry.1 &= row.fresh;
+        entry.2 |= row.old_method;
         entry.0.push(row.episode);
     }
 
     Ok(order
         .into_iter()
         .filter_map(|key| {
-            let (episodes, all_fresh) = grouped.remove(&key)?;
-            (!all_fresh && episodes.len() >= 2).then_some(Season {
+            let (episodes, all_fresh, old_method) = grouped.remove(&key)?;
+            let pass = if all_fresh { Pass::Openings } else { Pass::Whole };
+            ((!all_fresh || old_method) && episodes.len() >= 2).then_some(Season {
                 label: key,
+                pass,
                 episodes,
             })
         })
@@ -630,18 +720,39 @@ pub fn seasons_in_root(conn: &rusqlite::Connection, root_id: i64) -> rusqlite::R
 ///
 /// An episode that yielded nothing still gets a row. Without it, a show that
 /// genuinely has no intro is re-analysed on every run for as long as it exists.
+///
+/// After [`Pass::Openings`] only the intro is written, and only onto a row that
+/// is still about the same bytes.
 pub fn store(
     conn: &rusqlite::Connection,
     episodes: &[Episode],
+    pass: Pass,
     results: &[Analysis],
     now: i64,
 ) -> rusqlite::Result<()> {
     for (episode, analysis) in episodes.iter().zip(results) {
+        if pass == Pass::Openings {
+            conn.execute(
+                "UPDATE analysed_segments
+                    SET intro_start = ?2, intro_end = ?3, analysed_at = ?4, method = ?5
+                  WHERE file_id = ?1 AND file_size = ?6 AND file_mtime = ?7",
+                rusqlite::params![
+                    episode.file_id,
+                    analysis.intro.map(|s| s.0),
+                    analysis.intro.map(|s| s.1),
+                    now,
+                    METHOD,
+                    episode.size,
+                    episode.mtime,
+                ],
+            )?;
+            continue;
+        }
         conn.execute(
             "INSERT INTO analysed_segments
                 (file_id, intro_start, intro_end, credits_start, credits_end,
-                 file_size, file_mtime, analysed_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+                 file_size, file_mtime, analysed_at, method)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
              ON CONFLICT(file_id) DO UPDATE SET
                 intro_start   = excluded.intro_start,
                 intro_end     = excluded.intro_end,
@@ -649,7 +760,8 @@ pub fn store(
                 credits_end   = excluded.credits_end,
                 file_size     = excluded.file_size,
                 file_mtime    = excluded.file_mtime,
-                analysed_at   = excluded.analysed_at",
+                analysed_at   = excluded.analysed_at,
+                method        = excluded.method",
             rusqlite::params![
                 episode.file_id,
                 analysis.intro.map(|s| s.0),
@@ -659,6 +771,7 @@ pub fn store(
                 episode.size,
                 episode.mtime,
                 now,
+                METHOD,
             ],
         )?;
     }
@@ -782,11 +895,115 @@ mod tests {
                 path: format!("episode{n}.mkv"),
                 size: 1,
                 mtime: 1,
+                had_intro: false,
             })
             .collect();
         let stop = AtomicBool::new(true);
         let never_run = Path::new("no-ffmpeg-here");
-        assert!(analyse_season(never_run, &episodes, &stop, |_| {}).is_none());
+        assert!(analyse_season(never_run, &episodes, Pass::Whole, &stop, |_| {}).is_none());
+    }
+
+    fn piece(start: f64, end: f64, other: usize) -> Candidate {
+        Candidate { start, end, other }
+    }
+
+    /// The fault (INBOX 75): one opening of 85 s, cut in two against each other
+    /// episode. Counted alone, the first pieces win and Skip lands inside it.
+    #[test]
+    fn touching_pieces_of_an_opening_are_one() {
+        let pieces = vec![
+            piece(2.0, 30.0, 1), piece(30.1, 87.0, 1),
+            piece(2.1, 30.2, 2), piece(30.2, 87.1, 2),
+            piece(2.0, 30.0, 3), piece(30.0, 87.0, 3),
+        ];
+        assert_eq!(consensus(pieces.clone(), 2, INTRO_MIN_SECS, INTRO_MAX_SECS), Some((2.0, 30.0)));
+        assert_eq!(opening(pieces, 2), Some((2.0, 87.0)));
+    }
+
+    #[test]
+    fn pieces_stay_apart_when_they_are_not_one_match() {
+        let lengths = |p: &[Candidate]| joined(p, INTRO_MAX_SECS).len();
+        assert_eq!(lengths(&[piece(0.0, 40.0, 1), piece(40.0, 80.0, 2)]), 2, "different episodes");
+        assert_eq!(lengths(&[piece(0.0, 40.0, 1), piece(41.0, 80.0, 1)]), 2, "a gap");
+        assert_eq!(lengths(&[piece(0.0, 70.0, 1), piece(70.0, 130.0, 1)]), 2, "too long together");
+        assert_eq!(lengths(&[piece(0.0, 40.0, 1), piece(40.0, 80.0, 1)]), 1);
+    }
+
+    /// Joined, the two matches start 20 s apart and agree on nothing; the pieces
+    /// did agree, and that answer stays.
+    #[test]
+    fn joining_never_loses_an_answer() {
+        let pieces = vec![piece(10.0, 30.0, 1), piece(30.0, 60.0, 1), piece(30.0, 60.0, 2)];
+        assert_eq!(opening(pieces, 2), Some((30.0, 60.0)));
+    }
+
+    /// Two episodes on disk, analysed by the first method.
+    fn stored_by_the_first_method() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::configure(&conn).unwrap();
+        crate::db::migrate(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO library_roots (id, path, kind, added_at) VALUES (1, 'C:/tv', 'tv', 0);
+             INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension, size_bytes,
+                     modified_at, first_seen_at, last_seen_at, parsed_title, parsed_season, parsed_episode)
+                 VALUES (1, 1, 'C:/tv/a.mkv', 'C:/tv', 'a.mkv', 'mkv', 7, 8, 0, 0, 'Show', 1, 1),
+                        (2, 1, 'C:/tv/b.mkv', 'C:/tv', 'b.mkv', 'mkv', 7, 8, 0, 0, 'Show', 1, 2);
+             INSERT INTO analysed_segments (file_id, intro_start, intro_end, credits_start, credits_end,
+                     file_size, file_mtime, analysed_at)
+                 VALUES (1, 2.0, 30.0, 1300.0, 1400.0, 7, 8, 5), (2, NULL, NULL, 1301.0, 1401.0, 7, 8, 5);",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn stored_rows(conn: &rusqlite::Connection) -> Vec<(Option<f64>, Option<f64>, i64)> {
+        let mut s = conn
+            .prepare("SELECT intro_end, credits_start, analysed_at FROM analysed_segments ORDER BY file_id")
+            .unwrap();
+        s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    /// A season from the older method is listened to again, openings only, once,
+    /// and its credits stand.
+    #[test]
+    fn an_older_answer_is_worked_out_again_and_its_credits_stand() {
+        let conn = stored_by_the_first_method();
+        let seasons = seasons_in_root(&conn, 1).unwrap();
+        assert_eq!(seasons.len(), 1);
+        assert_eq!(seasons[0].pass, Pass::Openings);
+        assert_eq!(seasons[0].episodes.iter().map(|e| e.had_intro).collect::<Vec<_>>(), [true, false]);
+
+        let found = Analysis { intro: Some((2.0, 87.0)), credits: None };
+        store(&conn, &seasons[0].episodes, Pass::Openings, &[found, found], 9).unwrap();
+        assert_eq!(
+            stored_rows(&conn),
+            [(Some(87.0), Some(1300.0), 9), (Some(87.0), Some(1301.0), 9)]
+        );
+        assert!(seasons_in_root(&conn, 1).unwrap().is_empty(), "once is enough");
+    }
+
+    /// A new file among older answers needs the whole pass.
+    #[test]
+    fn a_changed_file_still_gets_the_whole_pass() {
+        let conn = stored_by_the_first_method();
+        conn.execute("UPDATE media_files SET size_bytes = 9 WHERE id = 2", []).unwrap();
+        assert_eq!(seasons_in_root(&conn, 1).unwrap()[0].pass, Pass::Whole);
+    }
+
+    /// The drive went away between the scan and the pass: nothing is written, so
+    /// the answers there are stay, and the season is asked for again.
+    #[test]
+    fn a_season_that_cannot_be_read_keeps_its_older_answers() {
+        let conn = stored_by_the_first_method();
+        let season = seasons_in_root(&conn, 1).unwrap().remove(0);
+        let before = stored_rows(&conn);
+        let go = AtomicBool::new(false);
+        let results =
+            analyse_season(Path::new("no-ffmpeg-here"), &season.episodes, season.pass, &go, |_| {})
+                .expect("not stopped");
+        store(&conn, &season.episodes, season.pass, &results, 9).unwrap();
+        assert_eq!(stored_rows(&conn), before);
+        assert_eq!(seasons_in_root(&conn, 1).unwrap().len(), 1);
     }
 
     #[test]
@@ -956,6 +1173,7 @@ mod tests {
                 path: p.to_string_lossy().into_owned(),
                 size: 0,
                 mtime: 0,
+                had_intro: false,
             })
             .collect();
         episodes.sort_by(|a, b| a.path.cmp(&b.path));
@@ -966,7 +1184,7 @@ mod tests {
         assert!(ffmpeg::is_available(&ffmpeg_path), "ffmpeg must be on PATH");
 
         let never = std::sync::atomic::AtomicBool::new(false);
-        let results = analyse_season(&ffmpeg_path, &episodes, &never, |line| println!("  {line}"))
+        let results = analyse_season(&ffmpeg_path, &episodes, Pass::Whole, &never, |line| println!("  {line}"))
             .expect("not stopped");
 
         for (episode, analysis) in episodes.iter().zip(&results) {

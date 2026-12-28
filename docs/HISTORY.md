@@ -6356,3 +6356,18 @@ system compares them, which SQL cannot do. So the place is written to
   step: a tick on the file alone would be sent as today's at the next minute played.
 - **Only for a file that has a title or lies in a Videos folder**; the others get it
   when they are matched.
+
+## Openings are joined, credits are not (2026-12-28)
+
+An opening could be matched in two or three touching pieces, and Skip intro then
+ended with the first. Touching pieces are now one.
+
+- **Openings only.** Joined credits run longer, and the picture step takes a better
+  start only while the credits stay within the season's own length: two of 42 would
+  have lost theirs.
+- **Checked for false intros first**, since scraps can now add up to the 15 seconds
+  an intro needs: 49 episodes of seven seasons with no intro, and the 150 pairs they
+  make as seasons of two, where one agreement is enough. No answer, joined or not.
+- **Stored answers are worked out again** by a method number on the row, not by
+  clearing the table: the old answer is used until the new one is there, and a drive
+  that cannot be read leaves it alone.

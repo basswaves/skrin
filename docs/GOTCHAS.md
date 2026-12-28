@@ -982,6 +982,16 @@ first deserves silence — nothing was expected to happen. The second must speak
 every time, because the user believes it is working. Reporting both identically
 is how a real failure gets filed as normal background noise.
 
+### One intro comes back from the matcher in pieces (round 24)
+
+Skip intro landed 11 to 75 s too early in whole seasons, in the middle of the
+opening, with every episode agreeing. `match_fingerprints` (rusty-chromaprint) cuts
+one match where its score changes by 0.7, and `consensus()` counted each piece
+alone; every episode was cut in the same place, so agreement proved nothing. **Do:**
+join touching pieces first (`joined`, `analyse.rs`), for openings only. **And** a
+change in how a season is worked out reaches nobody by itself: `seasons_in_root`
+skips files that have not changed, so raise `METHOD` with it.
+
 ### A file that is still arriving is a file, as far as everything is concerned
 
 Four episodes of a new season produced no analysis at all. They turned out to be

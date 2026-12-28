@@ -1743,7 +1743,7 @@ export default function Settings({
                                   {detecting === root.path
                                     ? ' · detecting'
                                     : waiting > 0
-                                      ? ` · ${count(waiting, 'episode')} not analysed yet`
+                                      ? ` · ${count(waiting, 'episode')} to analyse`
                                       : backlog[root.id] === 0
                                         ? ' · all analysed'
                                         : ''}
