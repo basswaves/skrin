@@ -297,7 +297,8 @@ export const detectionHandlers: Record<string, Handler> = {
   system_load_stop: () => null,
   page_screen_hz: () => (ON_LINUX ? 60 : null),
   check_equipment: () => (ON_LINUX ? mockEquipmentOnLinux() : mockEquipment()),
-  window_display: () => ({ gdi_name: '', hdr: 'unknown' }),
+  // Not known, unless a check says what the screen shows (`__kinemaMock.screenHdr`).
+  window_display: () => ({ gdi_name: live.screenHdr ? String.raw`\\.\DISPLAY1` : '', hdr: live.screenHdr ?? 'unknown' }),
   // The mock TV, by the name its equipment entry carries: the screen the
   // picture is on, as "only these" looks it up.
   // `kinemaMockPacked`: 'now' — the screen is in a frame-packing mode
@@ -308,7 +309,7 @@ export const detectionHandlers: Record<string, Handler> = {
     height: flag('kinemaMockPacked') === 'now' ? 2205 : 2160,
     hz: flag('kinemaMockPacked') === 'now' ? 24 : 60,
     rate: flag('kinemaMockPacked') === 'now' ? 24 : 60,
-    hdr: SCREEN_HDR ? 'on' : 'off',
+    hdr: live.screenHdr ?? (SCREEN_HDR ? 'on' : 'off'),
     modes: [
       { width: 3840, height: 2160, hz: 60, rate: 60 },
       { width: 3840, height: 2160, hz: 23, rate: 23.976 },
@@ -323,6 +324,7 @@ export const detectionHandlers: Record<string, Handler> = {
   switch_screen: (a) => {
     screenLog.push(`switch ${a.width}x${a.height}@${a.hz}${a.hdr ? ' hdr' : ''}`);
     live.screenSwitched = true;
+    if (a.hdr) live.screenHdr = 'on';
     const rate = Number(a.hz) === 23 ? 23.976 : Number(a.hz);
     return {
       gdi_name: ON_LINUX ? 'HDMI-1' : String.raw`\\.\DISPLAY1`,
@@ -331,7 +333,7 @@ export const detectionHandlers: Record<string, Handler> = {
       hz: a.hz,
       rate,
       exact_rate: rate,
-      hdr: SCREEN_HDR ? 'on' : 'off',
+      hdr: live.screenHdr ?? (SCREEN_HDR ? 'on' : 'off'),
       modes: [],
     };
   },
@@ -339,6 +341,7 @@ export const detectionHandlers: Record<string, Handler> = {
     const was = live.screenSwitched;
     live.screenSwitched = false;
     if (was) screenLog.push('restore');
+    if (was && live.screenHdr === 'on') live.screenHdr = 'off';
     return was;
   },
   // As GNOME answers with Skrin's window filling the screen: the film's is maximised.

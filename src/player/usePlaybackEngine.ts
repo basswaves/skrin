@@ -36,7 +36,7 @@ import {
   soundGap,
   type Gap,
 } from './decodeCheck';
-import { matchHdrToDisplay } from './displayHdr';
+import { followHdr, matchHdrToDisplay } from './displayHdr';
 import { beginDisplayMatch, cancelDisplayMatch, mayswitch, restoreScreen } from './displaySwitch';
 import {
   addSubtitlesBeside,
@@ -757,6 +757,9 @@ export function usePlaybackEngine({
       void fitWindowForPlayer('close');
     };
   }, []);
+
+  // The screen can start or stop showing HDR under the film (displayHdr.ts).
+  useEffect(() => followHdr(), []);
 
   // Where mpv has a window of its own, this page reaches the screen only as
   // a picture mpv draws over the video (overlay.ts), for as long as the

@@ -545,18 +545,29 @@ fn fit_window(window: &tauri::WebviewWindow) {
     }
 }
 
+/// Said to the page when the window's screen changed mode, or the window went
+/// to another screen: whether HDR is shown may have changed (displayHdr.ts).
+#[cfg(windows)]
+const SCREEN_CHANGED: &str = "screen-changed";
+
 /// Keep a full-screen window the size of its screen whenever the screen
-/// changes mode, by whoever: Windows only. Elsewhere the desktop does it.
+/// changes mode, by whoever, and tell the page of that and of another screen
+/// under the window: Windows only. Elsewhere the desktop does the first.
 pub fn watch_screen_changes(app: &tauri::AppHandle) {
     #[cfg(windows)]
     {
-        use tauri::Manager;
+        use tauri::{Emitter, Manager};
         for window in app.webview_windows().into_values() {
             let Ok(hwnd) = window.hwnd() else { continue };
             let label = window.label().to_string();
             let watched = window.clone();
-            let then = Box::new(move || fit_window(&watched));
-            if let Err(e) = win::on_display_change(hwnd, then) {
+            let then = Box::new(move |change| {
+                if change == win::ScreenChange::Mode {
+                    fit_window(&watched);
+                }
+                let _ = watched.emit(SCREEN_CHANGED, ());
+            });
+            if let Err(e) = win::on_screen_change(hwnd, then) {
                 crate::log!("display: screen changes not heard for window {label}: {e}");
             }
         }

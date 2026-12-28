@@ -9,6 +9,7 @@ use crate::equipment::win::{
 };
 use crate::equipment::{rate_meaning, HdrState};
 use std::mem::size_of;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::core::PCWSTR;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -16,6 +17,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, WM_DISPLAYCHANGE,
+    WM_MOVE,
 };
 
 fn wide_z(s: &str) -> Vec<u16> {
@@ -261,17 +263,41 @@ fn rect(r: RECT) -> (i32, i32, i32, i32) {
     (r.left, r.top, r.right, r.bottom)
 }
 
+/// What happened to the screen under a window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScreenChange {
+    /// A screen changed mode, or its HDR was switched.
+    Mode,
+    /// The window is mostly on another screen than before.
+    Other,
+}
+
+type Then = Box<dyn Fn(ScreenChange) + Send + Sync>;
+
+struct Watch {
+    then: Then,
+    /// The screen the window was on when last looked at (its `HMONITOR`).
+    screen: AtomicIsize,
+}
+
+fn screen_under(hwnd: HWND) -> isize {
+    unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }.0 as isize
+}
+
 /// Hear Windows say a screen changed mode (`WM_DISPLAYCHANGE`, sent to every
 /// top-level window once the change is made), whoever changed it: Skrin's
 /// own switch and restore, HDR moving the mode by itself, or someone in
-/// Windows' settings. `then` runs on its own thread, since asking Tauri
-/// whether the window is full screen from inside the window's own message
+/// Windows' settings. And see the window arrive on another screen, dragged or
+/// sent there by keys: `WM_MOVE` comes for every step of a drag, `then` only
+/// when the screen is another. `then` runs on its own thread, since asking
+/// Tauri whether the window is full screen from inside the window's own message
 /// handler would wait on that very handler.
-pub fn on_display_change(hwnd: HWND, then: Box<dyn Fn() + Send + Sync>) -> Result<(), String> {
-    let data = Box::into_raw(Box::new(then)) as usize;
+pub fn on_screen_change(hwnd: HWND, then: Then) -> Result<(), String> {
+    let screen = AtomicIsize::new(screen_under(hwnd));
+    let data = Box::into_raw(Box::new(Watch { then, screen })) as usize;
     // Kept for the life of the window: there is one, and it lives as long as
     // the process.
-    let ok = unsafe { SetWindowSubclass(hwnd, Some(display_change_proc), 0x4b44_4350, data) };
+    let ok = unsafe { SetWindowSubclass(hwnd, Some(screen_change_proc), 0x4b44_4350, data) };
     if ok.as_bool() {
         Ok(())
     } else {
@@ -279,7 +305,7 @@ pub fn on_display_change(hwnd: HWND, then: Box<dyn Fn() + Send + Sync>) -> Resul
     }
 }
 
-unsafe extern "system" fn display_change_proc(
+unsafe extern "system" fn screen_change_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
@@ -287,11 +313,19 @@ unsafe extern "system" fn display_change_proc(
     _id: usize,
     data: usize,
 ) -> LRESULT {
-    if msg == WM_DISPLAYCHANGE {
-        let then = data as *const Box<dyn Fn() + Send + Sync>;
+    if msg == WM_DISPLAYCHANGE || msg == WM_MOVE {
         // The pointer lives as long as the window (never freed).
-        let then: &'static (dyn Fn() + Send + Sync) = unsafe { &**then };
-        std::thread::spawn(then);
+        let watch: &'static Watch = unsafe { &*(data as *const Watch) };
+        let now = screen_under(hwnd);
+        let other = watch.screen.swap(now, Ordering::Relaxed) != now;
+        let change = if msg == WM_DISPLAYCHANGE {
+            Some(ScreenChange::Mode)
+        } else {
+            other.then_some(ScreenChange::Other)
+        };
+        if let Some(change) = change {
+            std::thread::spawn(move || (watch.then)(change));
+        }
     }
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }

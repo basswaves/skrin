@@ -3051,6 +3051,14 @@ tell. `auto` did not help.
 `video-target-params` reads `gamma2.2 / bt.709 / 80 nits` and the swap chain
 stays SDR.
 
+**And ask again while the film plays.** Until 0.29.0 the display was asked only
+before a film and after Skrin's own switch, so leaving full screen (which turns
+Windows' HDR off again), a move to another screen or a switch made in Windows
+left HDR10 going to an SDR screen, with nothing in the log. `followHdr` asks
+400 ms after `screen-changed` (`display/win.rs`: `WM_DISPLAYCHANGE`, or
+`WM_MOVE` onto another screen) and after leaving full screen. mpv follows a changed
+hint in 0.1 to 0.2 s without a new window, also for a paused film.
+
 ### The stats panel's HDR row asked for a property that does not exist
 
 `stats.ts` read `target-params/gamma`. mpv's property is

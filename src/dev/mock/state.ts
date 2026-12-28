@@ -36,6 +36,8 @@ export const live = {
     flag('kinemaMockFfmpegFound') ?? ''
   ] as 'own' | 'path' | undefined,
   screenSwitched: false,
+  /** What the screen shows, once a check or a switch has said so. */
+  screenHdr: null as 'on' | 'off' | 'unknown' | null,
   mockLastMatch: null as unknown,
   playlistTick: 0,
   mockFullscreen: false,

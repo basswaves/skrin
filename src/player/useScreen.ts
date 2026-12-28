@@ -5,7 +5,7 @@
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { capabilitiesNow } from '../capabilities';
 import { isTvMode } from '../ui/tv';
-import { matchHdrToDisplay } from './displayHdr';
+import { matchHdrToDisplay, screenMayHaveChanged } from './displayHdr';
 import { beginDisplayMatch, filmNow, mayswitch, restoreScreen, switchForFilm } from './displaySwitch';
 import { isPictureFullscreen, setPaused, setPictureFullscreen } from './engine';
 import type { Session } from './session';
@@ -193,13 +193,16 @@ function pictureHasOwnWindow(): boolean {
  * of samples wide: its shader took close to a minute to build, and mpv
  * answered nothing else meanwhile — not even the next film (2026-10-03).
  * Skrin's own window (Windows) leaves full screen first, as it always has.
+ *
+ * The film plays on, on a screen whose HDR may just have been switched back.
  */
 async function leaveFullscreen(): Promise<void> {
   if (pictureHasOwnWindow()) {
     await restoreScreen();
     await setPictureFullscreen(false);
-    return;
+  } else {
+    await setPictureFullscreen(false);
+    await restoreScreen();
   }
-  await setPictureFullscreen(false);
-  await restoreScreen();
+  screenMayHaveChanged();
 }

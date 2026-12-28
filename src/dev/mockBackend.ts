@@ -120,6 +120,11 @@ export function installMockBackend(): void {
       libraryGrew();
     },
     screenLog,
+    /** The screen's HDR from now on, told as Windows' own switch is (display.rs). */
+    screenHdr: (hdr: 'on' | 'off' | 'unknown', tell = true) => {
+      live.screenHdr = hdr;
+      if (tell) emitEvent('screen-changed', null);
+    },
     playback,
     settings,
     files,
