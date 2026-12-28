@@ -612,8 +612,9 @@ calling a low position slow.
 Only in films with two Dolby Vision layers (profile 7). mpv cannot go back in the file for the new track there ("can't
 issue refresh seek" in mpv.log, mpv issue 18869) and takes it from where it had read to: silence until everything read
 ahead has played. The track list says the new track is chosen, so it looks right; only `audio-pts` (nothing) tells.
-Not seen with mpv 0.37 and 0.40 on Linux. The sign is in `demuxer-cache-state`: the audio stream's `reader-pts` far
-ahead of `time-pos`. With the film read to its end the stream is missing instead, just as for a sound track that is
+Not with mpv 0.37, 0.40 and 0.41 on Linux, which do not split the layers: the sound was back in 0.05 s with 107 s read
+ahead, where Windows' 0.42 stayed silent on the same clip; a newer mpv there would need the repair as Windows does.
+The sign is in `demuxer-cache-state`: the audio stream's `reader-pts` far ahead of `time-pos`. With the film read to its end the stream is missing instead, just as for a sound track that is
 over. `stuckSwitch.ts` lines the sound up again, and every part of how has bitten:
 
 - `demuxer-seekable-cache=no`, then `seek <place> absolute+exact`. A **relative** seek, or `drop-buffers` first, jumps
