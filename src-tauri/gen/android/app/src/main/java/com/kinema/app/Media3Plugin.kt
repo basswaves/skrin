@@ -49,7 +49,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -277,12 +276,6 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
    * at all. Each refusal moves one step on.
    */
   private var audioStep = 0
-  /**
-   * This device refused the untouched sound's usual buffer, so it gets a
-   * smaller one from then on (`renderers`): kept while Kinema runs, so the
-   * next film is not refused the same way first.
-   */
-  private var smallSoundBuffer = false
   /** The `ask` of the last film opened. */
   private var lastAsk: String? = null
   /** The film's picture, once Media3 has chosen its video track and its frame rate is known or given up on. */
@@ -636,19 +629,12 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
    */
   private fun renderers(step: Int) = object : DefaultRenderersFactory(activity) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? {
-      val sink = if (smallSoundBuffer) {
-        // Media3's own build of the sink, with the untouched sound's buffer
-        // at its plain size: Media3 makes DTS-HD's four times larger (for
-        // underruns on some boxes), about 4 MB, and a device may refuse that
-        // much ("not enough memory for AudioTrack", seen on a box).
-        DefaultAudioSink.Builder(context)
-          .setEnableFloatOutput(enableFloatOutput)
-          .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
-          .setAudioTrackBufferSizeProvider(DefaultAudioTrackBufferSizeProvider.Builder().setDtshdBufferMultiplicationFactor(1).build())
-          .build()
-      } else {
-        super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams) ?: return null
-      }
+      // Media3's own build of the sink (DefaultRenderersFactory) but for its buffer.
+      val sink = DefaultAudioSink.Builder(context)
+        .setEnableFloatOutput(enableFloatOutput)
+        .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
+        .setAudioTrackBufferSizeProvider(soundBuffers)
+        .build()
       if (step == 0) return sink
       return object : ForwardingAudioSink(sink) {
         override fun supportsFormat(format: Format) =
@@ -930,14 +916,6 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
       }
 
       override fun onPlayerError(error: PlaybackException) {
-        // The untouched sound's buffer refused: once more with a smaller
-        // one, before giving up on sending it untouched.
-        if (audioStep == 0 && !smallSoundBuffer && error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED) {
-          smallSoundBuffer = true
-          Say.w("Kinema", "media3: the sound's buffer was refused; trying a smaller one")
-          reopen()
-          return
-        }
         if (audioStep < 2 && isAudioFailure(p, error)) {
           fallBack(error)
           return
@@ -1204,8 +1182,8 @@ class Media3Plugin(private val activity: Activity) : Plugin(activity) {
     val s = surface ?: return
     val media = item ?: return
     val at = old.currentPosition
-    // The subtitles chosen stay chosen, and so does the sound (a smaller
-    // buffer, a film without its index), until a fallback has to choose it.
+    // The subtitles chosen stay chosen, and so does the sound (a film
+    // without its index), until a fallback has to choose it.
     val chosen = old.trackSelectionParameters.overrides.values.filter {
       it.type == C.TRACK_TYPE_TEXT || (it.type == C.TRACK_TYPE_AUDIO && audioStep == 0)
     }
