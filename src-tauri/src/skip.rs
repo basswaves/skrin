@@ -8,8 +8,9 @@
 //! | **Skiptro's database** | 1st — measured on *this* file | never has any | — | — |
 //! | **`.skiptro.json` sidecar** | 2nd — same detection, exported | 1st, if a producer ever writes one | — | — |
 //! | **This app's own analysis** | 3rd — measured on this file too | 2nd, and the one that usually answers | — | — |
-//! | **TheIntroDB** | 4th — community-timed | 3rd | 1st | never has any |
-//! | **IntroDB.app** | 5th — community-timed | 4th | 2nd | the only source, films only |
+//! | *a chapter that names it* (`skip.ts`) | 4th — the file's own | below all of these | — | — |
+//! | **TheIntroDB** | 5th — community-timed | 3rd | 1st | never has any |
+//! | **IntroDB.app** | 6th — community-timed | 4th | 2nd | the only source, films only |
 //!
 //! Recaps and the scene after a film's credits come only from the two
 //! community services: nothing local detects either. Between those two,

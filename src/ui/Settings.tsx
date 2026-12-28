@@ -1492,7 +1492,7 @@ export default function Settings({
                     hint="Where the credits are known, from detection or a chapter named for them, that is used instead. Never for movies, or for the last episode you have."
                   />
                 </section>
-                {/* Four sources, in the order they are trusted: Skiptro and
+                {/* The sources to set up, in the order they are trusted: Skiptro and
                     this app's own analysis both measure the exact file on this
                     disk, but only the analysis finds credits; TheIntroDB and
                     IntroDB.app were timed by people against some copy of the

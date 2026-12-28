@@ -854,6 +854,36 @@ test('a recap and then an intro: two prompts, one after the other', async ({ pag
   await expect(page.locator('.skip-button')).toHaveCount(0);
 });
 
+test('an intro named by a chapter is offered where nothing measured has one', async ({ page }) => {
+  await play(page, 'series', (p) =>
+    p.evaluate(() => {
+      (window as unknown as { __fakeMpv: { chapters: { time: number; title: string }[] } }).__fakeMpv.chapters = [
+        { time: 0, title: 'Prologue' },
+        { time: 30, title: 'Opening' },
+        { time: 95, title: 'Part A' },
+      ];
+    })
+  );
+  const button = page.locator('.skip-button');
+  // This one was measured: its own end, not the chapter's.
+  await expect(button).toHaveText('Skip intro');
+  await controlsHidden(page);
+  await press(page, 'Enter');
+  await expect.poll(async () => (await mpv(page)).position).toBeGreaterThanOrEqual(45.6);
+  expect((await mpv(page)).position).toBeLessThan(90);
+
+  // The fourth episode has no markers at all.
+  for (const n of ['S01E02', 'S01E03', 'S01E04']) {
+    await press(page, 'n');
+    await expect.poll(async () => (await mpv(page)).path).toContain(n);
+  }
+  await expect(button).toHaveText('Skip intro');
+  await controlsHidden(page);
+  await press(page, 'Enter');
+  await expect.poll(async () => (await mpv(page)).position).toBeGreaterThanOrEqual(95);
+  await expect(button).toHaveCount(0);
+});
+
 test('automatic skipping takes the intro once, by itself', async ({ page }) => {
   await play(page, 'series', (p) => call(p, '/src/metadata/api.ts', 'setSetting', 'skip_mode', 'auto'));
   await expect.poll(async () => (await mpv(page)).position).toBeGreaterThanOrEqual(45.6);

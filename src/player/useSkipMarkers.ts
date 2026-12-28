@@ -13,6 +13,7 @@ import type { Event, Session } from './session';
 import {
   activeSkip,
   checkedAgainstFile,
+  withChapterIntro,
   withResolvedCredits,
   CREDITS_TAIL_KEY,
   DEFAULT_CREDITS_TAIL_SECS,
@@ -125,7 +126,10 @@ export function useSkipMarkers({
   /**
    * The markers actually acted on: whatever `skip.rs` ranked highest, with a
    * credits segment folded in from a chapter or from the tail guess when no
-   * source supplied one.
+   * source supplied one, and an intro from a chapter when nothing measured on
+   * this file has one. Not in a Videos folder, which has no intros (skip.rs).
+   * Held until the file's own markers are in: a chapter must not be offered,
+   * or skipped by itself, a moment before a better answer arrives.
    *
    * The guess is gated on there being a next episode. Without one, "skip the
    * credits" can only mean ending the film early, which is not a skip.
@@ -134,14 +138,18 @@ export function useSkipMarkers({
    * fit this file's length is dropped here, where the length is known.
    */
   const resolved = useMemo(() => {
-    const withCredits = withResolvedCredits(markers, {
+    const withIntro =
+      target.video || markersFor !== target.path
+        ? markers
+        : withChapterIntro(markers, chapters, duration);
+    const withCredits = withResolvedCredits(withIntro, {
       chapters,
       duration,
       tailSecs: creditsTailSecs,
       allowTailGuess: neighbours.next !== null,
     });
     return { ...withCredits, markers: checkedAgainstFile(withCredits.markers, duration) };
-  }, [markers, chapters, duration, creditsTailSecs, neighbours.next]);
+  }, [markers, markersFor, target.path, target.video, chapters, duration, creditsTailSecs, neighbours.next]);
 
   /**
    * Where the credits start, for deciding what counts as watched — or null

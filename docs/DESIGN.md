@@ -586,6 +586,12 @@ and this app's own analysis both fingerprint the exact file on this disk, so
 their intros beat a timing taken against some copy of the episode. The order
 never changes between segments — only which sources have anything to say does.
 
+**A chapter that names the intro** ("Opening", "Main Titles") sits between the two:
+it is in this very file, but people place chapters loosely, so it is used only where
+nothing measured has an intro (`withChapterIntro` in `skip.ts`). The whole name must
+fit, 15 to 120 seconds long, inside the window our own analysis looks in. Not on
+Android, where the player reads no chapters.
+
 **The app detects intros and credits itself.** `analyse.rs` fingerprints every
 episode of a season and finds the stretch of audio they have in common: near the
 start that is the intro, near the end it is the closing theme. It is the method

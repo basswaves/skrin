@@ -15,6 +15,8 @@ import {
   activeSkip,
   checkedAgainstFile,
   creditsFromChapters,
+  introFromChapters,
+  withChapterIntro,
   hasAnyMarkers,
   skipLabel,
   skipPromptFor,
@@ -152,6 +154,72 @@ describe('hasAnyMarkers', () => {
   it('is true when either segment is present', () => {
     expect(hasAnyMarkers(markers({ intro: { start: 0, end: 60 } }))).toBe(true);
     expect(hasAnyMarkers(markers({ credits: { start: 1300, end: 1400 } }))).toBe(true);
+  });
+});
+
+describe('an intro named by a chapter', () => {
+  const named = (title: string, start = 60, end = 120) => [
+    { time: 0, title: 'Part 1' },
+    { time: start, title },
+    { time: end, title: 'Part 2' },
+  ];
+
+  it.each([
+    'Intro', 'introduction', 'Opening', 'OP', 'Main Title', 'Main Titles', 'Title Sequence',
+    'Opening Credits', 'Opening Titles', ' 02. Opening ', 'Chapter 2: Intro',
+  ])('takes "%s"', (title) => {
+    expect(introFromChapters(named(title), 1400)).toEqual({ start: 60, end: 120 });
+  });
+
+  it.each([
+    'Opening Night', 'Cold Opening', 'Intro to Physics', 'Operation', 'Stop', 'The Introduction of Evil',
+    'End Credits', 'Credits', 'Chapter 2', '',
+  ])('leaves "%s"', (title) => {
+    expect(introFromChapters(named(title), 1400)).toBeNull();
+  });
+
+  it('needs a believable length', () => {
+    expect(introFromChapters(named('Intro', 60, 70), 1400)).toBeNull();
+    expect(introFromChapters(named('Intro', 60, 190), 1400)).toBeNull();
+  });
+
+  it('believes only the first quarter, and never past ten minutes', () => {
+    expect(introFromChapters(named('Intro', 300, 360), 1400)).toBeNull();
+    expect(introFromChapters(named('Intro', 580, 640), 7200)).toBeNull();
+    expect(introFromChapters(named('Intro', 500, 560), 7200)).toEqual({ start: 500, end: 560 });
+  });
+
+  it('needs a next chapter and a known length', () => {
+    expect(introFromChapters([{ time: 0, title: 'Intro' }], 1400)).toBeNull();
+    expect(introFromChapters(named('Intro'), null)).toBeNull();
+  });
+
+  it('takes the titles, not the cold open called Intro before them', () => {
+    const found = introFromChapters(
+      [
+        { time: 0, title: 'Intro' },
+        { time: 90, title: 'Main Titles' },
+        { time: 150, title: 'Act One' },
+      ],
+      2600
+    );
+    expect(found).toEqual({ start: 90, end: 150 });
+  });
+
+  it('goes behind what was measured on this file, and ahead of the community services', () => {
+    for (const source of ['skiptro-db', 'sidecar', 'analysis']) {
+      const m = markers({ intro: { start: 5, end: 50 }, intro_source: source });
+      expect(withChapterIntro(m, named('Intro'), 1400)).toBe(m);
+    }
+    for (const source of ['introdb', 'introdb-app']) {
+      const m = markers({ intro: { start: 5, end: 50 }, intro_source: source, recap: { start: 0, end: 5 } });
+      const found = withChapterIntro(m, named('Intro'), 1400);
+      expect(found?.intro).toEqual({ start: 60, end: 120 });
+      expect(found?.intro_source).toBe('chapter');
+      expect(found?.recap).toEqual({ start: 0, end: 5 });
+    }
+    expect(withChapterIntro(null, named('Intro'), 1400)?.intro_source).toBe('chapter');
+    expect(withChapterIntro(null, named('Act One'), 1400)).toBeNull();
   });
 });
 

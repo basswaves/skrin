@@ -6371,3 +6371,5 @@ ended with the first. Touching pieces are now one.
 - **Stored answers are worked out again** by a method number on the row, not by
   clearing the table: the old answer is used until the new one is there, and a drive
   that cannot be read leaves it alone.
+- **A chapter that names the intro** goes behind everything measured on the file: in
+  one real episode it ended 18 seconds before the opening did.

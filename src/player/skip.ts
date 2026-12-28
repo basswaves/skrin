@@ -11,6 +11,10 @@
  * film's scene after the credits actually fit *this* file
  * (`checkedAgainstFile`).
  *
+ * An intro a **chapter** names is folded in here too (`withChapterIntro`): only
+ * the player reads chapters. It comes from this very file, so it goes ahead of
+ * the two community services, and behind everything measured on the file.
+ *
  * What is still resolved here is the **fallback** for a credits segment,
  * because a marker is not guaranteed: Skiptro cannot detect credits at all, and
  * TheIntroDB only has them where somebody has submitted them. So the ladder
@@ -286,6 +290,75 @@ export function checkedAgainstFile(
   };
 }
 
+// ---- an intro named by a chapter ------------------------------------------
+
+/**
+ * Chapter names that mean "this is the opening", surest first: a file can name
+ * its cold open "Intro" and the titles after it "Main Titles". The whole name
+ * must be one of these, with at most a number in front ("02. Opening"), so
+ * "Opening Night" and "Cold Opening" stay out.
+ */
+const INTRO_CHAPTERS = [
+  /^(main titles?|title sequence|opening (credits|titles?))$/i,
+  /^(op|opening)$/i,
+  /^(intro|introduction)$/i,
+];
+const CHAPTER_NUMBER = /^(chapter\s*)?\d+\s*[-–.:)]*\s*/i;
+
+/** The same bounds as our own analysis (`analyse.rs`). */
+const CHAPTER_INTRO_MIN_SECS = 15;
+const CHAPTER_INTRO_MAX_SECS = 120;
+const CHAPTER_INTRO_WITHIN_FRACTION = 0.25;
+const CHAPTER_INTRO_WITHIN_SECS = 600;
+
+/** The intro a chapter names, ending where the next chapter starts. */
+export function introFromChapters(chapters: Chapter[], duration: number | null): Segment | null {
+  if (!duration || duration <= 0) return null;
+  const within = Math.min(duration * CHAPTER_INTRO_WITHIN_FRACTION, CHAPTER_INTRO_WITHIN_SECS);
+  const inOrder = [...chapters].sort((a, b) => a.time - b.time);
+
+  for (const names of INTRO_CHAPTERS) {
+    for (const [i, chapter] of inOrder.entries()) {
+      const next = inOrder[i + 1];
+      const name = chapter.title?.trim().replace(CHAPTER_NUMBER, '') ?? '';
+      if (!next || !names.test(name)) continue;
+      const length = next.time - chapter.time;
+      if (length < CHAPTER_INTRO_MIN_SECS || length > CHAPTER_INTRO_MAX_SECS) continue;
+      if (chapter.time < 0 || next.time > within) continue;
+      return { start: chapter.time, end: next.time };
+    }
+  }
+  return null;
+}
+
+/** Sources of an intro that were timed on somebody else's copy (`skip.rs`). */
+const COMMUNITY_SOURCES = ['introdb', 'introdb-app'];
+
+/**
+ * Fold in the intro a chapter names, where nothing measured on this file has
+ * one. Returns the same object when nothing changes.
+ */
+export function withChapterIntro(
+  markers: SkipMarkers | null,
+  chapters: Chapter[],
+  duration: number | null
+): SkipMarkers | null {
+  if (markers?.intro && !COMMUNITY_SOURCES.includes(markers.intro_source ?? '')) return markers;
+  const intro = introFromChapters(chapters, duration);
+  return intro ? { ...NO_MARKERS, ...markers, intro, intro_source: 'chapter' } : markers;
+}
+
+const NO_MARKERS: SkipMarkers = {
+  intro: null,
+  intro_source: null,
+  recap: null,
+  recap_source: null,
+  credits: null,
+  credits_source: null,
+  post_credits: null,
+  post_credits_source: null,
+};
+
 // ---- resolving a credits segment ------------------------------------------
 
 /**
@@ -406,12 +479,7 @@ export function withResolvedCredits(
   const credits: Segment = { start, end: duration };
   return {
     markers: {
-      intro: null,
-      intro_source: null,
-      recap: null,
-      recap_source: null,
-      post_credits: null,
-      post_credits_source: null,
+      ...NO_MARKERS,
       // Everything else the sources said is kept — a recap, and a film's
       // scene after a credits start that only a chapter supplied.
       ...markers,
