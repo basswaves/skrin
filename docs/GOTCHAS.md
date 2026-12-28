@@ -2106,6 +2106,9 @@ question is answered) the engine has already recovered the ring to a
 neighbour by the time the successor says it wants it, so "claim only if
 nothing live holds the ring" never fires. `useClaim` (focusStore.ts) also
 takes it when the ring was put there by recovery with nothing pressed since.
+A ring placed on purpose afterwards (`navFocus`) ends that: Settings' search landed
+on SIMKL, Trakt was drawn a moment later and took it, as two answers need not come
+together. An e2e where both come in one step cannot show it.
 And two `FocusScreen`s that are the same element type in the same place are
 one screen to React: Home's first run, setup pages and rows need `key`s, or
 the second never "arrives" and its landing is not fresh.

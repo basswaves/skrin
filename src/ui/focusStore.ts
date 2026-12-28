@@ -757,6 +757,8 @@ export function navFocus(key: string, how: 'program' | 'pointer' | 'key' = 'prog
   const modal = topModal();
   if (modal && !within(tree, leaf, modal)) leaf = enter(tree, modal, memory) ?? leaf;
   setFocused(leaf, how);
+  // Put here on purpose: no longer the recovery's, for a late `useClaim` to take.
+  recoveredAt = -1;
   return true;
 }
 
