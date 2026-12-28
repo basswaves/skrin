@@ -441,14 +441,37 @@ async fn hand_over(_app: &tauri::AppHandle, _kind: &str, _path: &std::path::Path
     Err("This system cannot update Skrin itself.".into())
 }
 
+/// Set once Skrin has been asked to start again after closing.
+static STARTING_AGAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Starts the newly installed Skrin (Linux, after "installed").
+///
+/// Asked for, not `restart()`: called on the window's thread, as here, that
+/// one ends the process on the spot, and `RunEvent::Exit` never comes - the
+/// player was not shut down, the screen kept the film's mode, and the log had
+/// no last line, so a report counted the session as a crash.
 #[tauri::command]
 pub fn restart_after_update(app: tauri::AppHandle) {
     crate::log!("updates: restarting into the new version");
     crate::startup::no_copy_at_close();
-    #[cfg(desktop)]
-    tauri_plugin_single_instance::destroy(&app);
-    app.restart();
+    STARTING_AGAIN.store(true, std::sync::atomic::Ordering::Release);
+    app.request_restart();
+}
+
+/// Skrin is being ended because closing took too long (`engine::arm_exit_limit`):
+/// start the new one here if a restart was asked for, as nothing else will now.
+#[cfg(desktop)]
+pub fn start_again_if_asked<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    use tauri::Manager;
+    if !STARTING_AGAIN.load(std::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    let env = app.env();
+    let started = tauri::process::current_binary(&env)
+        .and_then(|exe| std::process::Command::new(exe).args(env.args_os.iter().skip(1)).spawn());
+    if let Err(e) = started {
+        crate::log!("updates: the new version could not be started: {e}");
+    }
 }
 
 #[cfg(target_os = "android")]

@@ -174,7 +174,8 @@ pub fn arm_exit_limit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             // waits on it for good (Linux test PC). Give the name back first.
             #[cfg(desktop)]
             within(std::time::Duration::from_secs(1), move || {
-                tauri_plugin_single_instance::destroy(&app)
+                tauri_plugin_single_instance::destroy(&app);
+                crate::updates::start_again_if_asked(&app);
             });
             #[cfg(mobile)]
             let _ = app;

@@ -218,6 +218,8 @@ const CALLABLE: Record<string, (...args: never[]) => Promise<unknown>> = {
     return stereoShown()?.output ?? null;
   },
   installUpdate: () => invoke('install_update'),
+  // What Restart Skrin does once a Linux update is in (scripts/restart-selftest.sh).
+  restartAfterUpdate: () => invoke('restart_after_update'),
   // How far the film is loaded ahead of the play head (the seek bar's band).
   bufferedAhead,
   // A library built from nothing: a folder added as Settings adds it, and a

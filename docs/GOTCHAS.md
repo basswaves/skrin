@@ -3908,6 +3908,16 @@ yes and the title is still under the bar. It did so at 100 % and not at 150 %,
 so test both. Plasma ignored the request altogether. **Do:** leave full screen,
 wait until mpv's size has changed (the desktop has answered), then maximise.
 
+### `AppHandle::restart` on the window's thread skips the whole exit
+
+A Tauri command without `async` runs on the window's thread, and there
+`app.restart()` starts the new process and calls `exit(0)` at once:
+`RunEvent::Exit` never comes. The player is not shut down, the screen keeps the
+film's mode, and the log lacks "Skrin closed", so a report calls it a crash.
+From any other thread the same call goes through the exit. **Do:**
+`app.request_restart()`, which does so from both. `scripts/restart-selftest.sh`
+shows it in the running app.
+
 ### Changing the screen under a window leaving full screen froze mpv for a minute
 
 On Linux, leaving full screen used to set mpv's `fullscreen=false` and then
