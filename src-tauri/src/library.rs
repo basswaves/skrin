@@ -659,6 +659,56 @@ pub fn list_unparsed(db: tauri::State<Db>, limit: i64) -> Result<Vec<MediaFile>,
     )
 }
 
+/// What the library holds right inside one folder.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct FolderNames {
+    pub dir: String,
+    /// The files in it.
+    pub files: Vec<String>,
+    /// The folders in it that hold files, at any depth.
+    pub folders: Vec<String>,
+}
+
+/// The names beside some of the files being parsed: numbers say something about
+/// a file only when its neighbours have them too (`showSigns.ts`). One read of
+/// the library for a whole batch, however many folders are asked about.
+#[tauri::command]
+pub fn folder_names(db: tauri::State<Db>, dirs: Vec<String>) -> Result<Vec<FolderNames>, String> {
+    let conn = db.0.lock().map_err(to_string_err)?;
+    names_in(&conn, &dirs).map_err(to_string_err)
+}
+
+fn names_in(conn: &Connection, dirs: &[String]) -> rusqlite::Result<Vec<FolderNames>> {
+    use std::collections::{BTreeSet, HashMap};
+    const SEPARATORS: [char; 2] = ['/', '\\'];
+    let mut asked: HashMap<&str, (Vec<String>, BTreeSet<String>)> =
+        dirs.iter().map(|d| (d.trim_end_matches(SEPARATORS), Default::default())).collect();
+    let mut stmt = conn.prepare_cached("SELECT parent_dir, file_name FROM media_files WHERE missing = 0")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let mut dir = row.get_ref(0)?.as_str()?.trim_end_matches(SEPARATORS);
+        if let Some((files, _)) = asked.get_mut(dir) {
+            files.push(row.get(1)?);
+        }
+        while let Some(cut) = dir.rfind(SEPARATORS) {
+            let name = &dir[cut + 1..];
+            dir = dir[..cut].trim_end_matches(SEPARATORS);
+            if let Some((_, folders)) = asked.get_mut(dir) {
+                if !folders.contains(name) {
+                    folders.insert(name.to_string());
+                }
+            }
+        }
+    }
+    Ok(dirs
+        .iter()
+        .filter_map(|dir| {
+            let (files, folders) = asked.remove(dir.trim_end_matches(SEPARATORS))?;
+            Some(FolderNames { dir: dir.clone(), files, folders: folders.into_iter().collect() })
+        })
+        .collect())
+}
+
 #[tauri::command]
 pub fn list_media_files(db: tauri::State<Db>, limit: i64) -> Result<Vec<MediaFile>, String> {
     query_files(
@@ -851,6 +901,58 @@ mod tests {
         conn.execute("UPDATE media_files SET missing = 1 WHERE id = 1", []).unwrap();
         let counts: Vec<(i64, i64)> = list_roots(&conn).unwrap().iter().map(|r| (r.id, r.file_count)).collect();
         assert_eq!(counts, vec![(1, 0), (2, 1), (3, 1)]);
+    }
+
+    #[test]
+    fn the_names_beside_a_file_are_those_right_in_its_folder() {
+        let conn = library();
+        conn.execute("DELETE FROM media_files", []).unwrap();
+        for (id, dir, name, missing) in [
+            (1, "D:/Movies/Lantern Road/Season 1", "01.mkv", 0),
+            (2, "D:/Movies/Lantern Road/Season 2/Disc 1", "01.mkv", 0),
+            (3, "D:/Movies/Lantern Road", "Loose.mkv", 0),
+            (4, "D:/Movies/Lantern Road", "Gone.mkv", 1),
+            (5, "D:/Movies/Lantern Road Two", "Other.mkv", 0),
+            (6, "\\\\NAS\\Films\\Show", "02.mkv", 0),
+        ] {
+            conn.execute(
+                "INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension, size_bytes,
+                        modified_at, first_seen_at, last_seen_at, missing)
+                 VALUES (?1, 1, ?1, ?2, ?3, 'mkv', 1, 0, 0, 0, ?4)",
+                params![id, dir, name, missing],
+            )
+            .unwrap();
+        }
+        let ask = ["D:/Movies/Lantern Road".to_string(), "\\\\NAS\\Films\\Show".into(), "D:/Nothing".into()];
+        let found = names_in(&conn, &ask).unwrap();
+        assert_eq!(found[0].files, ["Loose.mkv"]);
+        assert_eq!(found[0].folders, ["Season 1", "Season 2"]);
+        assert_eq!(found[1].files, ["02.mkv"]);
+        assert!(found[2].files.is_empty() && found[2].folders.is_empty());
+    }
+
+    /// `cargo test --lib names_beside_ten_thousand -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement"]
+    fn names_beside_ten_thousand() {
+        let mut conn = library();
+        let tx = conn.transaction().unwrap();
+        for id in 1000..11_000i64 {
+            tx.execute(
+                "INSERT INTO media_files (id, root_id, path, parent_dir, file_name, extension, size_bytes,
+                        modified_at, first_seen_at, last_seen_at, missing)
+                 VALUES (?1, 1, ?1, ?2, ?3, 'mkv', 1, 0, 0, 0, 0)",
+                params![id, format!("D:/Movies/Show {}", id / 10), format!("{:02} - Name.mkv", id % 10)],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        let began = std::time::Instant::now();
+        for batch in 0..20 {
+            let ask: Vec<String> = (0..50).map(|i| format!("D:/Movies/Show {}", 100 + batch * 50 + i)).collect();
+            assert!(names_in(&conn, &ask).unwrap().iter().all(|f| f.files.len() == 10));
+        }
+        println!("20 batches of 500 among 10,000 files: {:?}", began.elapsed());
     }
 
     fn root_ids_of_files(conn: &rusqlite::Connection) -> Vec<(i64, i64)> {

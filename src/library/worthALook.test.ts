@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initParser, parseForLibrary } from './parse';
 import type { LibraryRoot } from './api';
+import { showSigns } from './showSigns';
 import { compareParse, whyWords, type Why, type WorthTodo } from './worthALook';
 
 const roots: LibraryRoot[] = [{ id: 1, path: 'D:/Movies', kind: 'movies' } as LibraryRoot];
@@ -64,11 +65,36 @@ describe('reading a matched file again', () => {
     expect(check(matched(`${dir}/Back to the Future (1985).mkv`, old))).toBeNull();
   });
 
+  it('lists an episode linked to a film of its name, and no film that is right', () => {
+    const film = { title: 'The Quiet Harbour', year: 1999 };
+    const again = (path: string, stored: string, linked = film) => {
+      const file = matched(path, { title: stored, year: null }, 'title 75%', linked);
+      const names = { dir: file.parent_dir, files: [file.file_name], folders: [] };
+      const sign = showSigns([file], roots, [names]).get(file.id);
+      return compareParse(file, parseForLibrary(file, roots, sign));
+    };
+    const episode = '02 - The Quiet Harbour';
+    for (const dir of ['Lantern Road/Season 1', 'Lantern Road']) {
+      const why = again(`D:/Movies/${dir}/${episode}.mkv`, episode);
+      expect(why).toEqual({ kind: 'type', now: 'episode' });
+      expect(whyWords(JSON.stringify(why), film.title)).toMatch(/episode of a series, not a film/);
+    }
+    // The show it already is, read as a film's file before.
+    const show = { title: 'Lantern Road', year: 2005 };
+    expect(again('D:/Movies/Lantern Road/Season 1/S01E02.mkv', 'Lantern Road', show)).toBeNull();
+    // A numbered collection that says it is one.
+    expect(again(`D:/Movies/Reed Collection/${episode}.mkv`, episode)).toBeNull();
+    expect(again('D:/Movies/The Quiet Harbour/01 - The Quiet Harbour.mkv', '01 - The Quiet Harbour')).toBeNull();
+  });
+
   it('lists a tie settled by popularity with no year, and not one with a year', () => {
     const tie = 'title 100%, no candidate year; tie vs "Dune" broken by popularity';
     const dune = check(matched('D:/Movies/Dune.mkv', { title: 'Dune', year: null }, tie));
     expect(dune).toEqual({ kind: 'tie' });
     expect(whyWords(JSON.stringify(dune), 'Dune')).toMatch(/gives no year.*“Dune”, which is not always/);
+    // Settled under rules that settle ties as today's do: nothing new to ask.
+    const settled = matched('D:/Movies/Dune.mkv', { title: 'Dune', year: null }, tie);
+    expect(check({ ...settled, ask_tie: false })).toBeNull();
     // Against a title of another name the new rule settles it the same way.
     const other = 'title 100%; tie vs "Dune: Part One" broken by popularity';
     expect(check(matched('D:/Movies/Dune.mkv', { title: 'Dune', year: null }, other))).toBeNull();

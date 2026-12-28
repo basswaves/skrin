@@ -31,10 +31,15 @@
 use crate::library::Db;
 use crate::util::to_string_err;
 use crate::lifecycle::MATCHER_RULES;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 const RULES_KEY: &str = "worth_a_look_rules";
+/// The rules the listed files were matched under: 0 for none written down.
+const FROM_KEY: &str = "worth_a_look_from";
+/// Since these rules a tie is settled as it is now. What they settled is not
+/// asked about again each time some other rule changes.
+const TIES_SETTLED_BY: i64 = 3;
 
 /// A file the scorer linked, which no person has decided about since.
 pub const BY_SCORE: &str = "m.match_status = 'matched'
@@ -70,6 +75,11 @@ pub fn snapshot_after_new_rules(conn: &mut Connection) -> rusqlite::Result<usize
         "INSERT INTO settings (key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [RULES_KEY, MATCHER_RULES],
+    )?;
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [FROM_KEY, stored.as_deref().unwrap_or("0")],
     )?;
     tx.commit()?;
     Ok(n)
@@ -180,9 +190,15 @@ pub struct Todo {
     #[serde(flatten)]
     pub file: crate::library::MediaFile,
     pub title_year: Option<i64>,
+    /// Whether a tie settled by being better known is a reason to ask.
+    pub ask_tie: bool,
 }
 
 pub fn next(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Todo>> {
+    let from: Option<i64> = conn
+        .query_row("SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1", [FROM_KEY], |r| r.get(0))
+        .optional()?;
+    let ask_tie = from.unwrap_or(0) < TIES_SETTLED_BY;
     let mut stmt = conn.prepare(
         "SELECT m.id, m.path, m.parent_dir, m.file_name, m.size_bytes, m.missing, m.match_status,
                 m.parsed_title, m.parsed_year, m.parsed_season, m.parsed_episode, m.parsed_kind,
@@ -217,6 +233,7 @@ pub fn next(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Todo>> {
                 episode_name: None,
             },
             title_year: r.get(17)?,
+            ask_tie,
         })
     })?;
     rows.collect()
@@ -306,6 +323,20 @@ mod tests {
 
     fn found(id: i64) -> Found {
         Found { file_id: id, why: format!("{{\"n\":{id}}}") }
+    }
+
+    #[test]
+    fn a_tie_is_asked_about_only_when_older_rules_settled_it() {
+        for (stored, ask) in [(None, true), (Some("2"), true), (Some("3"), false)] {
+            let mut conn = library();
+            conn.execute("DELETE FROM settings WHERE key = ?1", [RULES_KEY]).unwrap();
+            if let Some(rules) = stored {
+                conn.execute("INSERT INTO settings (key, value) VALUES (?1, ?2)", [RULES_KEY, rules]).unwrap();
+            }
+            snapshot_after_new_rules(&mut conn).unwrap();
+            let files = next(&conn, 100).unwrap();
+            assert!(!files.is_empty() && files.iter().all(|f| f.ask_tie == ask), "{stored:?}");
+        }
     }
 
     #[test]

@@ -11,12 +11,15 @@
  * worker, and the answer must be exactly what the page would have computed.
  */
 import type { LibraryRoot, MediaFile, ParseResultPayload } from './api';
+import type { ShowSign } from './showSigns';
 import { clearParseError, initParser, lastParseError, parseForLibrary } from './parse';
 
 export interface ParseRequest {
   id: number;
   files: MediaFile[];
   roots: LibraryRoot[];
+  /** Files of a Movies folder that are a show's (`showSigns.ts`). */
+  signs: Map<number, ShowSign>;
 }
 
 export type ParseReply =
@@ -24,13 +27,13 @@ export type ParseReply =
   | { id: number; failure: string };
 
 self.addEventListener('message', (event: MessageEvent<ParseRequest>) => {
-  const { id, files, roots } = event.data;
+  const { id, files, roots, signs } = event.data;
   void (async () => {
     let reply: ParseReply;
     try {
       await initParser();
       clearParseError();
-      const payloads = files.map((file) => parseForLibrary(file, roots));
+      const payloads = files.map((file) => parseForLibrary(file, roots, signs.get(file.id)));
       reply = { id, payloads, parseError: lastParseError };
     } catch (e) {
       reply = { id, failure: e instanceof Error ? e.message : String(e) };

@@ -67,6 +67,7 @@ import {
   idsInName,
   isConflict,
   nfoForGroup,
+  readNfo,
   readShowNfo,
   resolveIds,
   resolveNfoIds,
@@ -156,13 +157,39 @@ export function searchableName(fileName: string): string {
  * so a file the parser could not name was in the library and on no screen.
  */
 /**
- * A series is identified by its episode numbering, or a date a TV folder's file
- * is named by, not by which folder it came from: a mislabelled root should not
- * force the wrong provider.
+ * A series is identified by its episode numbering, or by what the parser says of
+ * a file with none (a date, an episode's own name), not by which folder it came
+ * from: a mislabelled root should not force the wrong provider.
  */
 function isSeriesFile(file: MediaFile): boolean {
   return (
-    file.parsed_season !== null || file.parsed_episode !== null || file.parsed_kind === 'dated'
+    file.parsed_season !== null ||
+    file.parsed_episode !== null ||
+    file.parsed_kind === 'dated' ||
+    file.parsed_kind === 'named'
+  );
+}
+
+/**
+ * Files read as a show's from where they stand (`named`, `numbered`), which have
+ * an NFO of their own that says they are films: that was written about this very
+ * file, and wins. Given back as the films they are.
+ */
+async function withOwnFilms(files: MediaFile[]): Promise<MediaFile[]> {
+  return Promise.all(
+    files.map(async (file) => {
+      if (file.parsed_kind !== 'named' && file.parsed_kind !== 'numbered') return file;
+      const nfo = await readNfo(file.path).catch(() => null);
+      if (nfo?.kind !== 'movie') return file;
+      return {
+        ...file,
+        parsed_kind: 'movie',
+        parsed_title: nfo.title?.trim() || searchableName(file.file_name),
+        parsed_year: nfo.year,
+        parsed_season: null,
+        parsed_episode: null,
+      };
+    })
   );
 }
 
@@ -946,7 +973,7 @@ export async function matchFiles(
   onProgress: (progress: MatchProgress) => void
 ): Promise<MatchOutcome> {
   let keys = startingKeys;
-  const groups = groupFiles(files);
+  const groups = groupFiles(await withOwnFilms(files));
   const outcome: MatchOutcome = { matched: 0, unmatched: 0, errors: [] };
   // Kept per group and joined in group order, so the list reads the same
   // whichever title finished first.

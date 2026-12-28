@@ -8,6 +8,7 @@
  * the caller parses on the page instead, as it did before there was a worker.
  */
 import type { LibraryRoot, MediaFile, ParseResultPayload } from './api';
+import type { ShowSign } from './showSigns';
 import type { ParseReply, ParseRequest } from './parse.worker';
 
 /** How long an unused worker is kept. */
@@ -78,7 +79,8 @@ function releaseWhenQuiet(): void {
  */
 export async function parseInWorker(
   files: MediaFile[],
-  roots: LibraryRoot[]
+  roots: LibraryRoot[],
+  signs: Map<number, ShowSign>
 ): Promise<{ payloads: ParseResultPayload[]; parseError: string | null } | null> {
   const running = start();
   if (!running) return null;
@@ -88,7 +90,7 @@ export async function parseInWorker(
   try {
     const reply = await new Promise<ParseReply>((resolve, reject) => {
       waiting.set(id, { resolve, reject });
-      const request: ParseRequest = { id, files, roots };
+      const request: ParseRequest = { id, files, roots, signs };
       try {
         running.postMessage(request);
       } catch (e) {

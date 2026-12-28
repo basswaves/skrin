@@ -18,6 +18,20 @@
  */
 import type { LibraryKind, LibraryRoot, MediaFile, ParseResultPayload } from './api';
 import { normaliseTitle } from '../metadata/score';
+import {
+  baseName,
+  comparablePath,
+  isSeasonFolder,
+  numberedStart,
+  parentInside,
+  parentOf,
+  rootForPath,
+  seasonFolderOnly,
+  seasonOfFolder,
+} from './folderNames';
+import type { ShowSign } from './showSigns';
+
+export { isSeasonFolder };
 
 /**
  * guessit-js, loaded on demand.
@@ -111,8 +125,14 @@ export interface Guess {
    * so E02 showed as missing from a season that had it.
    */
   episodeLast: number | null;
-  /** `dated`: an episode known by its date (`Show 2023-01-15`) in a TV folder. */
-  kind: 'movie' | 'episode' | 'dated' | null;
+  /**
+   * `dated`: an episode known by its date (`Show 2023-01-15`) in a TV folder.
+   * `named`: one with only its own name (`Show/The Long Name`), no number at all.
+   * `numbered`: in a Movies folder, said to be a show's by a run of numbers and
+   * nothing else. A film collection has those too, so its show's list must have
+   * the name (`lifecycle/counting.rs`).
+   */
+  kind: 'movie' | 'episode' | 'dated' | 'named' | 'numbered' | null;
   raw: Record<string, unknown>;
 }
 
@@ -300,76 +320,6 @@ function scoreGuess(guess: Guess, kind: LibraryKind): number {
   return score;
 }
 
-/** Words a season's folder is called by, followed by its number. */
-const SEASON_WORDS = [
-  'seasons',
-  'season',
-  'saisons',
-  'saison',
-  'staffel',
-  'sæson',
-  'saeson',
-  'sesong',
-  'säsong',
-  'sasong',
-  'series',
-  'serie',
-  'temporadas',
-  'temporada',
-  'stagione',
-  'сезон',
-  'sezon',
-  'sezona',
-  'seizoen',
-  'kausi',
-  'évad',
-  'evad',
-  '시즌',
-  'シーズン',
-];
-/** Folders of one disc of a season or a film: the same layout, but no season number. */
-const DISC_WORDS = ['disc', 'disk', 'dvd', 'bd'];
-const SPECIALS = new Set([
-  'specials',
-  'special',
-  'spezial',
-  'specialer',
-  'speciale',
-  'speciali',
-  'especiales',
-  'spéciaux',
-  'speciaux',
-]);
-
-/** The number after a word from `words`, as long as no letter joins on to it. */
-function numberAfterWord(lower: string, words: string[]): number | null {
-  for (const word of words) {
-    if (!lower.startsWith(word)) continue;
-    const found = /^[ ._-]*(\d{1,4})(?![\p{L}\p{N}])/u.exec(lower.slice(word.length));
-    if (found) return Number(found[1]);
-  }
-  return null;
-}
-
-/**
- * Whether a folder's name says it holds a season or a disc, and so never names
- * a show: `Staffel 1`, `Specials`, `S01`, `第1季`. The same rule, and the same
- * list of test names, as `util::is_season_folder` in Rust.
- */
-export function isSeasonFolder(name: string): boolean {
-  const lower = name.trim().toLowerCase();
-  if (SPECIALS.has(lower) || /^s\d+$/.test(lower) || /^第.+季$/.test(lower)) return true;
-  return numberAfterWord(lower, [...SEASON_WORDS, ...DISC_WORDS]) !== null;
-}
-
-/** The season a season folder holds: 0 for Specials, null for a disc. */
-function seasonOfFolder(name: string): number | null {
-  const lower = name.trim().toLowerCase();
-  if (SPECIALS.has(lower)) return 0;
-  const short = /^s(\d+)$/.exec(lower) ?? /^第(\d+)季$/.exec(lower);
-  return short ? Number(short[1]) : numberAfterWord(lower, SEASON_WORDS);
-}
-
 /**
  * What a folder above a season folder says the show is called, if anything. A
  * name of only digits counts here (`24`, `1923`): the file is already known to
@@ -424,45 +374,126 @@ function isReleaseJunk(title: string, folderTitle: string): boolean {
   return words.length === folder.split(' ').length + 1 && words.slice(1).join(' ') === folder;
 }
 
-/** Directory name only, from a full path (handles Windows and UNC paths). */
-function baseName(dir: string): string {
-  const parts = dir.split(/[\\/]/).filter(Boolean);
-  return parts.length > 0 ? parts[parts.length - 1] : dir;
-}
-
-/**
- * The directory above `dir`, or null at the top. Cut from the string rather
- * than rebuilt from its parts, which lost a leading `\\` or `/` and so put
- * every show folder on a network share or on Linux outside its library.
- */
-function parentOf(dir: string): string | null {
-  const trimmed = dir.replace(/[\\/]+$/, '');
-  const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
-  const parent = cut > 0 ? trimmed.slice(0, cut).replace(/[\\/]+$/, '') : '';
-  return parent.replace(/[\\/]/g, '') === '' ? null : parent;
-}
-
-/** Comparable form of a path: separators unified, case folded, no trailing slash. */
-function comparablePath(path: string): string {
-  return path
-    .replace(/[\\/]+/g, '/')
-    .replace(/\/$/, '')
-    .toLowerCase();
-}
-
 export interface ParsedFile extends Guess {
   from: 'file' | 'parent';
   /** True when neither source produced anything usable — needs attention. */
   needsAttention: boolean;
 }
 
+/** Folders of films kept among shows: what is in them is not an episode. */
+const FILMS_FOLDER = /^(?:movies?|films?|filme[rn]?|pel[ií]culas?|film og kino)$/iu;
+/** An id in the file's own name says what it is (`idsInName`, metadata/nfo.ts). */
+const HAS_ID = /(?:^|[^a-z0-9])(?:imdb|tmdb)(?:id)?[-=](?:tt)?\d/i;
+
+/** The nearest folder above a file that names something: not a season's, a disc's or `1080p`. */
+function showAbove(dir: string, rootPath: string): { title: string; year: number | null } | null {
+  let at: string | null = comparablePath(dir) === comparablePath(rootPath) ? null : dir;
+  while (at !== null) {
+    const named = isSeasonFolder(baseName(at)) ? null : folderName(baseName(at), 'tv');
+    if (named) return named;
+    at = parentInside(at, rootPath);
+  }
+  return null;
+}
+
+/** Whether any folder between the library's and the file is only for films. */
+function amongFilms(dir: string, rootPath: string): boolean {
+  if (comparablePath(dir) === comparablePath(rootPath)) return false;
+  for (let at: string | null = dir; at !== null; at = parentInside(at, rootPath)) {
+    if (FILMS_FOLDER.test(baseName(at).trim())) return true;
+  }
+  return false;
+}
+
+/**
+ * A file in a TV folder whose name has no number: `Example Show/The Long Name.mkv`,
+ * or the same below `Season 1`. It was searched for as a film, or a show, called
+ * "The Long Name", and there is nearly always one. The show and the season are
+ * its folders', and only the show's own list can say which episode it is
+ * (`by_name` in `lifecycle/counting.rs`).
+ *
+ * Left as it is read otherwise, because it is a film more often than not: a year
+ * or an id in the name, a folder of the film's own, or a folder of films.
+ */
+function byNameAlone(
+  file: MediaFile,
+  read: Guess,
+  fromFile: Guess,
+  rootPath: string,
+  inSeason: boolean
+): Guess {
+  if (read.episode !== null || read.kind === 'dated' || fromFile.season !== null) return read;
+  const show = showAbove(file.parent_dir, rootPath);
+  if (!show) return read;
+  const own = fromFile.title;
+  const same = own !== null && squished(own) === squished(show.title);
+  if (inSeason) {
+    return same || !own ? read : { ...read, title: show.title, year: show.year };
+  }
+  if (read.season !== null || fromFile.year !== null || HAS_ID.test(file.file_name)) return read;
+  if (amongFilms(file.parent_dir, rootPath)) return read;
+
+  const stem = file.file_name.replace(/\.[^.]+$/, '');
+  // `Example Show - The Movie`, in the show's folder.
+  const words = ` ${normaliseTitle(stem)} `;
+  if (/ (?:movie|film) /.test(words) && words.includes(` ${normaliseTitle(show.title)} `)) return read;
+
+  const { alternative_title, episode_title, episode_details } = fromFile.raw;
+  const more = firstOf((alternative_title ?? episode_title) as string | string[] | undefined);
+  if (!own) {
+    // `Pilot`, `Final` are read as what an episode is, and are its name here.
+    // Anything else without a title (`1080p.mkv`) is its folder's film.
+    if (!episode_details) return read;
+  } else if (same) {
+    // `Example Film/Example Film.mkv`, or with what the folder says too.
+    const folder = ` ${normaliseTitle(baseName(file.parent_dir))} `;
+    if (typeof more !== 'string' || folder.includes(` ${normaliseTitle(more)} `)) return read;
+  } else if (
+    show.year !== null &&
+    (fitsFolder(own, show.title) || isReleaseJunk(own, show.title))
+  ) {
+    return read;
+  }
+  return { ...read, title: show.title, year: show.year, kind: 'named' };
+}
+
 /**
  * `rootPath` is the library folder the file was found under. It bounds the
  * climb to the show folder below: never to the library folder itself or above,
  * because "TV" or "Serier" is not a show.
+ *
+ * `sign`: what says that a file in a Movies folder is an episode of a show
+ * (`showSigns.ts`). It is then read as it would be in a TV folder.
  */
-export function parseMediaFile(file: MediaFile, kind: LibraryKind, rootPath?: string): ParsedFile {
-  const fromFile = runGuessit(file.file_name, kind, baseName(file.parent_dir));
+export function parseMediaFile(
+  file: MediaFile,
+  libraryKind: LibraryKind,
+  rootPath?: string,
+  sign?: ShowSign
+): ParsedFile {
+  const kind = sign && libraryKind === 'movies' ? 'tv' : libraryKind;
+  let fromFile = runGuessit(file.file_name, kind, baseName(file.parent_dir));
+  const start = kind === 'tv' ? numberedStart(file.file_name) : null;
+  if (kind !== libraryKind && start && (start.strong || start.digits.startsWith('0'))) {
+    // The number that said it is an episode is the episode's: `02 - 100 Miles`
+    // was season 1, episodes 2 to 2. Two written together keep both.
+    const both = /^\d{1,3}[-&+]e?\d{1,3}(?![\p{L}\p{N}])/iu.test(file.file_name);
+    if (!both || fromFile.episode !== start.number) {
+      fromFile = { ...fromFile, season: null, episode: start.number, episodeLast: null };
+    }
+  }
+  if (
+    start &&
+    fromFile.title !== null &&
+    /^\d+$/.test(fromFile.title) &&
+    Number(fromFile.title) === start.number &&
+    fromFile.episode === start.number &&
+    (sign !== undefined || seasonFolderOnly(baseName(file.parent_dir)))
+  ) {
+    // `Season 1/02 - The Long Name (2011)`: with a year beside it the number was
+    // taken for the title ("02", of 2011). The year is when the episode aired.
+    fromFile = { ...fromFile, title: null, year: null };
+  }
   const fileScore = scoreGuess(fromFile, kind);
 
   // The library folder never names a file: `D:/Movies/1917 (2019).mkv` is not
@@ -470,7 +501,11 @@ export function parseMediaFile(file: MediaFile, kind: LibraryKind, rootPath?: st
   const parentName = baseName(file.parent_dir);
   const parentIsRoot =
     rootPath !== undefined && comparablePath(file.parent_dir) === comparablePath(rootPath);
-  const parentIsSeason = !parentIsRoot && isSeasonFolder(parentName);
+  // `Series 7 The Contenders (2001)` only begins like one, and is a film's own.
+  const parentIsSeason =
+    !parentIsRoot &&
+    isSeasonFolder(parentName) &&
+    (kind !== 'movies' || !seasonOfFolder(parentName) || seasonFolderOnly(parentName));
   const fromParent = parentIsRoot
     ? NO_GUESS
     : parentIsSeason
@@ -544,7 +579,7 @@ export function parseMediaFile(file: MediaFile, kind: LibraryKind, rootPath?: st
   const numbered =
     (chosen.season ?? fromFile.season ?? fromParent.season) !== null ||
     (chosen.episode ?? fromFile.episode ?? fromParent.episode) !== null;
-  const merged: Guess = {
+  let merged: Guess = {
     ...chosen,
     // Numbers are how a series is told from a film (`groupFiles`). A date in the
     // name of a file in a TV folder is the one other sign of an episode.
@@ -561,10 +596,15 @@ export function parseMediaFile(file: MediaFile, kind: LibraryKind, rootPath?: st
           : fromParent.episodeLast,
     year: chosen.year ?? fromFile.year ?? (lendsYear ? fromParent.year : null),
   };
+  const asRead = merged;
+  if (kind === 'tv' && rootPath !== undefined) {
+    merged = byNameAlone(file, merged, fromFile, rootPath, fromParent.season !== null);
+  }
+  if (sign === 'run' && merged.episode !== null) merged = { ...merged, kind: 'numbered' };
 
   return {
     ...merged,
-    from: useParent || fromGrandparent ? 'parent' : 'file',
+    from: useParent || fromGrandparent || merged.title !== asRead.title ? 'parent' : 'file',
     needsAttention: !merged.title,
   };
 }
@@ -603,25 +643,18 @@ export function toPayload(file: MediaFile, parsed: ParsedFile): ParseResultPaylo
   };
 }
 
-/** The library folder a file was found under; the longest match wins. */
-function rootForPath(roots: LibraryRoot[], path: string): LibraryRoot | null {
-  let best: LibraryRoot | null = null;
-  for (const root of roots) {
-    if (path.startsWith(root.path) && (!best || root.path.length > best.path.length)) {
-      best = root;
-    }
-  }
-  return best;
-}
-
 /**
  * Parse one file as the library it lives in: that library's kind decides
  * movie-or-episode, and its folder bounds how far up a title may be looked
  * for. Shared by the scan, the parse worker and the developer tools so the
  * three cannot differ. Needs {@link initParser}.
  */
-export function parseForLibrary(file: MediaFile, roots: LibraryRoot[]): ParseResultPayload {
+export function parseForLibrary(
+  file: MediaFile,
+  roots: LibraryRoot[],
+  sign?: ShowSign
+): ParseResultPayload {
   const root = rootForPath(roots, file.path);
   const kind: LibraryKind = root?.kind ?? 'movies';
-  return toPayload(file, parseMediaFile(file, kind, root?.path));
+  return toPayload(file, parseMediaFile(file, kind, root?.path, sign));
 }

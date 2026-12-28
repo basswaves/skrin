@@ -505,6 +505,7 @@ export const libraryHandlers: Record<string, Handler> = {
   },
   refresh_query_statistics: () => false,
   list_unparsed: () => [],
+  folder_names: () => [],
   save_parse_results: () => 0,
   library_stats: () => ({
     total: EMPTY && !emptyLibrary.scanned ? 0 : files.length,

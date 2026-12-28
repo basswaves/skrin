@@ -551,6 +551,7 @@ pub fn run() {
             library::scan_library,
             library::refresh_query_statistics,
             library::list_unparsed,
+            library::folder_names,
             library::list_media_files,
             library::save_parse_results,
             library::reset_parse,

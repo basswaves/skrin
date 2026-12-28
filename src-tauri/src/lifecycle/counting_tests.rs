@@ -695,3 +695,102 @@ fn a_file_that_waits_for_a_list_is_left_alone_once_a_person_has_decided() {
     conn.execute("DELETE FROM titles WHERE id = 7", []).unwrap();
     assert_eq!(settle_after_scan(&mut conn).unwrap(), Settled::default());
 }
+
+// ---- a show in a Movies folder, and a name alone -------------------------------
+
+/// Two seasons with names, and a special.
+fn library_of_names() -> Connection {
+    let conn = library(&[]);
+    for (season, names) in [
+        (0, &["Behind the Harbor"][..]),
+        (1, &["Salt", "The Quiet Pier", "Two Bells", "Farewell"][..]),
+        (2, &["The Lamp", "Farewell"][..]),
+    ] {
+        for (episode, name) in (1i64..).zip(names) {
+            conn.execute(
+                "INSERT INTO episodes (title_id, season, episode, name) VALUES (7, ?1, ?2, ?3)",
+                params![season, episode, name],
+            )
+            .unwrap();
+        }
+    }
+    conn
+}
+
+/// Just linked by the matcher, read as `kind`: `named` has no number.
+fn read_as(conn: &Connection, id: i64, path: &str, kind: &str, episode: Option<i64>) {
+    file(conn, id, path, None, 1, "title 100%");
+    conn.execute(
+        "UPDATE media_files SET parsed_kind = ?2, parsed_episode = ?3 WHERE id = ?1",
+        params![id, kind, episode],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_name_alone_is_the_one_episode_of_the_show_called_that() {
+    let mut conn = library_of_names();
+    for (id, name) in [
+        (1, "The Quiet Pier"),
+        (2, "Lantern Harbor - the lamp 1080p WEB-DL"),
+        (3, "Behind the Harbor"),
+        // In two seasons, in none, and only nearly.
+        (4, "Farewell"),
+        (5, "The Long Night"),
+        (6, "The Quiet Pier Again"),
+    ] {
+        read_as(&conn, id, &format!("Lantern Harbor/{name}.mkv"), "named", None);
+    }
+    settle(&mut conn, Some(&[1, 2, 3, 4, 5, 6]), When::Linked).unwrap();
+    assert_eq!(at(&conn, 1), (Some(1), Some(2)));
+    assert_eq!(at(&conn, 2), (Some(2), Some(1)));
+    assert_eq!(at(&conn, 3), (Some(0), Some(1)));
+    assert_eq!(needs_attention(&conn), [4, 5, 6]);
+    assert!(state(&conn, 4).3.contains("more than one episode"));
+    assert!(state(&conn, 5).3.starts_with(EPISODE_UNKNOWN));
+}
+
+#[test]
+fn a_run_of_numbers_with_the_episodes_names_is_the_show() {
+    let mut conn = library_of_names();
+    for (id, name) in [(1, "01 - Salt"), (2, "02 - The Quiet Pier"), (3, "03 - 2 Bells"), (4, "04. Farewell 1080p")] {
+        read_as(&conn, id, &format!("Lantern Harbor/{name}.mkv"), "numbered", Some(id));
+    }
+    settle(&mut conn, Some(&[1, 2, 3, 4]), When::Linked).unwrap();
+    // One name written another way does not hold back the folder.
+    assert_eq!((1..=4).map(|id| at(&conn, id)).collect::<Vec<_>>(), (1..=4).map(|e| (Some(1), Some(e))).collect::<Vec<_>>());
+
+    // Next week's, whose name the list has not got yet, in the same folder.
+    conn.execute("INSERT INTO episodes (title_id, season, episode, name) VALUES (7, 1, 5, 'Episode 5')", []).unwrap();
+    read_as(&conn, 5, "Lantern Harbor/05 - The Fog.mkv", "numbered", Some(5));
+    settle(&mut conn, Some(&[5]), When::Linked).unwrap();
+    assert_eq!(at(&conn, 5), (Some(1), Some(5)));
+}
+
+#[test]
+fn a_run_of_numbers_with_other_names_is_not_the_show_of_that_name() {
+    let mut conn = library_of_names();
+    // A numbered collection of films, in a folder that a show is called too.
+    for (id, name) in [(1, "01 - Lantern Bay"), (2, "02 - Return to the Pier"), (3, "03 - Two Bells")] {
+        read_as(&conn, id, &format!("Lantern Harbor/{name}.mkv"), "numbered", Some(id));
+    }
+    // Numbers and nothing else say no more.
+    for id in 4..=6 {
+        read_as(&conn, id, &format!("Other/Lantern Harbor/0{}.mkv", id - 3), "numbered", Some(id - 3));
+    }
+    settle(&mut conn, Some(&[1, 2, 3, 4, 5, 6]), When::Linked).unwrap();
+    assert_eq!(needs_attention(&conn), [1, 2, 3, 4, 5, 6]);
+    assert!(state(&conn, 1).3.contains("their names are not those of"));
+    // Still so at the next scan: nothing is placed by being asked again.
+    settle_after_scan(&mut conn).unwrap();
+    assert_eq!(needs_attention(&conn), [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn a_run_of_numbers_on_a_show_chosen_by_hand_is_not_questioned() {
+    let mut conn = library_of_names();
+    read_as(&conn, 1, "Lantern Harbor/02 - Another Name.mkv", "numbered", Some(2));
+    conn.execute("UPDATE media_files SET match_reason = 'manual: Lantern Harbor' WHERE id = 1", []).unwrap();
+    settle(&mut conn, Some(&[1]), When::Linked).unwrap();
+    assert_eq!(at(&conn, 1), (Some(1), Some(2)));
+}

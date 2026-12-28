@@ -12,7 +12,8 @@
 //!   with 24 + 24 is season 2 episode 6. Specials are never counted.
 //! * **Placed**, by its own name ([`by_name`]), when it has a season and no
 //!   number and what follows the show's name is exactly one episode of that
-//!   season.
+//!   season; or has neither, stands in the show's folder, and is exactly one
+//!   episode of the whole show ([`by_name_in_show`]).
 //! * **Or sent to Needs attention**, with the reason. Past the end of the
 //!   list, with no list, or when the evidence points two ways ([`doubt`]): a
 //!   wrong place is worse than none.
@@ -21,6 +22,10 @@
 //! season 1 episode 5 ([`split_number`]). That holds while the show has such an
 //! episode. When it has not (`Show - 400`: season 4 has no episode 0), the
 //! whole number is counted like any other, or the file waits.
+//!
+//! A file in a Movies folder that only a run of numbers calls an episode
+//! (`numbered`, `showSigns.ts`) may as well be one of a collection of films. It
+//! is placed only when the names in its folder are the episodes' ([`bears_out`]).
 //!
 //! What the name said is kept in `counted_from`, so a file that leaves the
 //! show goes back to it. That is not `placed_from`: a person's placement is
@@ -351,6 +356,8 @@ fn says_little(word: &str) -> bool {
     PLAIN.contains(&word) || is_special(word) || digits(word).is_some()
 }
 
+const SEVERAL: &str = "more than one episode of the season has this name";
+
 /// The one episode of this season that the file is named after, or why it is
 /// not known. `season` is every (number, name) of the season.
 ///
@@ -361,7 +368,6 @@ fn says_little(word: &str) -> bool {
 fn by_name(names: &Names, season: i64, episodes: &[(i64, String)]) -> Result<i64, &'static str> {
     const SPECIAL: &str = "it looks like a special or an extra, not an episode of the season";
     const TWO: &str = "the name and its folder say different seasons";
-    const SEVERAL: &str = "more than one episode of the season has this name";
     const NONE: &str = "the name has no episode number, and is not the exact name of one episode of the season";
 
     let shows: Vec<Vec<String>> = names.titles.iter().map(|t| all_words(t)).collect();
@@ -439,6 +445,55 @@ fn by_name(names: &Names, season: i64, episodes: &[(i64, String)]) -> Result<i64
     }
 }
 
+/// The one episode of the whole show that the file is named after, for a name
+/// that gives no season either: `Show/The Wall.mkv`.
+fn by_name_in_show(names: &Names, called: &BTreeMap<i64, Vec<(i64, String)>>) -> Result<(i64, i64), &'static str> {
+    const NONE: &str = "the name has no season and no episode number, and is not the exact name of one episode of the show";
+    const SEVERAL_IN_SHOW: &str = "more than one episode of the show has this name";
+    let mut found: Vec<(i64, i64)> = Vec::new();
+    for (season, episodes) in called {
+        match by_name(names, *season, episodes) {
+            Ok(episode) => found.push((*season, episode)),
+            Err(why) if why == SEVERAL => return Err(SEVERAL_IN_SHOW),
+            Err(_) => {}
+        }
+    }
+    match found[..] {
+        [one] => Ok(one),
+        [] => Err(NONE),
+        _ => Err(SEVERAL_IN_SHOW),
+    }
+}
+
+/// What follows the number a name starts with: `02 - The Wall` is "the wall".
+fn after_number(file_name: &str) -> Vec<String> {
+    let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
+    all_words(stem.trim_start().trim_start_matches(|c: char| c.is_ascii_digit()))
+}
+
+/// Whether the names of one folder's numbered files are the episodes' they would
+/// be placed as: at least half of those that have a name, and one at the least.
+/// Not every one, since a list writes a name another way now and then. `places`
+/// is each file's name with its season and episode.
+fn bears_out(places: &[(&str, i64, i64)], called: &BTreeMap<i64, Vec<(i64, String)>>) -> bool {
+    let (mut with_name, mut same) = (0, 0);
+    for (file_name, season, episode) in places {
+        let own = after_number(file_name);
+        if own.iter().all(|w| digits(w).is_some()) {
+            continue;
+        }
+        with_name += 1;
+        let is_it = called.get(season).into_iter().flatten().any(|(number, name)| {
+            let name = all_words(name);
+            number == episode
+                && !name.is_empty()
+                && own.strip_prefix(name.as_slice()).is_some_and(|rest| rest.first().is_none_or(|w| is_release(w)))
+        });
+        same += usize::from(is_it);
+    }
+    same > 0 && same * 2 >= with_name
+}
+
 /// The bare number in the name that was read as this season and episode: 400
 /// for season 4 episode 0. None when the name writes them apart (`S04E00`,
 /// `4x00`), or when it is not from the name at all.
@@ -497,6 +552,10 @@ struct File {
     episode: Option<i64>,
     last: Option<i64>,
     by_hand: bool,
+    /// Its name is all it has (`named`), as the parser read it.
+    named: bool,
+    /// Only a run of numbers calls it an episode (`numbered`).
+    numbered: bool,
     confidence: Option<f64>,
     /// The season and episode its bare number was split into. `season` and
     /// `episode` are then none and the whole number.
@@ -565,7 +624,7 @@ fn waiting_files(conn: &Connection, ids: Option<&[i64]>) -> rusqlite::Result<BTr
                     COALESCE(m.match_reason, '') LIKE 'manual:%', m.match_confidence,
                     m.parsed_season, m.match_status <> 'matched',
                     json_extract(m.counted_from, '$.season'), json_extract(m.counted_from, '$.episode'),
-                    t.title, COALESCE(t.english_title, ''), {DECIDED}
+                    t.title, COALESCE(t.english_title, ''), {DECIDED}, COALESCE(m.parsed_kind, '')
              {UNPLACED} {} ORDER BY m.id",
             if ids.is_some() { "AND m.id IN (SELECT value FROM json_each(?1))" } else { "AND ?1 IS NULL" }
         ))?;
@@ -587,6 +646,8 @@ fn waiting_files(conn: &Connection, ids: Option<&[i64]>) -> rusqlite::Result<BTr
                 // Waiting since an earlier scan: what its number was split into.
                 split: r.get::<_, Option<i64>>(12)?.zip(r.get(13)?),
                 decided: r.get(16)?,
+                named: r.get::<_, String>(17)? == "named",
+                numbered: r.get::<_, String>(17)? == "numbered",
             };
             if let Some((season, episode)) = file.season.zip(file.episode) {
                 let (title, english): (String, String) = (r.get(14)?, r.get(15)?);
@@ -669,7 +730,7 @@ fn settle_show(
         .query_map([title_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let mut called: BTreeMap<i64, Vec<(i64, String)>> = BTreeMap::new();
-    if files.iter().any(|f| f.episode.is_none()) {
+    if files.iter().any(|f| f.episode.is_none() || f.numbered) {
         let mut stmt = conn.prepare(
             "SELECT season, episode, name FROM episodes WHERE title_id = ?1 AND name IS NOT NULL",
         )?;
@@ -694,10 +755,13 @@ fn settle_show(
         };
         let Some(episode) = file.episode else {
             let to = match file.season {
-                None => Err(("the name has no season and no episode number".to_string(), false)),
-                Some(_) if list.is_empty() && called.is_empty() => {
+                None if !file.named => Err(("the name has no season and no episode number".to_string(), false)),
+                _ if list.is_empty() && called.is_empty() => {
                     Err((format!("there is no episode list for “{title}” yet"), true))
                 }
+                None => by_name_in_show(&names, &called)
+                    .map(|(season, episode)| (season, episode, episode))
+                    .map_err(|why| (why.to_string(), true)),
                 Some(season) => {
                     let of_season = called.get(&season).map_or(&[][..], Vec::as_slice);
                     by_name(&names, season, of_season)
@@ -735,6 +799,15 @@ fn settle_show(
         }
         found.push((file, to));
     }
+    let unlike = not_borne_out(conn, title_id, &found, &called)?;
+    for (file, to) in &mut found {
+        if unlike.contains(&file.id) {
+            *to = Err((
+                format!("the files are numbered like episodes, but their names are not those of “{title}”"),
+                true,
+            ));
+        }
+    }
 
     // With more than one season, a number that is already there from another
     // folder, or with its season written out, may be a later season counted
@@ -771,7 +844,7 @@ fn settle_show(
             let Ok((season, first, last)) = *to else { continue };
             // Its season is written and its name is the episode's: a second copy.
             // So is a split number the list now has.
-            if file.season.is_some() || file.split == Some((season, first)) {
+            if file.season.is_some() || file.episode.is_none() || file.split == Some((season, first)) {
                 continue;
             }
             let taken = holders.iter().any(|h| {
@@ -845,6 +918,41 @@ fn settle_show(
         done.waiting.push(file.id);
     }
     Ok(())
+}
+
+/// Those of `found` that only a run of numbers calls episodes, in a folder where
+/// the names do not bear it out ([`bears_out`]). Not where a person chose the
+/// show, nor where files of the folder have their places on it already.
+fn not_borne_out(
+    conn: &Connection,
+    title_id: i64,
+    found: &[(&File, Counted)],
+    called: &BTreeMap<i64, Vec<(i64, String)>>,
+) -> rusqlite::Result<Vec<i64>> {
+    let mut folders: BTreeMap<&str, Vec<(&File, i64, i64)>> = BTreeMap::new();
+    for (file, to) in found {
+        if let (true, false, Ok((season, first, _))) = (file.numbered, file.by_hand, to) {
+            folders.entry(&file.parent_dir).or_default().push((file, *season, *first));
+        }
+    }
+    let mut unlike = Vec::new();
+    for (dir, files) in folders {
+        let places: Vec<_> = files.iter().map(|(f, s, e)| (f.file_name.as_str(), *s, *e)).collect();
+        if bears_out(&places, called) {
+            continue;
+        }
+        let settled: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM media_files
+                             WHERE title_id = ?1 AND parent_dir = ?2 AND match_status = 'matched'
+                               AND parsed_season IS NOT NULL AND parsed_episode IS NOT NULL)",
+            params![title_id, dir],
+            |r| r.get(0),
+        )?;
+        if !settled {
+            unlike.extend(files.iter().map(|(f, ..)| f.id));
+        }
+    }
+    Ok(unlike)
 }
 
 /// Whether the place this file has now is only its bare number split in two,

@@ -1114,6 +1114,31 @@ round 8 L3, "Worth a look" lists such files once per `MATCHER_RULES` for a
 person to decide; bump `MATCHER_RULES` for a parser or scorer change, or it
 reaches neither refusals nor matched files.
 
+### The parser in the built app is minified, and was another parser
+
+Every parser test passed and the file-name guide said how `Season 1/04 - Name.mkv`
+is read, while the app linked it to a show called "Name". guessit-js looks its
+rules up by `constructor.name`; minified, the names are gone, the rules run in
+another order, and the answer differs with no error. Vitest and `vite dev` run the
+package as it is. **Fixed** by keeping the names of that one package
+(`guessitKeepsItsNames` in `vite.config.ts`, for the worker as well), and
+`src/library/builtParser.test.ts` compares the built one with the package. **Do:**
+prove a change to reading names in the built app, on names that were not chosen for
+the tests, and when comparing before and after take the *shipped* parser
+(`dist/assets/guessit-js-*.js` of that build) as before.
+
+### A number in front of a film's name does not stop the match
+
+"02 - Quiet Harbour" is 81 % like "Quiet Harbour", and 0.75 is the threshold, so
+it links. A short name does not, nor most that begin with "The" (the article is
+dropped from one side only), so a test with "02 - Pilot" or "02 - The Wall" passes
+and shows nothing. The same luck is what found the films of a
+collection named "01 - First Film" with no year. **Do:** test numbered names with
+nine letters or more and no article, and ask first what the number means (`showSigns.ts`). The
+same reading twice can also mean two things: one file `02 - Name` says nothing
+that its neighbours do not, so parse through `parseBatchForLibrary`, which asks for
+them; `parseForLibrary` by itself reads a file as if it stood alone.
+
 ### A stored reading is not what today's parser would make of the name
 
 `parsed_title` was written by whatever parser version scanned the file. Comparing

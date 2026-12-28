@@ -120,6 +120,15 @@ export const refreshQueryStatistics = () => invoke<boolean>('refresh_query_stati
 
 export const listUnparsed = (limit: number) => invoke<MediaFile[]>('list_unparsed', { limit });
 
+/** What the library holds right inside one folder: files, and folders with files below them. */
+export interface FolderNames {
+  dir: string;
+  files: string[];
+  folders: string[];
+}
+
+export const folderNames = (dirs: string[]) => invoke<FolderNames[]>('folder_names', { dirs });
+
 /** Settings keys and defaults for running the user's own Skiptro install. */
 export const SKIPTRO_PATH_KEY = 'skiptro_path';
 export const SKIPTRO_SCAN_ARGS_KEY = 'skiptro_scan_args';

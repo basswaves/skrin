@@ -30,8 +30,11 @@ export interface WorthALookEntry {
   why: string;
 }
 
-/** A file to read again, and the year of the title it is linked to. */
-export type WorthTodo = MediaFile & { title_year: number | null };
+/**
+ * A file to read again, and the year of the title it is linked to. `ask_tie`:
+ * false when it was matched under rules that settle a tie as today's do.
+ */
+export type WorthTodo = MediaFile & { title_year: number | null; ask_tie?: boolean };
 
 export const worthALookNext = (limit: number) =>
   invoke<WorthTodo[]>('worth_a_look_next', { limit });
@@ -82,7 +85,14 @@ export function compareParse(file: WorthTodo, fresh: ParseResultPayload): Why | 
   const titleChanged = Boolean(was) && (!fresh.title || !same(was ?? '', fresh.title));
   const yearChanged = (file.parsed_year ?? null) !== (fresh.year ?? null);
   const kindChanged = Boolean(file.parsed_kind && fresh.kind && file.parsed_kind !== fresh.kind);
+  // Now known to be a show's from where it stands, and linked to something else:
+  // the show's name is the folder's, so it is not said as what the file is called.
+  const nowEpisode =
+    fresh.kind === 'named' ||
+    fresh.kind === 'numbered' ||
+    (fresh.kind === 'episode' && file.parsed_kind === 'movie');
   if ((titleChanged || yearChanged || kindChanged) && !stillTakes(file, fresh)) {
+    if (nowEpisode) return { kind: 'type', now: 'episode' };
     if (titleChanged) return { kind: 'title', was: was ?? '', now: fresh.title };
     if (yearChanged) return { kind: 'year', was: file.parsed_year, now: fresh.year };
     return { kind: 'type', now: fresh.kind === 'episode' ? 'episode' : 'movie' };
@@ -93,6 +103,7 @@ export function compareParse(file: WorthTodo, fresh: ParseResultPayload): Why | 
   // a stub, which the stored reason cannot tell, so it is listed.
   const tie = /; tie vs "(.*)" broken by popularity/.exec(file.match_reason ?? '');
   if (
+    file.ask_tie !== false &&
     !file.parsed_year &&
     tie &&
     file.matched_title &&
@@ -141,7 +152,7 @@ export function whyWords(raw: string, linkedTo: string): string {
       return `Read again, the file's name says ${why.now}, not ${why.was}.`;
     case 'type':
       return why.now === 'episode'
-        ? 'Read again, the name looks like an episode of a series, not a film.'
+        ? 'Read again, the name and its folder look like an episode of a series, not a film.'
         : 'Read again, the name looks like a film, not an episode of a series.';
     case 'tie':
       return `More than one title has this name and the file gives no year. Skrin chose the best known, “${linkedTo}”, which is not always the one meant.`;

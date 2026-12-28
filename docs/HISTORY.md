@@ -5952,6 +5952,53 @@ memory or bound a loop before it is checked against the bytes really there.
 
 No new crate: `fastrand` was already compiled in through `tempfile`.
 
+## A show in a Movies folder, and an episode with only its name (round 24, 2026-12-28)
+
+`Show/Season 1/02 - Quiet Harbour.mkv` in a Movies folder was searched for under
+"02 - Quiet Harbour". Against a film "Quiet Harbour" the three characters more are
+81 % alike, and 75 % is enough: the longer the name, the surer the wrong match.
+In a TV folder `Show/Quiet Harbour.mkv` was a film as well.
+
+The larger half of the fault was in neither place. **The parser in the built app
+was not the one our tests run**: guessit's rules name each other by class name,
+minifying renames the classes, and `04 - Quiet Harbour` came out with the title
+"Quiet Harbour" where the package itself gives an episode's name. So in a TV folder
+too, `Show/Season 1/04 - Quiet Harbour.mkv` was a show called "Quiet Harbour", in
+0.28.0 and, as builds were always minified, most likely before. The build now keeps guessit's names (12 kB,
+`vite.config.ts`), and `builtParser.test.ts` builds it and compares the two.
+
+- **A season folder settles it** (`showSigns.ts`): the file is read as it would be
+  in a TV folder. So does `Show S01`; `Show Season 1` only when the file is not
+  called what the folder is (`Open Season 2`). Specials count beside a season only,
+  since a film has them too.
+- **Numbers in a run do not settle it.** A film collection has them too, and its
+  folder is often called what a show is. Such files (`numbered`) are looked up as
+  the show, and placed only when at least half of the names in the folder are the
+  names of the episodes at those numbers (`bears_out`, `lifecycle/counting.rs`).
+  A person's own link is not questioned, nor a new file where others of the folder
+  have their place. `01`, `02` is enough for one file alone; `1 - `, `2 - ` needs
+  three, on most of the folder. Numbers on a disc below a season count as this too.
+- **Films stay films** with a year in the name, in a folder that says collection,
+  trilogy, saga or films, or where half of the names have the folder's name in them.
+  What is left is a numbered collection with neither: it waits. Nothing in its
+  names tells it from a season, and 0.28.0 found those films by the same luck.
+- **Only a name, in a TV folder**: the show and season are the folders', and one
+  episode of exactly that name places it. With no season it is looked for in the
+  whole show (`named`, `by_name_in_show`), which round 21 did not do: then the
+  folder's name was not known to be the show's. A film stays one with a year or an
+  id in its name, in a folder of its own name, in a folder called Movies or Films,
+  or as `Show The Movie`. A film with neither waits.
+- A film's own NFO wins over all of this (`withOwnFilms`, `match.ts`).
+- Known and left: a film with no year in its show's folder that is called exactly
+  what an episode is, is placed as that episode. Files named in another language
+  than the details wait. Telling films from shows in a mixed folder in general is
+  another job.
+- The neighbours come from one read of the library for each batch of 500, and only
+  when a Movies folder has names that begin with a number (`folder_names`).
+
+- "Worth a look" asks about ties only in libraries matched before rules 3: the
+  rules went to 4, and what 3 settled would have been asked about again.
+
 ## A season for a name that gives none (round 21, 2026-12-22)
 
 `Show - 12.mkv` was linked to its show and shown nowhere. It now gets a season
@@ -5986,7 +6033,7 @@ such files (`lifecycle/counting.rs`).
   only release words after it. Case and punctuation do not count; everything
   else does, brackets too. Names that are only a number or a word like
   "Extended" are never used, and a name with neither season nor number is not
-  looked for in the whole show. Episode names are stored in the language chosen
+  looked for in the whole show (it is since round 24, above). Episode names are stored in the language chosen
   for details, so files named in another language wait.
 - What the list did not have is refused with the show it waits for
   (`waiting_for`), and looked up in the stored list at every scan, with no

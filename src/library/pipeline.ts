@@ -21,6 +21,7 @@ import { useSyncExternalStore } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   autoDetect,
+  folderNames,
   listLibraryRoots,
   measurePictures,
   probeLibrary,
@@ -44,6 +45,7 @@ import {
   recordParseError,
 } from './parse';
 import { parseInWorker } from './parseClient';
+import { foldersToAsk, showSigns } from './showSigns';
 import { libraryGrew } from './growth';
 import { onBackOnScreen, yieldToPlayback } from './playback';
 import { firstScanFinished, holdScreenIfFirstScan, letScreenGo, scanMovedOn } from './screenHold';
@@ -213,13 +215,17 @@ export async function parseBatchForLibrary(
   roots: LibraryRoot[]
 ): Promise<ParseResultPayload[]> {
   const payloads: ParseResultPayload[] = [];
+  // What stands beside the files that may be a show's in a Movies folder: asked
+  // for once, and not at all when there are none.
+  const ask = foldersToAsk(files, roots);
+  const signs = showSigns(files, roots, ask.length > 0 ? await folderNames(ask) : []);
   // A little at a time: a whole batch is most of a minute on a weak box, and a
   // worker cannot be stopped when Skrin leaves the screen or a film opens.
   let done = 0;
   while (done < files.length) {
     await yieldToPlayback();
     const part = files.slice(done, done + WORKER_PART);
-    const fromWorker = await parseInWorker(part, roots);
+    const fromWorker = await parseInWorker(part, roots, signs);
     if (!fromWorker) break;
     if (fromWorker.parseError) recordParseError(fromWorker.parseError);
     payloads.push(...fromWorker.payloads);
@@ -230,7 +236,7 @@ export async function parseBatchForLibrary(
   await initParser();
   let since = performance.now();
   for (const file of files.slice(done)) {
-    payloads.push(parseForLibrary(file, roots));
+    payloads.push(parseForLibrary(file, roots, signs.get(file.id)));
     if (performance.now() - since >= PARSE_SLICE_MS) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       await yieldToPlayback();

@@ -112,7 +112,7 @@ CREATE TABLE media_files (
     parsed_year    INTEGER,
     parsed_season  INTEGER,
     parsed_episode INTEGER,
-    parsed_kind    TEXT,                     -- 'movie' | 'episode'
+    parsed_kind    TEXT,                     -- 'movie' | 'episode' | 'dated' | 'named' | 'numbered'
     parsed_from    TEXT,                     -- 'file' | 'parent'
     parsed_json    TEXT,
 

@@ -335,10 +335,11 @@ pub fn reset_matches(conn: &Connection) -> rusqlite::Result<usize> {
 /// when a change to them can turn a refusal into a match (MATCHING.md, round
 /// 6: ties, ids in names, other names, parts), so a library refused under the
 /// old rules is read and asked once more under the new ones.
-pub const MATCHER_RULES: &str = "3";
+pub const MATCHER_RULES: &str = "4";
 const MATCHER_RULES_KEY: &str = "matcher_rules";
 
 /// 3: names and ties (round 8 L1): other alphabets, numbers, season folders.
+/// 4: shows in a Movies folder, and episodes with only a name (round 24 B).
 ///
 /// Once per [`MATCHER_RULES`]: files the matcher refused, and files with no
 /// title read from their name, go back to the parser — and from there to the
