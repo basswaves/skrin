@@ -90,3 +90,37 @@ test('the buttons are the mouse’s too', async ({ page }) => {
   await notice(page).getByRole('button', { name: 'Don’t show again' }).click();
   await expect(notice(page)).toHaveCount(0);
 });
+
+// INBOX 120: off Home both lines closed for a mouse only.
+test('off Home, the scan line and the removed line have an OK a remote reaches', async ({ page }) => {
+  await home(page);
+  // The line about what was removed comes with the removal, on Home.
+  await press(page, 'ArrowDown');
+  await press(page, 'Enter');
+  const removed = page.locator('.missing-file-removed');
+  await expect(removed).toBeVisible();
+  await expect.poll(() => focused(page)).toContain('Play');
+  for (let i = 0; i < 4 && (await focused(page)) !== 'OK'; i++) await press(page, 'ArrowUp');
+  await expect.poll(() => focused(page)).toBe('OK');
+  await press(page, 'Enter');
+  await expect(removed).toHaveCount(0);
+  await expect.poll(() => focused(page)).toContain('Play');
+
+  // A new start, on another page: the scan's line is there, and takes no ring.
+  await page.goto('/');
+  await expect(notice(page)).toBeVisible();
+  for (let i = 0; i < 6 && (await focused(page)) !== 'Movies'; i++) {
+    await press(page, i === 0 ? 'ArrowUp' : 'ArrowRight');
+  }
+  await press(page, 'Enter');
+  const line = page.locator('.browse-notice');
+  await expect(line).toContainText('D:/Blu-Ray/Series');
+  // The ring goes to the page's own first card, not up to the line's OK.
+  await expect.poll(() => focused(page)).toContain('Example');
+  for (let i = 0; i < 6 && (await focused(page)) !== 'OK'; i++) await press(page, 'ArrowUp');
+  await expect.poll(() => focused(page)).toBe('OK');
+  await press(page, 'Enter');
+  await expect(line).toHaveCount(0);
+  // The ring is somewhere a person sees it.
+  await expect(page.locator('.focused:visible')).toHaveCount(1);
+});

@@ -493,6 +493,10 @@ html {
   background: var(--fill-1);
   font-size: var(--text-small);
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-5);
 }
 
 /* ---- hero ----------------------------------------------------------------

@@ -162,6 +162,9 @@ const isPlayer = (view: View) => view.name === 'player';
 /** When Home asks for lists that have not come, in ms after it was opened (well past "Waiting for"). */
 const ASK_AGAIN_MS = [15_000, 60_000, 180_000];
 const NAV_FOCUS_KEY = 'top-nav';
+/** The OK of the two lines under the top bar, away from Home's own notices. */
+const REMOVED_OK_KEY = 'browse-removed-ok';
+const SCAN_LINE_OK_KEY = 'browse-scan-ok';
 const GRID_FOCUS_KEY = 'grid-view';
 
 /** The ring is on one of the scan notice's buttons: it goes to Play when the notice does. */
@@ -413,7 +416,7 @@ export default function Browse() {
   /** Put into words when a missing file is taken out of the library, or
    * subtitle files are dropped with no film to give them to. */
   const [removedNote, setRemovedNote] = useState<string | null>(null);
-  // A line, not a notice to answer: it goes by itself (and on a click).
+  // A line, not a notice to answer: it goes by itself (on OK and a click too).
   useEffect(() => {
     if (!removedNote) return;
     const id = window.setTimeout(() => setRemovedNote(null), 10_000);
@@ -1236,19 +1239,34 @@ export default function Browse() {
 
         {removedNote && (
           <div className="browse-notice missing-file-removed" onClick={() => setRemovedNote(null)}>
-            {removedNote}
+            <span>{removedNote}</span>
+            {/* A remote must be able to put it away too; unlike an error, it
+                takes no ring by itself. */}
+            <FocusButton
+              focusKey={REMOVED_OK_KEY}
+              className="notice-pill"
+              onSelect={() => setRemovedNote(null)}
+            >
+              OK
+            </FocusButton>
           </div>
         )}
 
-        {/* On Home with titles it is one of Home's notices, with an OK a
-            remote can reach; elsewhere a line a click puts away. */}
+        {/* On Home with titles it is one of Home's notices; elsewhere a line.
+            Both have an OK a remote can reach. */}
         {scanTrouble && !scanTroubleOnHome && !scanTrouble.homeOnly && (
-          <div
-            className="browse-notice"
-            onClick={dismissScanTrouble}
-          >
-            {scanTrouble.text}
-            {scanTrouble.note && <span className="muted">. {scanTrouble.note}</span>}
+          <div className="browse-notice" onClick={dismissScanTrouble}>
+            <span>
+              {scanTrouble.text}
+              {scanTrouble.note && <span className="muted">. {scanTrouble.note}</span>}
+            </span>
+            <FocusButton
+              focusKey={SCAN_LINE_OK_KEY}
+              className="notice-pill"
+              onSelect={dismissScanTrouble}
+            >
+              OK
+            </FocusButton>
           </div>
         )}
 
