@@ -4419,8 +4419,14 @@ alone took 3.5 s (240 px) to 13 s (960 px) on the emulator. `wry` holds a lock d
 (`vendor/wry/src/android/binding.rs`), but **letting the lock go is not the cure**: it
 gave a tenth. The WebView itself answers only about five requests at a time, in the
 order asked, so up to five pictures delay nothing and sixty delay everything behind them.
-Asking for four pictures at a time brought the read down to 0.2 to 0.8 s with `wry` as it is, and the
-sixty took no longer. Page files do not wait.
+**Do:** a page full of new small copies asks for four at a time there (`pictureTurns.ts`),
+those on the screen first. On the Movies page of the built app a read beside 55 new posters
+went from 4.8 s to under 0.7 s, the 13 on the screen were there after 1.7 s and not
+4.3, and all 55 took 5.1 s and not 4.9. Page files do not wait. **And:** a turn must always
+come back. A `loading="lazy"` picture given one while far away is not asked for, and holds
+it for good, so nearness is decided there and not by the browser; and a browser that is
+asked again for an address it still waits for joins the old question, stuck or not, so
+one never answered loses its turn after ten seconds.
 
 ### "Skrin is starting…" is a picture too
 

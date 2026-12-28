@@ -1493,7 +1493,9 @@ export const extraTitles: StoredTitle[] = Array.from({ length: EXTRA_TITLES }, (
   added_at: (flag('kinemaMockGrowing') === '1' ? 1_000_000_000 : 100) + i,
   genres: null,
   poster_url: null,
-  poster_path: null,
+  // `kinemaMockSmallCopies=1`: each with a kept poster, asked of `thumb.localhost`,
+  // where the test answers (e2e/picture-turns.e2e.ts).
+  poster_path: flag('kinemaMockSmallCopies') === '1' ? `/data/artwork/extra-${i}.jpg` : null,
 }));
 
 /**

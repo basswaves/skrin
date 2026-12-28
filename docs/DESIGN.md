@@ -419,7 +419,7 @@ file names. Each title records the language it was fetched in
 language again, in the background. Genres and collections stay English, like the
 menus.
 
-**Grids show small copies** (`thumbs.rs`, the `thumb://` scheme, `artwork/thumbs`), made when a card nears the screen; anything that fails falls back to the picture itself.
+**Grids show small copies** (`thumbs.rs`, the `thumb://` scheme, `artwork/thumbs`), made when a card nears the screen, on Android four at a time (`pictureTurns.ts`); anything that fails falls back to the picture itself.
 
 **The artwork cache is an accelerator, never a source of truth.** Provider URLs stay
 in `titles` and `episodes`; the cache is a separate table keyed by URL. Every query

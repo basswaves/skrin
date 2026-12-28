@@ -15,6 +15,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { useState, type ReactNode } from 'react';
 import { useProxiedSrc } from '../net/proxy';
+import { useTurn } from './pictureTurns';
 import { detailThumbSize, fileName, remPx, thumbSize } from './thumbSize';
 
 interface Props {
@@ -93,18 +94,23 @@ export default function Art({
   // With the proxy on, a picture from the internet comes through it (net.rs),
   // never straight from the webview.
   const src = useProxiedSrc(chosen);
+  // A small copy waits its turn where the web view answers few at a time.
+  const { waits, mine, img, over } = useTurn(chosen !== null && chosen === small ? chosen : null, Boolean(lazy));
 
   if (!src) return <>{fallback}</>;
 
   return (
     <img
       className={className}
-      src={src}
+      ref={waits ? img : undefined}
+      src={mine ? src : undefined}
       alt={alt}
       draggable={false}
-      loading={lazy ? 'lazy' : undefined}
+      loading={lazy && !waits ? 'lazy' : undefined}
       decoding={lazy ? 'async' : undefined}
+      onLoad={() => over(true)}
       onError={() => {
+        over(false);
         // Falling back silently would make a broken asset protocol look exactly
         // like a working one — the images still appear, just fetched over the
         // network again. devlog puts this in app.log, so the difference is
