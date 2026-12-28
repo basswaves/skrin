@@ -10,9 +10,12 @@
  *                  were refused, and those never answered, with times
  *   page.html      the document as it was at the end
  * Nothing is written for a flow that passes.
+ *
+ * A load that lost a request to a change of network is done again (loadAgain.ts).
  */
 import { test as base, type Page, type Request } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
+import { loadAgainAfterANetworkChange } from './loadAgain';
 
 export * from '@playwright/test';
 
@@ -77,9 +80,14 @@ function follow(page: Page): () => string[] {
 export const test = base.extend({
   page: async ({ page }, run, testInfo) => {
     const account = follow(page);
+    const again: string[] = [];
+    loadAgainAfterANetworkChange(page, (text) => {
+      again.push(text);
+      console.warn(`${testInfo.titlePath.join(' > ')}: ${text}`);
+    });
     await run(page);
     if (testInfo.status === testInfo.expectedStatus) return;
-    const lines = [`began ${testInfo.titlePath.join(' > ')}`, ...account()];
+    const lines = [`began ${testInfo.titlePath.join(' > ')}`, ...account(), ...again];
     const html = await askPage(page.content());
     writeFileSync(testInfo.outputPath('page-log.txt'), lines.join('\n') + '\n');
     writeFileSync(testInfo.outputPath('page.html'), html);

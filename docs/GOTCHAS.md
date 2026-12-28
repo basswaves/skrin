@@ -2686,6 +2686,14 @@ without the network and cannot meet this at a start; a picture or a trailer from
 A failed flow leaves `page-log.txt` and `page.html` in its folder under `test-results/` (`e2e/test.ts`: import `test` from
 there, eslint holds you to it). Read that file before calling a flow slow.
 
+### A network change while a page loads drops its modules (2026-12-27)
+
+A browser flow waited 30 s for a page that had drawn nothing, with `net::ERR_NETWORK_CHANGED` for 42 modules in
+`page-log.txt`. A VPN had reconnected that very second (Windows' own log): Edge then drops every request under way, also
+to `127.0.0.1`. Neither Skrin nor the load. **Do:** `e2e/test.ts` loads the page again for exactly this error, three times
+at most, and says so in the run (`e2e/loadAgain.ts`). A page opened by other means is not covered. Do not add other
+errors to it: each has its own cause.
+
 ### A pace measured on the real clock can pass when it is wrong (2026-12-22)
 
 A test that asks twice and checks that at least 3 s lie between the answers also passes when its own second question comes
