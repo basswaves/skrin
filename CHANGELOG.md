@@ -29,6 +29,7 @@ makes no stability promises.
 - **The line about a folder or a removed file can be closed with a remote** on every screen. Away from Home it closed for a mouse only. It does not take the ring by itself.
 - **A failed search in Needs attention has a "Try again" button.** The message said to try again, with nothing to press, and the file was not looked up again until you left and came back.
 - **A studio logo that turned into a blank shape shows the studio's name instead.** A shield in many colours, or a disc with the name inside it, became a plain white shield or disc in the badges, with nothing to read.
+- **No Skip or Up next button flashes up for a file that is cut off.** Resumed beyond the place where a half-copied .mp4 stops, the buttons for that place showed for half a second before Skrin said what was wrong.
 - After the update, files Skrin had refused are read once more, and an episode that was already linked to something else is listed under "Worth a look" in Needs attention. The files of one show are one row there, whatever each was linked to, so a whole season is put right with one search and one link. Nothing already linked is changed for you.
 
 ## [0.28.0] — 2026-12-27

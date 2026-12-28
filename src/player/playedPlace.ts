@@ -37,6 +37,11 @@ export interface PlayedPlace {
   place(): number;
   /** Whether anything has played since it opened. */
   hasPlayed(): boolean;
+  /**
+   * Opened at a resume point, and nothing has played yet: the position is the
+   * place asked for, not a place reached, so nothing there is to be offered.
+   */
+  waiting(): boolean;
   /** What to keep as the place, for the position on screen. */
   toKeep(shown: number): number;
   /**
@@ -89,6 +94,7 @@ export function createPlayedPlace(): PlayedPlace {
     },
     place: () => place,
     hasPlayed: () => played,
+    waiting: () => unproven && !played,
     toKeep: (shown) => (unproven ? place : shown),
     resumed() {
       const said = from;

@@ -8,6 +8,7 @@ import { askUntilAnswered } from '../askAgain';
 import { getSetting } from '../metadata/api';
 import { getSkipMarkers, type EpisodeRef, type PlaybackTarget, type SkipMarkers } from './api';
 import { seekTo, type Chapter } from './engine';
+import { playedPlace } from './playedPlace';
 import { readUpNext } from './stillWatching';
 import type { Event, Session } from './session';
 import {
@@ -199,10 +200,14 @@ export function useSkipMarkers({
   // the Skip button, automatic mode, and the Up next offer all derive from
   // `active`.
   //
+  // Nor before anything has played at a resume point: in a file cut off before
+  // that place the buttons showed for half a second, ahead of the card saying
+  // so (playedPlace.ts).
+  //
   // With Up next off the credits are nothing to act on, by a card, a button or
   // automatic mode; a scene after them still is, being part of the film.
   const active = useMemo(() => {
-    const found = session.open ? activeSkip(resolved.markers, timePos) : null;
+    const found = session.open && !playedPlace.waiting() ? activeSkip(resolved.markers, timePos) : null;
     return found?.kind === 'credits' && !found.toScene && upNextOn !== true ? null : found;
   }, [session.open, resolved.markers, timePos, upNextOn]);
   const activeKey = active?.key ?? null;

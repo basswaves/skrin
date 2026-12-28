@@ -63,6 +63,19 @@ async function play(page: Page, o: { cutAt: number; from?: number; file: string;
   await expect.poll(async () => (await mpv(page)).path).toContain('S01E01');
 }
 
+/** Every button offered from now on, however briefly. */
+const watchOffers = (page: Page) =>
+  page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __offered: string[] }).__offered = seen;
+    new MutationObserver(() => {
+      const offer = document.querySelector('.skip-button, .up-next:not(.stopped-card), .resume-toast');
+      if (offer) seen.push(offer.textContent ?? '');
+    }).observe(document, { childList: true, subtree: true });
+  });
+const offered = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __offered: string[] }).__offered);
+
 test('a half-copied file: said so, not watched, not on to the next, and the place is kept', async ({ page }) => {
   await play(page, { cutAt: 700, file: 'readable' });
   await expect.poll(async () => (await mpv(page)).position).toBeGreaterThan(0.5);
@@ -87,19 +100,11 @@ test('a half-copied file: said so, not watched, not on to the next, and the plac
 });
 
 test('resumed beyond the cut: the player stands at the whole length, and none of it is believed', async ({ page }) => {
-  // Anything offered on the way to the card, however briefly.
-  await page.addInitScript(() => {
-    const seen: string[] = [];
-    (window as unknown as { __offered: string[] }).__offered = seen;
-    new MutationObserver(() => {
-      const offer = document.querySelector('.skip-button, .up-next:not(.stopped-card), .resume-toast');
-      if (offer) seen.push(offer.textContent ?? '');
-    }).observe(document, { childList: true, subtree: true });
-  });
+  await watchOffers(page);
   // Nothing plays, so no sound opens either: not a fault to report.
   await play(page, { cutAt: 700, from: 1000, file: 'readable', silent: true });
   await expect(card(page)).toContainText('Nothing could be played from 16:40 of 25:00');
-  expect(await page.evaluate(() => (window as unknown as { __offered: string[] }).__offered)).toEqual([]);
+  expect(await offered(page)).toEqual([]);
   const notices: string[] = [];
   for (let i = 0; i < 11; i++) {
     await pause(page, 500, 'time on purpose: past the save every five seconds');
@@ -110,6 +115,15 @@ test('resumed beyond the cut: the player stands at the whole length, and none of
   await card(page).getByRole('button', { name: 'Back to library' }).click();
   await expect(page.locator('.player')).toHaveCount(0);
   expect(await progress(page)).toMatchObject({ completed: false, position_secs: 1000 });
+});
+
+test('resumed beyond the cut inside an intro: no Skip button on the way to the card', async ({ page }) => {
+  // INBOX 70: the place asked for stands on screen for half a second, and
+  // what sits there was offered. The episode's intro runs to 0:45.
+  await watchOffers(page);
+  await play(page, { cutAt: 20, from: 40, file: 'readable', silent: true });
+  await expect(card(page)).toContainText('Nothing could be played from 0:40 of 25:00');
+  expect(await offered(page)).toEqual([]);
 });
 
 test('a drive that went away: Try again goes on from the place once it is back', async ({ page }) => {

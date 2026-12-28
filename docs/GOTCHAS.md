@@ -286,6 +286,9 @@ and it has three traps, all measured on clips cut at 35 %:
 - An **MP4 opened (`start=`) beyond the cut** reports `time-pos` equal to the
   whole length, with `eof-reached`, and nothing played. Taken as it comes, that
   is a finished film. A Matroska file there goes back to where the cut is.
+  And for up to half a second the place asked for stands on screen as if it
+  were being watched: offer nothing there until something has played
+  (`playedPlace.waiting`), or Skip intro flashes ahead of the card.
 - After a **seek beyond the cut** the pushed `time-pos` is the place asked for,
   until the end arrives. Ask for the position at the end; never use the last push.
   A save in between must not take it either where it would tick the film, as a tick

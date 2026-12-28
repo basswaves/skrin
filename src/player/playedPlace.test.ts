@@ -237,3 +237,18 @@ describe('what the card says', () => {
     expect(stoppedText({ ...stopped, why: 'short', expected: 7200 }, 2520, true)).toContain('should be about 2:00:00');
   });
 });
+
+describe('waiting at a resume point', () => {
+  it('waits until two reports show the film playing', () => {
+    expect(playing(1000).waiting()).toBe(true);
+    expect(playing(1000, 1000, 1000).waiting()).toBe(true);
+    expect(playing(1000, 1000, 1000.2).waiting()).toBe(false);
+  });
+
+  it('does not wait from the start, nor after a jump of the person’s own', () => {
+    expect(playing(null).waiting()).toBe(false);
+    const watch = playing(1000);
+    watch.asked();
+    expect(watch.waiting()).toBe(false);
+  });
+});
