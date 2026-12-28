@@ -4404,8 +4404,20 @@ the answer. Such a command remembers which page it told (`Told` in `page_life.rs
 same page hears it again, a reloaded one does not. A refusal is an answer, except about
 profiles: what cannot be read must not become "no child here". What is only put away
 waits a few seconds at most (`atMost`). **To see it:** `kinemaMockLose` in the mock
-(`e2e/lost-answers.e2e.ts`), `android-bench.sh check loststart` on Android; `check
-resume` names the step a stuck film waits for (`startStep.ts`).
+(`e2e/lost-answers.e2e.ts`), `android-bench.sh check loststart` and `check lostfilm` on Android (a listener is named
+with its event, `CMD#EVENT`: losing the first `register_listener` hits another one);
+`check resume` names the step a stuck film waits for (`startStep.ts`). Hidden controls
+do not redraw the clock: press a key before reading it.
+
+### On Android a long answer waits behind a page of new pictures
+
+With 60 posters of a size never made before, a library read of 1 MB that takes 40 ms
+alone took 3.5 s (240 px) to 13 s (960 px) on the emulator. `wry` holds a lock during each answer
+(`vendor/wry/src/android/binding.rs`), but **letting the lock go is not the cure**: it
+gave a tenth. The WebView itself answers only about five requests at a time, in the
+order asked, so up to five pictures delay nothing and sixty delay everything behind them.
+Asking for four pictures at a time brought the read down to 0.2 to 0.8 s with `wry` as it is, and the
+sixty took no longer. Page files do not wait.
 
 ### "Skrin is starting…" is a picture too
 
