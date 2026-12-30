@@ -18,4 +18,18 @@ describe('subtitles above the controls (GitHub #32)', () => {
     expect(liftedSubPos(90, 0.17)).toBe(73);
     expect(liftedSubPos(10, 0.5)).toBe(0);
   });
+  it('adds the person’s offset to the bar’s lift, positive higher', () => {
+    expect(liftedSubPos(100, 0, 6)).toBe(94);
+    expect(liftedSubPos(100, 0, -4)).toBe(104);
+    expect(liftedSubPos(100, 0.17, 6)).toBe(77);
+    expect(liftedSubPos(90, 0.17, -20)).toBe(93);
+    expect(liftedSubPos(100, 0.174, 3)).toBe(80);
+  });
+  it('stays inside mpv’s 0 to 150', () => {
+    expect(liftedSubPos(100, 0, 80)).toBe(20);
+    expect(liftedSubPos(100, 0.5, 80)).toBe(0);
+    expect(liftedSubPos(100, 0, -20)).toBe(120);
+    expect(liftedSubPos(140, 0, -20)).toBe(150);
+    expect(liftedSubPos(10, 0, -20)).toBe(30);
+  });
 });
