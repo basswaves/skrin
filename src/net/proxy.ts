@@ -95,7 +95,12 @@ export function remoteImage(url: string): Promise<string> {
   return blob;
 }
 
-const REMOTE = /^https?:\/\//i;
+/**
+ * A web address, but for Skrin's own two: Windows and Android give the files Skrin
+ * serves itself (`convertFileSrc`) an http address, and taken for the internet's
+ * they were not shown in Keep everything on this computer, nor with a proxy.
+ */
+const REMOTE = /^https?:\/\/(?!(?:asset|thumb)\.localhost\/)/i;
 export const isRemote = (src: string) => REMOTE.test(src);
 
 /**

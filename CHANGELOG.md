@@ -38,6 +38,7 @@ makes no stability promises.
 - **Android: the PIN pad no longer tells you to delete a file you cannot reach.** That way back from a forgotten PIN works on a computer only. Android has none yet.
 - **Searching Settings for SIMKL lands on SIMKL.** When Trakt's part of the page was drawn a moment later, the ring jumped on to Trakt's button.
 - **Android: Skrin answers while a page of new posters is being filled.** The first time a page is shown, a small copy of each poster is made, and everything else Skrin asked for in the meantime waited for all of them, several seconds on a page of films. The posters now come four at a time, those on the screen first.
+- **Saved posters and backgrounds show with "Keep everything on this computer" on, or with a proxy.** On Windows and Android, Skrin took its own saved pictures for pictures from the internet and left them out. Linux was not affected.
 - After the update, files Skrin had refused are read once more, and an episode that was already linked to something else is listed under "Worth a look" in Needs attention. The files of one show are one row there, whatever each was linked to, so a whole season is put right with one search and one link. Nothing already linked is changed for you.
 
 ## [0.28.0] — 2026-12-27
